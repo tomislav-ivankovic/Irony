@@ -52,7 +52,7 @@ pub const EventBus = struct {
 
         const ui_context = if (dx_context) |*dxc| block: {
             std.log.debug("Initializing UI context...", .{});
-            if (UiContext.init(allocator, io, dxc)) |context| {
+            if (UiContext.init(allocator, io, dxc, ui.font_file)) |context| {
                 std.log.info("UI context initialized.", .{});
                 break :block context;
             } else |err| {

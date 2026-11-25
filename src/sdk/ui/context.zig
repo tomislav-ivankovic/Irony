@@ -9,7 +9,6 @@ const dx12 = @import("../dx12/root.zig");
 const os = @import("../os/root.zig");
 const ui = @import("root.zig");
 
-const font_file = @embedFile("font.ttf");
 pub const default_font_size = 18;
 
 pub fn Context(comptime rendering_api: build_info.RenderingApi) type {
@@ -27,7 +26,12 @@ pub fn Context(comptime rendering_api: build_info.RenderingApi) type {
 
         const Self = @This();
 
-        pub fn init(allocator: std.mem.Allocator, io_maybe: ?std.Io, dx_context: *const dx.Context) !Self {
+        pub fn init(
+            allocator: std.mem.Allocator,
+            io_maybe: ?std.Io,
+            dx_context: *const dx.Context,
+            font_file_maybe: ?[]const u8,
+        ) !Self {
             const old_allocator = ui.getAllocator();
             ui.setAllocator(allocator);
             errdefer ui.setAllocator(old_allocator);
@@ -71,22 +75,24 @@ pub fn Context(comptime rendering_api: build_info.RenderingApi) type {
             imgui.igGetIO_Nil().*.ConfigInputTrickleEventQueue = false;
             errdefer imgui.igGetIO_Nil().*.ConfigInputTrickleEventQueue = true;
 
-            const font_config = imgui.ImFontConfig_ImFontConfig();
-            defer imgui.ImFontConfig_destroy(font_config);
-            font_config.*.FontDataOwnedByAtlas = false;
-            if (imgui.ImFontAtlas_AddFontFromMemoryTTF(
-                imgui.igGetIO_Nil().*.Fonts,
-                @constCast(font_file.ptr),
-                font_file.len,
-                default_font_size,
-                font_config,
-                null,
-            )) |font| {
-                imgui.igGetIO_Nil().*.FontDefault = font;
-            } else {
-                misc.error_context.new("ImFontAtlas_AddFontFromMemoryTTF returned null.", .{});
-                misc.error_context.append("Failed to load UI font. Falling back to default font.", .{});
-                misc.error_context.logError(error.ImguiError);
+            if (font_file_maybe) |font_file| {
+                const font_config = imgui.ImFontConfig_ImFontConfig();
+                defer imgui.ImFontConfig_destroy(font_config);
+                font_config.*.FontDataOwnedByAtlas = false;
+                if (imgui.ImFontAtlas_AddFontFromMemoryTTF(
+                    imgui.igGetIO_Nil().*.Fonts,
+                    @constCast(font_file.ptr),
+                    @intCast(font_file.len),
+                    default_font_size,
+                    font_config,
+                    null,
+                )) |font| {
+                    imgui.igGetIO_Nil().*.FontDefault = font;
+                } else {
+                    misc.error_context.new("ImFontAtlas_AddFontFromMemoryTTF returned null.", .{});
+                    misc.error_context.append("Failed to load UI font. Falling back to default font.", .{});
+                    misc.error_context.logError(error.ImguiError);
+                }
             }
 
             const win32_success = ui.backend.ImGui_ImplWin32_Init(dx_context.window);
@@ -287,7 +293,7 @@ test "should render hello world successfully when rendering api is dx11" {
     defer managed_context.deinit();
     var dx11_context = dx11.Context.fromHostAndManaged(&testing_context.getHostContext(), &managed_context);
 
-    const ui_context = try Context(.dx11).init(testing.allocator, null, &dx11_context);
+    const ui_context = try Context(.dx11).init(testing.allocator, null, &dx11_context, null);
     defer ui_context.deinit(&dx11_context);
 
     for (0..10) |_| {
@@ -316,7 +322,7 @@ test "should render hello world successfully when rendering api is dx12" {
     defer managed_context.deinit();
     var dx12_context = dx12.Context.fromHostAndManaged(&testing_context.getHostContext(), &managed_context);
 
-    const ui_context = try Context(.dx12).init(testing.allocator, null, &dx12_context);
+    const ui_context = try Context(.dx12).init(testing.allocator, null, &dx12_context, null);
     defer ui_context.deinit(&dx12_context);
 
     for (0..10) |_| {

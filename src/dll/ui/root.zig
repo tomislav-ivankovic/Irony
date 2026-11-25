@@ -13,6 +13,7 @@ pub const beginDialog = @import("dialog.zig").beginDialog;
 pub const endDialog = @import("dialog.zig").endDialog;
 pub const FileMenuConfig = @import("file_menu.zig").FileMenuConfig;
 pub const FileMenu = @import("file_menu.zig").FileMenu;
+pub const font_file = @embedFile("font.ttf");
 pub const drawForwardDirections = @import("forward_directions.zig").drawForwardDirections;
 pub const FrameWindow = @import("frame_window.zig").FrameWindow;
 pub const FreeLookCamera = @import("free_look_camera.zig").FreeLookCamera;
