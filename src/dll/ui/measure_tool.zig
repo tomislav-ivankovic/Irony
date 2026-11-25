@@ -134,8 +134,7 @@ pub const MeasureTool = struct {
         const distance = line.point_1.distanceTo(line.point_2);
         var buffer: [32]u8 = undefined;
         const text = std.fmt.bufPrintSentinel(&buffer, "{d:.2} cm", .{distance}, 0) catch "error";
-        var text_size: sdk.math.Vec2 = undefined;
-        imgui.igCalcTextSize(text_size.asImVec(), text, null, false, -1);
+        const text_size = sdk.math.Vec2.fromImVec(imgui.igCalcTextSize(text, null, false, -1));
 
         const midpoint = point_1.add(point_2).scale(0.5);
         const away_from_line_spacing = difference.normalize().rotateZ(-0.5 * std.math.pi).scale(0.5 * text_size.y());
@@ -150,9 +149,10 @@ pub const MeasureTool = struct {
         const u32_color = imgui.igGetColorU32_Vec4(color.toImVec());
         imgui.ImDrawList_AddText_Vec2(draw_list, position.toImVec(), u32_color, text, null);
         if (builtin.is_test) {
-            var rect: imgui.ImRect = undefined;
-            imgui.igGetItemRectMin(&rect.Min);
-            imgui.igGetItemRectMax(&rect.Max);
+            const rect = imgui.ImRect{
+                .Min = imgui.igGetItemRectMin(),
+                .Max = imgui.igGetItemRectMax(),
+            };
             imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(text), &rect, null);
         }
     }
@@ -178,8 +178,8 @@ test "should draw correct shapes and text as the user inputs what to measure" {
             imgui.igSetNextWindowSize(.{ .x = 400, .y = 200 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            imgui.igGetCursorScreenPos(window_pos.asImVec());
-            imgui.igGetContentRegionAvail(window_size.asImVec());
+            window_pos = .fromImVec(imgui.igGetCursorScreenPos());
+            window_size = .fromImVec(imgui.igGetContentRegionAvail());
             const matrix = sdk.math.Mat4.identity
                 .lookAt(.fromArray(.{ 5, 0, 2.5 }), .fromArray(.{ 6, 0, 2.5 }), .plus_z)
                 .orthographic(-10, 10, -5, 5, -1, 1)

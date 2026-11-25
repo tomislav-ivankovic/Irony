@@ -34,8 +34,8 @@ pub const ViewCamera = struct {
 
     pub fn measureWindow(self: *Self, direction: ui.ViewDirection) void {
         var window: Window = undefined;
-        imgui.igGetCursorScreenPos(window.position.asImVec());
-        imgui.igGetContentRegionAvail(window.size.asImVec());
+        window.position = .fromImVec(imgui.igGetCursorScreenPos());
+        window.size = .fromImVec(imgui.igGetContentRegionAvail());
         self.pending_windows.set(direction, window);
     }
 
@@ -51,10 +51,8 @@ pub const ViewCamera = struct {
 
         const wheel = imgui.igGetIO_Nil().*.MouseWheel;
         if (wheel != 0.0) {
-            var window_pos: sdk.math.Vec2 = undefined;
-            imgui.igGetCursorScreenPos(window_pos.asImVec());
-            var window_size: sdk.math.Vec2 = undefined;
-            imgui.igGetContentRegionAvail(window_size.asImVec());
+            const window_pos = sdk.math.Vec2.fromImVec(imgui.igGetCursorScreenPos());
+            const window_size = sdk.math.Vec2.fromImVec(imgui.igGetContentRegionAvail());
 
             const screen_camera = window_pos.add(window_size.scale(0.5)).extend(0);
             const world_camera = screen_camera.pointTransform(inverse_matrix);
@@ -81,10 +79,8 @@ pub const ViewCamera = struct {
             imgui.igSetMouseCursor(imgui.ImGuiMouseCursor_ResizeAll);
         }
         if (direction != .top and is_right_mouse_down and is_modifier_down) {
-            var window_pos: imgui.ImVec2 = undefined;
-            imgui.igGetCursorScreenPos(&window_pos);
-            var window_size: imgui.ImVec2 = undefined;
-            imgui.igGetContentRegionAvail(&window_size);
+            const window_pos = imgui.igGetCursorScreenPos();
+            const window_size = imgui.igGetContentRegionAvail();
             const center = window_pos.x + 0.5 * window_size.x;
 
             const acosExtended = struct {
@@ -111,10 +107,8 @@ pub const ViewCamera = struct {
             self.rotation_radius = null;
         }
         if (direction == .top and is_right_mouse_down and is_modifier_down) {
-            var window_pos: sdk.math.Vec2 = undefined;
-            imgui.igGetCursorScreenPos(window_pos.asImVec());
-            var window_size: sdk.math.Vec2 = undefined;
-            imgui.igGetContentRegionAvail(window_size.asImVec());
+            const window_pos = sdk.math.Vec2.fromImVec(imgui.igGetCursorScreenPos());
+            const window_size = sdk.math.Vec2.fromImVec(imgui.igGetContentRegionAvail());
             const center = window_pos.add(window_size.scale(0.5));
 
             const previous_mouse = sdk.math.Vec2.fromImVec(imgui.igGetIO_Nil().*.MousePosPrev);

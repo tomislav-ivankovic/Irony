@@ -4,7 +4,7 @@ const sdk = @import("../../sdk/root.zig");
 
 pub fn beginDialog(open: *bool, title: [:0]const u8) bool {
     if (open.* and !imgui.igIsPopupOpen_Str(title, 0)) {
-        imgui.igOpenPopup_Str(title, 0);
+        _ = imgui.igOpenPopup_Str(title, 0);
     }
     return imgui.igBeginPopupModal(title, open, imgui.ImGuiWindowFlags_AlwaysAutoResize);
 }

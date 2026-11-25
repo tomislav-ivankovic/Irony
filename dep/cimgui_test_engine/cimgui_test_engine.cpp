@@ -5,6 +5,49 @@
 
 #include "cimgui_test_engine.h"
 
+#include <cstddef>
+#include <cstring>
+
+static inline ImVec2 ConvertToCPP_ImVec2(const ImVec2_c& src) { return ImVec2(src.x, src.y); }
+
+static inline ImVec2_c ConvertFromCPP_ImVec2(const ImVec2& src) { return ImVec2_c{src.x, src.y}; }
+
+static inline ImGuiTestRef ConvertToCPP_ImGuiTestRef(const ImGuiTestRef_c& src) {
+    ImGuiTestRef dest;
+    dest.ID = src.ID;
+    dest.Path = src.Path;
+    return dest;
+}
+
+static inline ImGuiTestRef_c ConvertFromCPP_ImGuiTestRef(const ImGuiTestRef& src) {
+    return ImGuiTestRef_c{src.ID, src.Path};
+}
+
+// Copied as raw memory because the C version stores the bitfields as a single unsigned int.
+#define CHECK_ITEM_INFO_FIELD(field)                                                     \
+    static_assert(                                                                       \
+        offsetof(ImGuiTestItemInfo_c, field) == offsetof(ImGuiTestItemInfo, field),      \
+        "ImGuiTestItemInfo_c." #field " offset does not match ImGuiTestItemInfo." #field \
+    )
+static_assert(sizeof(ImGuiTestItemInfo_c) == sizeof(ImGuiTestItemInfo), "ImGuiTestItemInfo_c size mismatch");
+CHECK_ITEM_INFO_FIELD(ID);
+CHECK_ITEM_INFO_FIELD(DebugLabel);
+CHECK_ITEM_INFO_FIELD(Window);
+CHECK_ITEM_INFO_FIELD(TimestampMain);
+CHECK_ITEM_INFO_FIELD(TimestampStatus);
+CHECK_ITEM_INFO_FIELD(ParentID);
+CHECK_ITEM_INFO_FIELD(RectFull);
+CHECK_ITEM_INFO_FIELD(RectClipped);
+CHECK_ITEM_INFO_FIELD(ItemFlags);
+CHECK_ITEM_INFO_FIELD(StatusFlags);
+#undef CHECK_ITEM_INFO_FIELD
+
+static inline ImGuiTestItemInfo_c ConvertFromCPP_ImGuiTestItemInfo(const ImGuiTestItemInfo& src) {
+    ImGuiTestItemInfo_c dest;
+    std::memcpy(&dest, &src, sizeof(dest));
+    return dest;
+}
+
 CIMGUI_API void teItemAdd(ImGuiContext* ui_ctx, ImGuiID id, const ImRect* bb, const ImGuiLastItemData* item_data) {
     return ImGuiTestEngineHook_ItemAdd(ui_ctx, id, *bb, item_data);
 }
@@ -38,7 +81,7 @@ CIMGUI_API bool teCheckStrOp(
     const char* rhs_value,
     bool* out_result
 ) {
-    return ImGuiTestEngine_CheckStrOp(file, func, line, flags, op, lhs_var, lhs_value, rhs_var, rhs_value, out_result);
+    return ImGuiTestEngine_CheckOpStr(file, func, line, flags, op, lhs_var, lhs_value, rhs_var, rhs_value, out_result);
 }
 
 CIMGUI_API bool teError(const char* file, const char* func, int line, ImGuiTestCheckFlags flags, const char* message) {
@@ -59,6 +102,8 @@ CIMGUI_API void teStart(ImGuiTestEngine* engine, ImGuiContext* ui_ctx) { return 
 
 CIMGUI_API void teStop(ImGuiTestEngine* engine) { return ImGuiTestEngine_Stop(engine); }
 
+CIMGUI_API void tePreSwap(ImGuiTestEngine* engine) { return ImGuiTestEngine_PreSwap(engine); }
+
 CIMGUI_API void tePostSwap(ImGuiTestEngine* engine) { return ImGuiTestEngine_PostSwap(engine); }
 
 CIMGUI_API ImGuiTestEngineIO* teGetIO(ImGuiTestEngine* engine) { return &ImGuiTestEngine_GetIO(engine); }
@@ -72,7 +117,7 @@ CIMGUI_API void teUnregisterTest(ImGuiTestEngine* engine, ImGuiTest* test) {
     return ImGuiTestEngine_UnregisterTest(engine, test);
 }
 
-void teUnregisterAllTests(ImGuiTestEngine* engine) { return ImGuiTestEngine_UnregisterAllTests(engine); }
+CIMGUI_API void teUnregisterAllTests(ImGuiTestEngine* engine) { return ImGuiTestEngine_UnregisterAllTests(engine); }
 
 CIMGUI_API void teQueueTest(ImGuiTestEngine* engine, ImGuiTest* test, ImGuiTestRunFlags run_flags) {
     return ImGuiTestEngine_QueueTest(engine, test, run_flags);
@@ -176,7 +221,7 @@ CIMGUI_API int ImGuiTestLog_ExtractLinesForVerboseLevels(
     ImGuiTextBuffer* out_buffer
 ) {
     return self->ExtractLinesForVerboseLevels(level_min, level_max, out_buffer);
-};
+}
 
 CIMGUI_API void ImGuiTestLog_UpdateLineOffsets(
     ImGuiTestLog* self,
@@ -263,12 +308,12 @@ CIMGUI_API void ImGuiTestContext_destroy(ImGuiTestContext* self) { IM_DELETE(sel
 
 CIMGUI_API void ImGuiTestContext_Finish(ImGuiTestContext* self, ImGuiTestStatus status) {
     return self->Finish(status);
-};
+}
 
 CIMGUI_API ImGuiTestStatus
 ImGuiTestContext_RunChildTest(ImGuiTestContext* self, const char* test_name, ImGuiTestRunFlags flags) {
     return self->RunChildTest(test_name, flags);
-};
+}
 
 // Skipped ImGuiTestStatus_GetVars because it uses templates.
 
@@ -297,7 +342,7 @@ CIMGUI_API void ImGuiTestContext_LogEx(
     va_start(args, fmt);
     self->LogExV(level, flags, fmt, args);
     va_end(args);
-};
+}
 
 CIMGUI_API void ImGuiTestContext_LogExV(
     ImGuiTestContext* self,
@@ -328,34 +373,34 @@ CIMGUI_API void ImGuiTestContext_LogDebug(ImGuiTestContext* self, const char* fm
     va_start(args, fmt);
     self->LogExV(ImGuiTestVerboseLevel_Debug, ImGuiTestLogFlags_None, fmt, args);
     va_end(args);
-};
+}
 
 CIMGUI_API void ImGuiTestContext_LogInfo(ImGuiTestContext* self, const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);
     self->LogExV(ImGuiTestVerboseLevel_Info, ImGuiTestLogFlags_None, fmt, args);
     va_end(args);
-};
+}
 
 CIMGUI_API void ImGuiTestContext_LogWarning(ImGuiTestContext* self, const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);
     self->LogExV(ImGuiTestVerboseLevel_Warning, ImGuiTestLogFlags_None, fmt, args);
     va_end(args);
-};
+}
 
 CIMGUI_API void ImGuiTestContext_LogError(ImGuiTestContext* self, const char* fmt, ...) {
     va_list args;
     va_start(args, fmt);
     self->LogExV(ImGuiTestVerboseLevel_Error, ImGuiTestLogFlags_None, fmt, args);
     va_end(args);
-};
+}
 
 CIMGUI_API void ImGuiTestContext_LogBasicUiState(ImGuiTestContext* self) { return self->LogBasicUiState(); };
 
 CIMGUI_API void ImGuiTestContext_LogItemList(ImGuiTestContext* self, ImGuiTestItemList* list) {
     return self->LogItemList(list);
-};
+}
 
 CIMGUI_API void ImGuiTestContext_Yield(ImGuiTestContext* self, int count) { return self->Yield(count); }
 
@@ -371,85 +416,103 @@ CIMGUI_API void ImGuiTestContext_SleepNoSkip(ImGuiTestContext* self, float time_
     return self->SleepNoSkip(time_in_second, framestep_in_second);
 }
 
-CIMGUI_API void ImGuiTestContext_SetRef1(ImGuiTestContext* self, ImGuiTestRef ref) { return self->SetRef(ref); }
+CIMGUI_API void ImGuiTestContext_SetRef1(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->SetRef(ConvertToCPP_ImGuiTestRef(ref));
+}
 
 CIMGUI_API void ImGuiTestContext_SetRef2(ImGuiTestContext* self, ImGuiWindow* window) { return self->SetRef(window); }
 
-CIMGUI_API ImGuiTestRef ImGuiTestContext_GetRef(ImGuiTestContext* self) { return self->GetRef(); }
-
-CIMGUI_API ImGuiTestItemInfo
-ImGuiTestContext_WindowInfo(ImGuiTestContext* self, ImGuiTestRef window_ref, ImGuiTestOpFlags flags) {
-    return self->WindowInfo(window_ref, flags);
+CIMGUI_API ImGuiTestRef_c ImGuiTestContext_GetRef(ImGuiTestContext* self) {
+    return ConvertFromCPP_ImGuiTestRef(self->GetRef());
 }
 
-CIMGUI_API void ImGuiTestContext_WindowClose(ImGuiTestContext* self, ImGuiTestRef window_ref) {
-    return self->WindowClose(window_ref);
+CIMGUI_API ImGuiTestItemInfo_c
+ImGuiTestContext_WindowInfo(ImGuiTestContext* self, ImGuiTestRef_c window_ref, ImGuiTestOpFlags flags) {
+    return ConvertFromCPP_ImGuiTestItemInfo(self->WindowInfo(ConvertToCPP_ImGuiTestRef(window_ref), flags));
 }
 
-CIMGUI_API void ImGuiTestContext_WindowCollapse(ImGuiTestContext* self, ImGuiTestRef window_ref, bool collapsed) {
-    return self->WindowCollapse(window_ref, collapsed);
+CIMGUI_API void ImGuiTestContext_WindowClose(ImGuiTestContext* self, ImGuiTestRef_c window_ref) {
+    return self->WindowClose(ConvertToCPP_ImGuiTestRef(window_ref));
 }
 
-CIMGUI_API void ImGuiTestContext_WindowFocus(ImGuiTestContext* self, ImGuiTestRef window_ref, ImGuiTestOpFlags flags) {
-    return self->WindowFocus(window_ref, flags);
+CIMGUI_API void ImGuiTestContext_WindowCollapse(ImGuiTestContext* self, ImGuiTestRef_c window_ref, bool collapsed) {
+    return self->WindowCollapse(ConvertToCPP_ImGuiTestRef(window_ref), collapsed);
 }
 
 CIMGUI_API void
-ImGuiTestContext_WindowBringToFront(ImGuiTestContext* self, ImGuiTestRef window_ref, ImGuiTestOpFlags flags) {
-    return self->WindowBringToFront(window_ref, flags);
+ImGuiTestContext_WindowFocus(ImGuiTestContext* self, ImGuiTestRef_c window_ref, ImGuiTestOpFlags flags) {
+    return self->WindowFocus(ConvertToCPP_ImGuiTestRef(window_ref), flags);
+}
+
+CIMGUI_API void
+ImGuiTestContext_WindowBringToFront(ImGuiTestContext* self, ImGuiTestRef_c window_ref, ImGuiTestOpFlags flags) {
+    return self->WindowBringToFront(ConvertToCPP_ImGuiTestRef(window_ref), flags);
 }
 
 CIMGUI_API void ImGuiTestContext_WindowMove(
     ImGuiTestContext* self,
-    ImGuiTestRef window_ref,
-    ImVec2 pos,
-    ImVec2 pivot,
+    ImGuiTestRef_c window_ref,
+    ImVec2_c pos,
+    ImVec2_c pivot,
     ImGuiTestOpFlags flags
 ) {
-    return self->WindowMove(window_ref, pos, pivot, flags);
+    return self->WindowMove(
+        ConvertToCPP_ImGuiTestRef(window_ref),
+        ConvertToCPP_ImVec2(pos),
+        ConvertToCPP_ImVec2(pivot),
+        flags
+    );
 }
 
-CIMGUI_API void ImGuiTestContext_WindowResize(ImGuiTestContext* self, ImGuiTestRef window_ref, ImVec2 sz) {
-    return self->WindowResize(window_ref, sz);
+CIMGUI_API void ImGuiTestContext_WindowResize(ImGuiTestContext* self, ImGuiTestRef_c window_ref, ImVec2_c sz) {
+    return self->WindowResize(ConvertToCPP_ImGuiTestRef(window_ref), ConvertToCPP_ImVec2(sz));
 }
 
-CIMGUI_API bool
-ImGuiTestContext_WindowTeleportToMakePosVisible(ImGuiTestContext* self, ImGuiTestRef window_ref, ImVec2 pos_in_window) {
-    return self->WindowTeleportToMakePosVisible(window_ref, pos_in_window);
+CIMGUI_API bool ImGuiTestContext_WindowTeleportToMakePosVisible(
+    ImGuiTestContext* self,
+    ImGuiTestRef_c window_ref,
+    ImVec2_c pos_in_window
+) {
+    return self->WindowTeleportToMakePosVisible(
+        ConvertToCPP_ImGuiTestRef(window_ref),
+        ConvertToCPP_ImVec2(pos_in_window)
+    );
 }
 
-CIMGUI_API ImGuiWindow* ImGuiTestContext_GetWindowByRef(ImGuiTestContext* self, ImGuiTestRef window_ref) {
-    return self->GetWindowByRef(window_ref);
+CIMGUI_API ImGuiWindow* ImGuiTestContext_GetWindowByRef(ImGuiTestContext* self, ImGuiTestRef_c window_ref) {
+    return self->GetWindowByRef(ConvertToCPP_ImGuiTestRef(window_ref));
 }
 
 CIMGUI_API void ImGuiTestContext_PopupCloseOne(ImGuiTestContext* self) { return self->PopupCloseOne(); }
 
 CIMGUI_API void ImGuiTestContext_PopupCloseAll(ImGuiTestContext* self) { return self->PopupCloseAll(); }
 
-CIMGUI_API ImGuiID ImGuiTestContext_PopupGetWindowID(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->PopupGetWindowID(ref);
+CIMGUI_API ImGuiID ImGuiTestContext_PopupGetWindowID(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->PopupGetWindowID(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API ImGuiID ImGuiTestContext_GetID(ImGuiTestContext* self, ImGuiTestRef ref) { return self->GetID(ref); }
-
-CIMGUI_API ImGuiID ImGuiTestContext_GetID2(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiTestRef seed_ref) {
-    return self->GetID(ref, seed_ref);
+CIMGUI_API ImGuiID ImGuiTestContext_GetID(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->GetID(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API ImVec2 ImGuiTestContext_GetPosOnVoid(ImGuiTestContext* self, ImGuiViewport* viewport) {
-    return self->GetPosOnVoid(viewport);
+CIMGUI_API ImGuiID ImGuiTestContext_GetID2(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestRef_c seed_ref) {
+    return self->GetID(ConvertToCPP_ImGuiTestRef(ref), ConvertToCPP_ImGuiTestRef(seed_ref));
 }
 
-CIMGUI_API ImVec2 ImGuiTestContext_GetWindowTitlebarPoint(ImGuiTestContext* self, ImGuiTestRef window_ref) {
-    return self->GetWindowTitlebarPoint(window_ref);
+CIMGUI_API ImVec2_c ImGuiTestContext_GetPosOnVoid(ImGuiTestContext* self, ImGuiViewport* viewport) {
+    return ConvertFromCPP_ImVec2(self->GetPosOnVoid(viewport));
 }
 
-CIMGUI_API ImVec2 ImGuiTestContext_GetMainMonitorWorkPos(ImGuiTestContext* self) {
-    return self->GetMainMonitorWorkPos();
+CIMGUI_API ImVec2_c ImGuiTestContext_GetWindowTitlebarPoint(ImGuiTestContext* self, ImGuiTestRef_c window_ref) {
+    return ConvertFromCPP_ImVec2(self->GetWindowTitlebarPoint(ConvertToCPP_ImGuiTestRef(window_ref)));
 }
 
-CIMGUI_API ImVec2 ImGuiTestContext_GetMainMonitorWorkSize(ImGuiTestContext* self) {
-    return self->GetMainMonitorWorkSize();
+CIMGUI_API ImVec2_c ImGuiTestContext_GetMainMonitorWorkPos(ImGuiTestContext* self) {
+    return ConvertFromCPP_ImVec2(self->GetMainMonitorWorkPos());
+}
+
+CIMGUI_API ImVec2_c ImGuiTestContext_GetMainMonitorWorkSize(ImGuiTestContext* self) {
+    return ConvertFromCPP_ImVec2(self->GetMainMonitorWorkSize());
 }
 
 CIMGUI_API void ImGuiTestContext_CaptureReset(ImGuiTestContext* self) { return self->CaptureReset(); }
@@ -458,12 +521,13 @@ CIMGUI_API void ImGuiTestContext_CaptureSetExtension(ImGuiTestContext* self, con
     return self->CaptureSetExtension(ext);
 }
 
-CIMGUI_API bool ImGuiTestContext_CaptureAddWindow(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->CaptureAddWindow(ref);
+CIMGUI_API bool ImGuiTestContext_CaptureAddWindow(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->CaptureAddWindow(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API void ImGuiTestContext_CaptureScreenshotWindow(ImGuiTestContext* self, ImGuiTestRef ref, int capture_flags) {
-    return self->CaptureScreenshotWindow(ref, capture_flags);
+CIMGUI_API void
+ImGuiTestContext_CaptureScreenshotWindow(ImGuiTestContext* self, ImGuiTestRef_c ref, int capture_flags) {
+    return self->CaptureScreenshotWindow(ConvertToCPP_ImGuiTestRef(ref), capture_flags);
 }
 
 CIMGUI_API bool ImGuiTestContext_CaptureScreenshot(ImGuiTestContext* self, int capture_flags) {
@@ -474,16 +538,16 @@ CIMGUI_API bool ImGuiTestContext_CaptureBeginVideo(ImGuiTestContext* self) { ret
 
 CIMGUI_API bool ImGuiTestContext_CaptureEndVideo(ImGuiTestContext* self) { return self->CaptureEndVideo(); }
 
-CIMGUI_API void ImGuiTestContext_MouseMove(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiTestOpFlags flags) {
-    return self->MouseMove(ref, flags);
+CIMGUI_API void ImGuiTestContext_MouseMove(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestOpFlags flags) {
+    return self->MouseMove(ConvertToCPP_ImGuiTestRef(ref), flags);
 }
 
-CIMGUI_API void ImGuiTestContext_MouseMoveToPos(ImGuiTestContext* self, ImVec2 pos) {
-    return self->MouseMoveToPos(pos);
+CIMGUI_API void ImGuiTestContext_MouseMoveToPos(ImGuiTestContext* self, ImVec2_c pos) {
+    return self->MouseMoveToPos(ConvertToCPP_ImVec2(pos));
 }
 
-CIMGUI_API void ImGuiTestContext_MouseTeleportToPos(ImGuiTestContext* self, ImVec2 pos, ImGuiTestOpFlags flags) {
-    return self->MouseTeleportToPos(pos, flags);
+CIMGUI_API void ImGuiTestContext_MouseTeleportToPos(ImGuiTestContext* self, ImVec2_c pos, ImGuiTestOpFlags flags) {
+    return self->MouseTeleportToPos(ConvertToCPP_ImVec2(pos), flags);
 }
 
 CIMGUI_API void ImGuiTestContext_MouseClick(ImGuiTestContext* self, ImGuiMouseButton button) {
@@ -510,11 +574,13 @@ CIMGUI_API void ImGuiTestContext_MouseLiftDragThreshold(ImGuiTestContext* self, 
     return self->MouseLiftDragThreshold(button);
 }
 
-CIMGUI_API void ImGuiTestContext_MouseDragWithDelta(ImGuiTestContext* self, ImVec2 delta, ImGuiMouseButton button) {
-    return self->MouseDragWithDelta(delta, button);
+CIMGUI_API void ImGuiTestContext_MouseDragWithDelta(ImGuiTestContext* self, ImVec2_c delta, ImGuiMouseButton button) {
+    return self->MouseDragWithDelta(ConvertToCPP_ImVec2(delta), button);
 }
 
-CIMGUI_API void ImGuiTestContext_MouseWheel(ImGuiTestContext* self, ImVec2 delta) { return self->MouseWheel(delta); }
+CIMGUI_API void ImGuiTestContext_MouseWheel(ImGuiTestContext* self, ImVec2_c delta) {
+    return self->MouseWheel(ConvertToCPP_ImVec2(delta));
+}
 
 CIMGUI_API void ImGuiTestContext_MouseWheelX(ImGuiTestContext* self, float dx) { return self->MouseWheelX(dx); }
 
@@ -588,7 +654,9 @@ CIMGUI_API void ImGuiTestContext_SetInputMode(ImGuiTestContext* self, ImGuiInput
     return self->SetInputMode(input_mode);
 }
 
-CIMGUI_API void ImGuiTestContext_NavMoveTo(ImGuiTestContext* self, ImGuiTestRef ref) { return self->NavMoveTo(ref); }
+CIMGUI_API void ImGuiTestContext_NavMoveTo(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->NavMoveTo(ConvertToCPP_ImGuiTestRef(ref));
+}
 
 CIMGUI_API void ImGuiTestContext_NavActivate(ImGuiTestContext* self) { return self->NavActivate(); }
 
@@ -596,69 +664,55 @@ CIMGUI_API void ImGuiTestContext_NavInput(ImGuiTestContext* self) { return self-
 
 CIMGUI_API void ImGuiTestContext_ScrollTo(
     ImGuiTestContext* self,
-    ImGuiTestRef ref,
+    ImGuiTestRef_c ref,
     ImGuiAxis axis,
     float scroll_v,
     ImGuiTestOpFlags flags
 ) {
-    return self->ScrollTo(ref, axis, scroll_v, flags);
+    return self->ScrollTo(ConvertToCPP_ImGuiTestRef(ref), axis, scroll_v, flags);
 }
 
-CIMGUI_API void ImGuiTestContext_ScrollToX(ImGuiTestContext* self, ImGuiTestRef ref, float scroll_x) {
-    return self->ScrollToX(ref, scroll_x);
+CIMGUI_API void ImGuiTestContext_ScrollToX(ImGuiTestContext* self, ImGuiTestRef_c ref, float scroll_x) {
+    return self->ScrollToX(ConvertToCPP_ImGuiTestRef(ref), scroll_x);
 }
 
-CIMGUI_API void ImGuiTestContext_ScrollToY(ImGuiTestContext* self, ImGuiTestRef ref, float scroll_y) {
-    return self->ScrollToY(ref, scroll_y);
+CIMGUI_API void ImGuiTestContext_ScrollToY(ImGuiTestContext* self, ImGuiTestRef_c ref, float scroll_y) {
+    return self->ScrollToY(ConvertToCPP_ImGuiTestRef(ref), scroll_y);
 }
 
-CIMGUI_API void ImGuiTestContext_ScrollToTop(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->ScrollToTop(ref);
+CIMGUI_API void ImGuiTestContext_ScrollToTop(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ScrollToTop(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API void ImGuiTestContext_ScrollToBottom(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->ScrollToBottom(ref);
+CIMGUI_API void ImGuiTestContext_ScrollToBottom(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ScrollToBottom(ConvertToCPP_ImGuiTestRef(ref));
 }
 
 CIMGUI_API void
-ImGuiTestContext_ScrollToItem(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiAxis axis, ImGuiTestOpFlags flags) {
-    return self->ScrollToItem(ref, axis, flags);
+ImGuiTestContext_ScrollToItem(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiAxis axis, ImGuiTestOpFlags flags) {
+    return self->ScrollToItem(ConvertToCPP_ImGuiTestRef(ref), axis, flags);
 }
 
-CIMGUI_API void ImGuiTestContext_ScrollToItemX(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->ScrollToItemX(ref);
+CIMGUI_API void ImGuiTestContext_ScrollToItemX(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ScrollToItemX(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API void ImGuiTestContext_ScrollToItemY(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->ScrollToItemY(ref);
+CIMGUI_API void ImGuiTestContext_ScrollToItemY(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ScrollToItemY(ConvertToCPP_ImGuiTestRef(ref));
 }
 
 CIMGUI_API void ImGuiTestContext_ScrollToTabItem(ImGuiTestContext* self, ImGuiTabBar* tab_bar, ImGuiID tab_id) {
     return self->ScrollToTabItem(tab_bar, tab_id);
 }
 
-CIMGUI_API bool ImGuiTestContext_ScrollErrorCheck(
-    ImGuiTestContext* self,
-    ImGuiAxis axis,
-    float expected,
-    float actual,
-    int* remaining_attempts
-) {
-    return self->ScrollErrorCheck(axis, expected, actual, remaining_attempts);
+CIMGUI_API ImGuiTestItemInfo_c
+ImGuiTestContext_ItemInfo(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestOpFlags flags) {
+    return ConvertFromCPP_ImGuiTestItemInfo(self->ItemInfo(ConvertToCPP_ImGuiTestRef(ref), flags));
 }
 
-CIMGUI_API void ImGuiTestContext_ScrollVerifyScrollMax(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->ScrollVerifyScrollMax(ref);
-}
-
-CIMGUI_API ImGuiTestItemInfo
-ImGuiTestContext_ItemInfo(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiTestOpFlags flags) {
-    return self->ItemInfo(ref, flags);
-}
-
-CIMGUI_API ImGuiTestItemInfo
-ImGuiTestContext_ItemInfoOpenFullPath(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiTestOpFlags flags) {
-    return self->ItemInfoOpenFullPath(ref, flags);
+CIMGUI_API ImGuiTestItemInfo_c
+ImGuiTestContext_ItemInfoOpenFullPath(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestOpFlags flags) {
+    return ConvertFromCPP_ImGuiTestItemInfo(self->ItemInfoOpenFullPath(ConvertToCPP_ImGuiTestRef(ref), flags));
 }
 
 CIMGUI_API ImGuiID ImGuiTestContext_ItemInfoHandleWildcardSearch(
@@ -670,216 +724,259 @@ CIMGUI_API ImGuiID ImGuiTestContext_ItemInfoHandleWildcardSearch(
     return self->ItemInfoHandleWildcardSearch(wildcard_prefix_start, wildcard_prefix_end, wildcard_suffix_start);
 }
 
-CIMGUI_API ImGuiTestItemInfo ImGuiTestContext_ItemInfoNull(ImGuiTestContext* self) { return self->ItemInfoNull(); }
+CIMGUI_API ImGuiTestItemInfo_c ImGuiTestContext_ItemInfoNull(ImGuiTestContext* self) {
+    return ConvertFromCPP_ImGuiTestItemInfo(self->ItemInfoNull());
+}
 
 CIMGUI_API void
-ImGuiTestContext_GatherItems(ImGuiTestContext* self, ImGuiTestItemList* out_list, ImGuiTestRef parent, int depth) {
-    return self->GatherItems(out_list, parent, depth);
+ImGuiTestContext_GatherItems(ImGuiTestContext* self, ImGuiTestItemList* out_list, ImGuiTestRef_c parent, int depth) {
+    return self->GatherItems(out_list, ConvertToCPP_ImGuiTestRef(parent), depth);
 }
 
 CIMGUI_API void ImGuiTestContext_ItemAction(
     ImGuiTestContext* self,
     ImGuiTestAction action,
-    ImGuiTestRef ref,
+    ImGuiTestRef_c ref,
     ImGuiTestOpFlags flags,
     void* action_arg
 ) {
-    return self->ItemAction(action, ref, flags, action_arg);
+    return self->ItemAction(action, ConvertToCPP_ImGuiTestRef(ref), flags, action_arg);
 }
 
-CIMGUI_API void
-ImGuiTestContext_ItemClick(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiMouseButton button, ImGuiTestOpFlags flags) {
-    return self->ItemClick(ref, button, flags);
+CIMGUI_API void ImGuiTestContext_ItemClick(
+    ImGuiTestContext* self,
+    ImGuiTestRef_c ref,
+    ImGuiMouseButton button,
+    ImGuiTestOpFlags flags
+) {
+    return self->ItemClick(ConvertToCPP_ImGuiTestRef(ref), button, flags);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemDoubleClick(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiTestOpFlags flags) {
-    return self->ItemDoubleClick(ref, flags);
+CIMGUI_API void ImGuiTestContext_ItemDoubleClick(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestOpFlags flags) {
+    return self->ItemDoubleClick(ConvertToCPP_ImGuiTestRef(ref), flags);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemCheck(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiTestOpFlags flags) {
-    return self->ItemCheck(ref, flags);
+CIMGUI_API void ImGuiTestContext_ItemCheck(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestOpFlags flags) {
+    return self->ItemCheck(ConvertToCPP_ImGuiTestRef(ref), flags);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemUncheck(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiTestOpFlags flags) {
-    return self->ItemUncheck(ref, flags);
+CIMGUI_API void ImGuiTestContext_ItemUncheck(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestOpFlags flags) {
+    return self->ItemUncheck(ConvertToCPP_ImGuiTestRef(ref), flags);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemOpen(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiTestOpFlags flags) {
-    return self->ItemOpen(ref, flags);
+CIMGUI_API void ImGuiTestContext_ItemOpen(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestOpFlags flags) {
+    return self->ItemOpen(ConvertToCPP_ImGuiTestRef(ref), flags);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemClose(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiTestOpFlags flags) {
-    return self->ItemClose(ref, flags);
+CIMGUI_API void ImGuiTestContext_ItemClose(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestOpFlags flags) {
+    return self->ItemClose(ConvertToCPP_ImGuiTestRef(ref), flags);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemInput(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiTestOpFlags flags) {
-    return self->ItemInput(ref, flags);
+CIMGUI_API void ImGuiTestContext_ItemInput(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestOpFlags flags) {
+    return self->ItemInput(ConvertToCPP_ImGuiTestRef(ref), flags);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemNavActivate(ImGuiTestContext* self, ImGuiTestRef ref, ImGuiTestOpFlags flags) {
-    return self->ItemNavActivate(ref, flags);
+CIMGUI_API void ImGuiTestContext_ItemNavActivate(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestOpFlags flags) {
+    return self->ItemNavActivate(ConvertToCPP_ImGuiTestRef(ref), flags);
 }
 
 // Not implemented in imgui_te_context.cpp
-// CIMGUI_API bool ImGuiTestContext_ItemOpenFullPath(ImGuiTestContext* self, ImGuiTestRef ref) {
-//     return self->ItemOpenFullPath(ref);
+// CIMGUI_API bool ImGuiTestContext_ItemOpenFullPath(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+//     return self->ItemOpenFullPath(ConvertToCPP_ImGuiTestRef(ref));
 // }
 
 CIMGUI_API void ImGuiTestContext_ItemActionAll(
     ImGuiTestContext* self,
     ImGuiTestAction action,
-    ImGuiTestRef ref_parent,
+    ImGuiTestRef_c ref_parent,
     const ImGuiTestActionFilter* filter
 ) {
-    return self->ItemActionAll(action, ref_parent, filter);
+    return self->ItemActionAll(action, ConvertToCPP_ImGuiTestRef(ref_parent), filter);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemOpenAll(ImGuiTestContext* self, ImGuiTestRef ref_parent, int depth, int passes) {
-    return self->ItemOpenAll(ref_parent, depth, passes);
+CIMGUI_API void ImGuiTestContext_ItemOpenAll(ImGuiTestContext* self, ImGuiTestRef_c ref_parent, int depth, int passes) {
+    return self->ItemOpenAll(ConvertToCPP_ImGuiTestRef(ref_parent), depth, passes);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemCloseAll(ImGuiTestContext* self, ImGuiTestRef ref_parent, int depth, int passes) {
-    return self->ItemCloseAll(ref_parent, depth, passes);
+CIMGUI_API void
+ImGuiTestContext_ItemCloseAll(ImGuiTestContext* self, ImGuiTestRef_c ref_parent, int depth, int passes) {
+    return self->ItemCloseAll(ConvertToCPP_ImGuiTestRef(ref_parent), depth, passes);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemInputValueInt(ImGuiTestContext* self, ImGuiTestRef ref, int v) {
-    return self->ItemInputValue(ref, v);
+CIMGUI_API void ImGuiTestContext_ItemInputValueInt(ImGuiTestContext* self, ImGuiTestRef_c ref, int v) {
+    return self->ItemInputValue(ConvertToCPP_ImGuiTestRef(ref), v);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemInputValueFloat(ImGuiTestContext* self, ImGuiTestRef ref, float f) {
-    return self->ItemInputValue(ref, f);
+CIMGUI_API void ImGuiTestContext_ItemInputValueFloat(ImGuiTestContext* self, ImGuiTestRef_c ref, float f) {
+    return self->ItemInputValue(ConvertToCPP_ImGuiTestRef(ref), f);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemInputValueStr(ImGuiTestContext* self, ImGuiTestRef ref, const char* str) {
-    return self->ItemInputValue(ref, str);
+CIMGUI_API void ImGuiTestContext_ItemInputValueStr(ImGuiTestContext* self, ImGuiTestRef_c ref, const char* str) {
+    return self->ItemInputValue(ConvertToCPP_ImGuiTestRef(ref), str);
 }
 
-CIMGUI_API int ImGuiTestContext_ItemReadAsInt(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->ItemReadAsInt(ref);
+CIMGUI_API int ImGuiTestContext_ItemReadAsInt(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ItemReadAsInt(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API float ImGuiTestContext_ItemReadAsFloat(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->ItemReadAsFloat(ref);
+CIMGUI_API float ImGuiTestContext_ItemReadAsFloat(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ItemReadAsFloat(ConvertToCPP_ImGuiTestRef(ref));
 }
 
 CIMGUI_API bool ImGuiTestContext_ItemReadAsScalar(
     ImGuiTestContext* self,
-    ImGuiTestRef ref,
+    ImGuiTestRef_c ref,
     ImGuiDataType data_type,
     void* out_data,
     ImGuiTestOpFlags flags
 ) {
-    return self->ItemReadAsScalar(ref, data_type, out_data, flags);
+    return self->ItemReadAsScalar(ConvertToCPP_ImGuiTestRef(ref), data_type, out_data, flags);
 }
 
-CIMGUI_API const char* ImGuiTestContext_ItemReadAsString(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->ItemReadAsString(ref);
+CIMGUI_API const char* ImGuiTestContext_ItemReadAsString(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ItemReadAsString(ConvertToCPP_ImGuiTestRef(ref));
 }
 
 CIMGUI_API size_t
-ImGuiTestContext_ItemReadAsStringBuff(ImGuiTestContext* self, ImGuiTestRef ref, char* out_buf, size_t out_buf_size) {
-    return self->ItemReadAsString(ref, out_buf, out_buf_size);
+ImGuiTestContext_ItemReadAsStringBuff(ImGuiTestContext* self, ImGuiTestRef_c ref, char* out_buf, size_t out_buf_size) {
+    return self->ItemReadAsString(ConvertToCPP_ImGuiTestRef(ref), out_buf, out_buf_size);
 }
 
-CIMGUI_API bool ImGuiTestContext_ItemExists(ImGuiTestContext* self, ImGuiTestRef ref) { return self->ItemExists(ref); }
-
-CIMGUI_API bool ImGuiTestContext_ItemIsChecked(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->ItemIsChecked(ref);
+CIMGUI_API bool ImGuiTestContext_ItemExists(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ItemExists(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API bool ImGuiTestContext_ItemIsOpened(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->ItemIsOpened(ref);
+CIMGUI_API bool ImGuiTestContext_ItemIsChecked(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ItemIsChecked(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API void ImGuiTestContext_ItemVerifyCheckedIfAlive(ImGuiTestContext* self, ImGuiTestRef ref, bool checked) {
-    return self->ItemVerifyCheckedIfAlive(ref, checked);
+CIMGUI_API bool ImGuiTestContext_ItemIsOpened(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ItemIsOpened(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API void ImGuiTestContext_ItemHold(ImGuiTestContext* self, ImGuiTestRef ref, float time) {
-    return self->ItemHold(ref, time);
+CIMGUI_API bool ImGuiTestContext_ItemIsVisible(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ItemIsVisible(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API void ImGuiTestContext_ItemHoldForFrames(ImGuiTestContext* self, ImGuiTestRef ref, int frames) {
-    return self->ItemHoldForFrames(ref, frames);
+CIMGUI_API void ImGuiTestContext_ItemMakeVisible(ImGuiTestContext* self, ImGuiTestRef_c ref, ImGuiTestOpFlags flags) {
+    return self->ItemMakeVisible(ConvertToCPP_ImGuiTestRef(ref), flags);
+}
+
+CIMGUI_API void ImGuiTestContext_ItemVerifyCheckedIfAlive(ImGuiTestContext* self, ImGuiTestRef_c ref, bool checked) {
+    return self->ItemVerifyCheckedIfAlive(ConvertToCPP_ImGuiTestRef(ref), checked);
+}
+
+CIMGUI_API void ImGuiTestContext_ItemHold(ImGuiTestContext* self, ImGuiTestRef_c ref, float time) {
+    return self->ItemHold(ConvertToCPP_ImGuiTestRef(ref), time);
+}
+
+CIMGUI_API void ImGuiTestContext_ItemHoldForFrames(ImGuiTestContext* self, ImGuiTestRef_c ref, int frames) {
+    return self->ItemHoldForFrames(ConvertToCPP_ImGuiTestRef(ref), frames);
 }
 
 CIMGUI_API void
-ImGuiTestContext_ItemDragOverAndHold(ImGuiTestContext* self, ImGuiTestRef ref_src, ImGuiTestRef ref_dst) {
-    return self->ItemDragOverAndHold(ref_src, ref_dst);
+ImGuiTestContext_ItemDragOverAndHold(ImGuiTestContext* self, ImGuiTestRef_c ref_src, ImGuiTestRef_c ref_dst) {
+    return self->ItemDragOverAndHold(ConvertToCPP_ImGuiTestRef(ref_src), ConvertToCPP_ImGuiTestRef(ref_dst));
 }
 
 CIMGUI_API void ImGuiTestContext_ItemDragAndDrop(
     ImGuiTestContext* self,
-    ImGuiTestRef ref_src,
-    ImGuiTestRef ref_dst,
+    ImGuiTestRef_c ref_src,
+    ImGuiTestRef_c ref_dst,
     ImGuiMouseButton button
 ) {
-    return self->ItemDragAndDrop(ref_src, ref_dst, button);
+    return self->ItemDragAndDrop(ConvertToCPP_ImGuiTestRef(ref_src), ConvertToCPP_ImGuiTestRef(ref_dst), button);
 }
 
-CIMGUI_API void ImGuiTestContext_ItemDragWithDelta(ImGuiTestContext* self, ImGuiTestRef ref_src, ImVec2 pos_delta) {
-    return self->ItemDragWithDelta(ref_src, pos_delta);
+CIMGUI_API void ImGuiTestContext_ItemDragToPos(ImGuiTestContext* self, ImGuiTestRef_c ref_src, ImVec2_c pos) {
+    return self->ItemDragToPos(ConvertToCPP_ImGuiTestRef(ref_src), ConvertToCPP_ImVec2(pos));
 }
 
-CIMGUI_API void ImGuiTestContext_TabClose(ImGuiTestContext* self, ImGuiTestRef ref) { return self->TabClose(ref); }
+CIMGUI_API void ImGuiTestContext_ItemDragWithDelta(ImGuiTestContext* self, ImGuiTestRef_c ref_src, ImVec2_c pos_delta) {
+    return self->ItemDragWithDelta(ConvertToCPP_ImGuiTestRef(ref_src), ConvertToCPP_ImVec2(pos_delta));
+}
+
+CIMGUI_API void ImGuiTestContext_TabClose(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->TabClose(ConvertToCPP_ImGuiTestRef(ref));
+}
 
 CIMGUI_API bool
 ImGuiTestContext_TabBarCompareOrder(ImGuiTestContext* self, ImGuiTabBar* tab_bar, const char** tab_order) {
     return self->TabBarCompareOrder(tab_bar, tab_order);
 }
 
-CIMGUI_API void ImGuiTestContext_MenuAction(ImGuiTestContext* self, ImGuiTestAction action, ImGuiTestRef ref) {
-    return self->MenuAction(action, ref);
+CIMGUI_API void ImGuiTestContext_MenuAction(ImGuiTestContext* self, ImGuiTestAction action, ImGuiTestRef_c ref) {
+    return self->MenuAction(action, ConvertToCPP_ImGuiTestRef(ref));
 }
 
 CIMGUI_API void
-ImGuiTestContext_MenuActionAll(ImGuiTestContext* self, ImGuiTestAction action, ImGuiTestRef ref_parent) {
-    return self->MenuActionAll(action, ref_parent);
+ImGuiTestContext_MenuActionAll(ImGuiTestContext* self, ImGuiTestAction action, ImGuiTestRef_c ref_parent) {
+    return self->MenuActionAll(action, ConvertToCPP_ImGuiTestRef(ref_parent));
 }
 
-CIMGUI_API void ImGuiTestContext_MenuClick(ImGuiTestContext* self, ImGuiTestRef ref) { return self->MenuClick(ref); }
-
-CIMGUI_API void ImGuiTestContext_MenuCheck(ImGuiTestContext* self, ImGuiTestRef ref) { return self->MenuCheck(ref); }
-
-CIMGUI_API void ImGuiTestContext_MenuUncheck(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->MenuUncheck(ref);
+CIMGUI_API void ImGuiTestContext_MenuClick(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->MenuClick(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API void ImGuiTestContext_MenuCheckAll(ImGuiTestContext* self, ImGuiTestRef ref_parent) {
-    return self->MenuCheckAll(ref_parent);
+CIMGUI_API void ImGuiTestContext_MenuCheck(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->MenuCheck(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API void ImGuiTestContext_MenuUncheckAll(ImGuiTestContext* self, ImGuiTestRef ref_parent) {
-    return self->MenuUncheckAll(ref_parent);
+CIMGUI_API void ImGuiTestContext_MenuUncheck(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->MenuUncheck(ConvertToCPP_ImGuiTestRef(ref));
 }
 
-CIMGUI_API void ImGuiTestContext_ComboClick(ImGuiTestContext* self, ImGuiTestRef ref) { return self->ComboClick(ref); }
-
-CIMGUI_API void ImGuiTestContext_ComboClickAll(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->ComboClickAll(ref);
+CIMGUI_API void ImGuiTestContext_MenuCheckAll(ImGuiTestContext* self, ImGuiTestRef_c ref_parent) {
+    return self->MenuCheckAll(ConvertToCPP_ImGuiTestRef(ref_parent));
 }
 
-CIMGUI_API void ImGuiTestContext_TableOpenContextMenu(ImGuiTestContext* self, ImGuiTestRef ref, int column_n) {
-    return self->TableOpenContextMenu(ref, column_n);
+CIMGUI_API void ImGuiTestContext_MenuUncheckAll(ImGuiTestContext* self, ImGuiTestRef_c ref_parent) {
+    return self->MenuUncheckAll(ConvertToCPP_ImGuiTestRef(ref_parent));
 }
 
-CIMGUI_API ImGuiSortDirection
-ImGuiTestContext_TableClickHeader(ImGuiTestContext* self, ImGuiTestRef ref, const char* label, ImGuiKeyChord key_mods) {
-    return self->TableClickHeader(ref, label, key_mods);
+CIMGUI_API void ImGuiTestContext_ComboClick(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ComboClick(ConvertToCPP_ImGuiTestRef(ref));
+}
+
+CIMGUI_API void ImGuiTestContext_ComboClickAll(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->ComboClickAll(ConvertToCPP_ImGuiTestRef(ref));
+}
+
+CIMGUI_API void ImGuiTestContext_TableOpenContextMenu(ImGuiTestContext* self, ImGuiTestRef_c ref, int column_n) {
+    return self->TableOpenContextMenu(ConvertToCPP_ImGuiTestRef(ref), column_n);
+}
+
+CIMGUI_API ImGuiSortDirection ImGuiTestContext_TableClickHeader(
+    ImGuiTestContext* self,
+    ImGuiTestRef_c ref,
+    const char* label,
+    ImGuiKeyChord key_mods
+) {
+    return self->TableClickHeader(ConvertToCPP_ImGuiTestRef(ref), label, key_mods);
 }
 
 CIMGUI_API void
-ImGuiTestContext_TableSetColumnEnabled(ImGuiTestContext* self, ImGuiTestRef ref, const char* label, bool enabled) {
-    return self->TableSetColumnEnabled(ref, label, enabled);
+ImGuiTestContext_TableSetColumnEnabled(ImGuiTestContext* self, ImGuiTestRef_c ref, const char* label, bool enabled) {
+    return self->TableSetColumnEnabled(ConvertToCPP_ImGuiTestRef(ref), label, enabled);
 }
 
 CIMGUI_API void
-ImGuiTestContext_TableResizeColumn(ImGuiTestContext* self, ImGuiTestRef ref, int column_n, float width) {
-    return self->TableResizeColumn(ref, column_n, width);
+ImGuiTestContext_TableSetColumnEnabled2(ImGuiTestContext* self, ImGuiTestRef_c ref, int column_n, bool enabled) {
+    return self->TableSetColumnEnabled(ConvertToCPP_ImGuiTestRef(ref), column_n, enabled);
 }
 
-CIMGUI_API const ImGuiTableSortSpecs* ImGuiTestContext_TableGetSortSpecs(ImGuiTestContext* self, ImGuiTestRef ref) {
-    return self->TableGetSortSpecs(ref);
+CIMGUI_API void
+ImGuiTestContext_TableResizeColumn(ImGuiTestContext* self, ImGuiTestRef_c ref, int column_n, float width) {
+    return self->TableResizeColumn(ConvertToCPP_ImGuiTestRef(ref), column_n, width);
+}
+
+CIMGUI_API void
+ImGuiTestContext_TableResizeColumn2(ImGuiTestContext* self, ImGuiTestRef_c ref, const char* label, float width) {
+    return self->TableResizeColumn(ConvertToCPP_ImGuiTestRef(ref), label, width);
+}
+
+CIMGUI_API const ImGuiTableSortSpecs* ImGuiTestContext_TableGetSortSpecs(ImGuiTestContext* self, ImGuiTestRef_c ref) {
+    return self->TableGetSortSpecs(ConvertToCPP_ImGuiTestRef(ref));
 }
 
 #ifdef IMGUI_HAS_VIEWPORT
@@ -907,20 +1004,23 @@ CIMGUI_API void ImGuiTestContext_ViewportPlatform_CloseWindow(ImGuiTestContext* 
 #ifdef IMGUI_HAS_DOCK
 
 CIMGUI_API void ImGuiTestContext_DockClear(ImGuiTestContext* self, const char* window_name) {
-    va_list args;
-    va_start(args, fmt);
-    self->DockClear("%s", window_name);
-    va_end(args);
+    return self->DockClear(window_name, nullptr);  // DockClear takes a null terminated list of window names.
 }
 CIMGUI_API void ImGuiTestContext_DockInto(
     ImGuiTestContext* self,
-    ImGuiTestRef src_id,
-    ImGuiTestRef dst_id,
+    ImGuiTestRef_c src_id,
+    ImGuiTestRef_c dst_id,
     ImGuiDir split_dir,
     bool is_outer_docking,
     ImGuiTestOpFlags flags
 ) {
-    return self->DockInto(src_id, dst_id, split_dir, is_outer_docking, flags);
+    return self->DockInto(
+        ConvertToCPP_ImGuiTestRef(src_id),
+        ConvertToCPP_ImGuiTestRef(dst_id),
+        split_dir,
+        is_outer_docking,
+        flags
+    );
 }
 CIMGUI_API void ImGuiTestContext_UndockNode(ImGuiTestContext* self, ImGuiID dock_id) {
     return self->UndockNode(dock_id);
@@ -960,18 +1060,18 @@ CIMGUI_API void teClearUiState() {
     }
 }
 
-CIMGUI_API float ImGuiTestContext_GetScrollX(ImGuiTestContext* self, ImGuiTestRef window_ref) {
-    return self->GetWindowByRef(window_ref)->Scroll.x;
+CIMGUI_API float ImGuiTestContext_GetScrollX(ImGuiTestContext* self, ImGuiTestRef_c window_ref) {
+    return self->GetWindowByRef(ConvertToCPP_ImGuiTestRef(window_ref))->Scroll.x;
 }
 
-CIMGUI_API float ImGuiTestContext_GetScrollY(ImGuiTestContext* self, ImGuiTestRef window_ref) {
-    return self->GetWindowByRef(window_ref)->Scroll.y;
+CIMGUI_API float ImGuiTestContext_GetScrollY(ImGuiTestContext* self, ImGuiTestRef_c window_ref) {
+    return self->GetWindowByRef(ConvertToCPP_ImGuiTestRef(window_ref))->Scroll.y;
 }
 
-CIMGUI_API float ImGuiTestContext_GetScrollMaxX(ImGuiTestContext* self, ImGuiTestRef window_ref) {
-    return self->GetWindowByRef(window_ref)->ScrollMax.x;
+CIMGUI_API float ImGuiTestContext_GetScrollMaxX(ImGuiTestContext* self, ImGuiTestRef_c window_ref) {
+    return self->GetWindowByRef(ConvertToCPP_ImGuiTestRef(window_ref))->ScrollMax.x;
 }
 
-CIMGUI_API float ImGuiTestContext_GetScrollMaxY(ImGuiTestContext* self, ImGuiTestRef window_ref) {
-    return self->GetWindowByRef(window_ref)->ScrollMax.y;
+CIMGUI_API float ImGuiTestContext_GetScrollMaxY(ImGuiTestContext* self, ImGuiTestRef_c window_ref) {
+    return self->GetWindowByRef(ConvertToCPP_ImGuiTestRef(window_ref))->ScrollMax.y;
 }

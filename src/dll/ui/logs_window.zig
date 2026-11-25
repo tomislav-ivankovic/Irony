@@ -62,9 +62,10 @@ pub const LogsWindow = struct {
     fn drawColoredText(color: imgui.ImVec4, text: [:0]const u8) void {
         imgui.igTextColored(color, "%s", text.ptr);
         if (builtin.is_test) {
-            var rect: imgui.ImRect = undefined;
-            imgui.igGetItemRectMin(&rect.Min);
-            imgui.igGetItemRectMax(&rect.Max);
+            const rect = imgui.ImRect{
+                .Min = imgui.igGetItemRectMin(),
+                .Max = imgui.igGetItemRectMax(),
+            };
             imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(text), &rect, null);
         }
     }

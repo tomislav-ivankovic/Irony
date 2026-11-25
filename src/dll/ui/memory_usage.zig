@@ -28,9 +28,10 @@ pub fn drawMemoryUsage(bytes: usize) void {
 
     imgui.igText("%s", text.ptr);
 
-    var rect: imgui.ImRect = undefined;
-    imgui.igGetItemRectMin(&rect.Min);
-    imgui.igGetItemRectMax(&rect.Max);
+    const rect = imgui.ImRect{
+        .Min = imgui.igGetItemRectMin(),
+        .Max = imgui.igGetItemRectMax(),
+    };
     _ = imgui.igItemAdd(rect, imgui.igGetID_Str(text), null, imgui.ImGuiItemFlags_NoNav);
 
     if (imgui.igIsItemHovered(0)) {

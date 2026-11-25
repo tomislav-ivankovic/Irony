@@ -139,6 +139,7 @@ pub const Shapes2D = struct {
             offset_point_2.toImVec(),
             u32_color,
             scaled_thickness,
+            0,
         );
 
         if (builtin.is_test) {
@@ -178,6 +179,7 @@ pub const Shapes2D = struct {
             offset_point_2.toImVec(),
             u32_color,
             scaled_thickness,
+            0,
         );
 
         if (builtin.is_test) {
@@ -200,7 +202,7 @@ pub const Shapes2D = struct {
         const u32_color = imgui.igGetColorU32_Vec4(color.toImVec());
         const scaled_thickness = self.thickness_scale * thickness;
 
-        imgui.ImDrawList_AddEllipse(draw_list, center.toImVec(), radius.toImVec(), u32_color, 0, 32, scaled_thickness);
+        imgui.ImDrawList_AddEllipse(draw_list, center.toImVec(), radius.toImVec(), u32_color, 0, 32, scaled_thickness, 0);
 
         if (builtin.is_test) {
             testing_shapes.append(.{ .sphere = .{
@@ -230,7 +232,7 @@ pub const Shapes2D = struct {
                     .swizzle("xy");
                 const min = center.subtract(half_size).toImVec();
                 const max = center.add(half_size).toImVec();
-                imgui.ImDrawList_AddRect(draw_list, min, max, u32_color, 0, 0, scaled_thickness);
+                imgui.ImDrawList_AddRect(draw_list, min, max, u32_color, 0, scaled_thickness, 0);
 
                 if (builtin.is_test) {
                     testing_shapes.append(.{ .cylinder = .{
@@ -250,7 +252,7 @@ pub const Shapes2D = struct {
                     .scale(cylinder.radius)
                     .directionTransform(self.matrix)
                     .swizzle("xy");
-                imgui.ImDrawList_AddEllipse(draw_list, im_center, radius.toImVec(), u32_color, 0, 32, scaled_thickness);
+                imgui.ImDrawList_AddEllipse(draw_list, im_center, radius.toImVec(), u32_color, 0, 32, scaled_thickness, 0);
 
                 if (builtin.is_test) {
                     testing_shapes.append(.{ .cylinder = .{
@@ -303,8 +305,8 @@ pub const Shapes2D = struct {
             @ptrCast(hull.ptr),
             @intCast(hull.len),
             u32_color,
-            imgui.ImDrawFlags_Closed,
             scaled_thickness,
+            imgui.ImDrawFlags_Closed,
         );
 
         if (builtin.is_test) {
@@ -355,8 +357,8 @@ pub const Shapes2D = struct {
             @ptrCast(hull.ptr),
             @intCast(hull.len),
             u32_color,
-            imgui.ImDrawFlags_Closed,
             scaled_thickness,
+            imgui.ImDrawFlags_Closed,
         );
 
         if (builtin.is_test) {

@@ -107,16 +107,16 @@
             .hash = "N-V-__8AAGqvAwA-HO0baM9XpcCBlwOA6ysjcwqzSVNmniXP",
         },
         .imgui = .{
-            .url = "https://github.com/ocornut/imgui/archive/refs/tags/v1.92.3.tar.gz",
-            .hash = "N-V-__8AAIP1bwBIfKjV8uYjznHqKpSKhrz9__np3IKnVvqy",
+            .url = "https://github.com/ocornut/imgui/archive/refs/tags/v1.93.0.tar.gz",
+            .hash = "N-V-__8AAEVjfgCU7hthaWtlDkNjFB4HE1XYqFl6UO7oqXwD",
         },
         .cimgui = .{
-            .url = "https://github.com/cimgui/cimgui/archive/refs/tags/1.92.3.tar.gz",
-            .hash = "N-V-__8AAASZNQDc_ShZ06tHPacF8de1nd91rhrDyA-RY0Ra",
+            .url = "https://github.com/cimgui/cimgui/archive/c4461a7eadbd17b6a6a8124a8abbf499aba6318d.tar.gz",
+            .hash = "N-V-__8AAA14OwAnjBemy4fwO1a3Zbixy5gSLW2fyME4iPJn",
         },
         .imgui_test_engine = .{
-            .url = "https://github.com/ocornut/imgui_test_engine/archive/refs/tags/v1.92.3.tar.gz",
-            .hash = "N-V-__8AADA8MgAYe6cAxacvtSfOZA7Z5gGdJTEMQkzuf8_r",
+            .url = "https://github.com/ocornut/imgui_test_engine/archive/refs/tags/v1.93.0.tar.gz",
+            .hash = "N-V-__8AAAJqNQAMh0QmHILFnzTkGDbO0W4JH6ZTXxb_fJfH",
         },
         .imgui_file_dialog = .{
             .url = "https://github.com/aiekick/ImGuiFileDialog/archive/refs/tags/v0.6.8.tar.gz",

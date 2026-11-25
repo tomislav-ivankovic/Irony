@@ -161,6 +161,7 @@ pub const TestingContext = struct {
 
             imgui.igNewFrame();
             imgui.igRender();
+            imgui.tePreSwap(engine);
             imgui.tePostSwap(engine);
         }
 

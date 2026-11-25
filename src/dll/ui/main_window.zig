@@ -94,8 +94,7 @@ pub const MainWindow = struct {
             memory_usage,
         );
 
-        var available_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&available_size);
+        var available_size = imgui.igGetContentRegionAvail();
         available_size.y -= style.*.ItemSpacing.y;
         const views_height = available_size.y - self.match_bar_height - self.controls_height;
         if (views_height < 0) {
@@ -172,8 +171,7 @@ pub const MainWindow = struct {
             return;
         }
 
-        var available_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&available_size);
+        const available_size = imgui.igGetContentRegionAvail();
         const empty_space_width = @max(available_size.x - self.menu_bar_right_side_width, 0);
         imgui.igSetCursorPosX(imgui.igGetCursorPosX() + empty_space_width);
 

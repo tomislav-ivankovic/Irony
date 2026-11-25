@@ -87,14 +87,12 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
 
             const frame_padding = imgui.igGetStyle().*.FramePadding.y;
             const scroll_area_screen_top = block: {
-                var vec: imgui.ImVec2 = undefined;
-                imgui.igGetCursorScreenPos(&vec);
+                const vec = imgui.igGetCursorScreenPos();
                 const row_height = imgui.igGetTextLineHeightWithSpacing();
                 break :block vec.y + row_height + frame_padding;
             };
             defer {
-                var vec: imgui.ImVec2 = undefined;
-                imgui.igGetCursorScreenPos(&vec);
+                const vec = imgui.igGetCursorScreenPos();
                 self.scroll_area_visible_height = vec.y - scroll_area_screen_top - frame_padding;
             }
 
@@ -176,10 +174,8 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 imgui.igTableHeader("");
             }
             if (imgui.igTableNextColumn()) {
-                var start: imgui.ImVec2 = undefined;
-                imgui.igGetCursorScreenPos(&start);
-                var size: imgui.ImVec2 = undefined;
-                imgui.igGetContentRegionAvail(&size);
+                const start = imgui.igGetCursorScreenPos();
+                const size = imgui.igGetContentRegionAvail();
                 player_divide_screen_x = start.x + 0.5 * size.x;
 
                 imgui.igPushID_Str("swap");
@@ -401,8 +397,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 .selecting, .moving => {},
                 .idle, .confirming, .editing => return,
             }
-            var mouse_pos: imgui.ImVec2 = undefined;
-            imgui.igGetMousePos(&mouse_pos);
+            const mouse_pos = imgui.igGetMousePos();
             const mouse_y = mouse_pos.y;
             const scroll_area_start = dimensions.scroll_area_screen_top;
             const scroll_area_end = scroll_area_start + dimensions.scroll_area_visible_height;
@@ -454,11 +449,12 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             imgui.igTableSetBgColor(imgui.ImGuiTableBgTarget_CellBg, imgui.igGetColorU32_Vec4(cell_color), -1);
 
             if (builtin.is_test) {
-                var rect: imgui.ImRect = undefined;
-                imgui.igGetCursorScreenPos(&rect.Min);
-                var available_size: imgui.ImVec2 = undefined;
-                imgui.igGetContentRegionAvail(&available_size);
-                rect.Max = .{ .x = rect.Min.x + available_size.x, .y = rect.Min.y + imgui.igGetTextLineHeight() };
+                const min = imgui.igGetCursorScreenPos();
+                const available_size = imgui.igGetContentRegionAvail();
+                const rect = imgui.ImRect{
+                    .Min = min,
+                    .Max = .{ .x = min.x + available_size.x, .y = min.y + imgui.igGetTextLineHeight() },
+                };
                 const test_id = switch (player_id) {
                     .player_1 => "player_1",
                     .player_2 => "player_2",
@@ -587,10 +583,8 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             if (player.animation_frame) |animation_frame| {
                 var buffer: [16]u8 = undefined;
                 const text = std.fmt.bufPrintSentinel(&buffer, "{}", .{animation_frame}, 0) catch "error";
-                var text_size: imgui.ImVec2 = undefined;
-                imgui.igCalcTextSize(&text_size, text, null, false, -1);
-                var available_size: imgui.ImVec2 = undefined;
-                imgui.igGetContentRegionAvail(&available_size);
+                const text_size = imgui.igCalcTextSize(text, null, false, -1);
+                const available_size = imgui.igGetContentRegionAvail();
                 const offset = @max(0, 0.5 * (available_size.x - text_size.x));
                 imgui.igSetCursorPosX(imgui.igGetCursorPosX() + offset);
                 imgui.igText("%s", text.ptr);
@@ -667,8 +661,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                         self.state = .idle;
                         return;
                     }
-                    var mouse_pos: imgui.ImVec2 = undefined;
-                    imgui.igGetMousePos(&mouse_pos);
+                    const mouse_pos = imgui.igGetMousePos();
                     const player_id: model.PlayerId = switch (mouse_pos.x < dimensions.player_divide_screen_x) {
                         true => .player_1,
                         false => .player_2,
@@ -1364,8 +1357,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 else => return index,
             };
 
-            var mouse_pos: imgui.ImVec2 = undefined;
-            imgui.igGetMousePos(&mouse_pos);
+            const mouse_pos = imgui.igGetMousePos();
             const float_handle_index = std.math.clamp(
                 (mouse_pos.y - clipper.StartPosY) / clipper.ItemsHeight,
                 0,

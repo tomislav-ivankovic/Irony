@@ -1,5 +1,6 @@
 const std = @import("std");
 const imgui = @import("imgui");
+const ui = @import("root.zig");
 
 pub const TestContext = struct {
     raw: *imgui.ImGuiTestContext,
@@ -13,6 +14,13 @@ pub const TestContext = struct {
             comptime_int => .{ .ID = any, .Path = null },
             [:0]const u8 => .{ .ID = 0, .Path = any },
             else => anyToRef(@as([:0]const u8, any)),
+        };
+    }
+
+    fn isColumnIndex(Column: type) bool {
+        return switch (@typeInfo(Column)) {
+            .int, .comptime_int => true,
+            else => false,
         };
     }
 
@@ -419,20 +427,6 @@ pub const TestContext = struct {
         return imgui.ImGuiTestContext_ScrollToTabItem(self.raw, tab_bar, tab_id);
     }
 
-    pub fn scrollErrorCheck(
-        self: Self,
-        axis: imgui.ImGuiAxis,
-        expected: f32,
-        actual: f32,
-        remaining_attempts: *c_int,
-    ) bool {
-        return imgui.ImGuiTestContext_ScrollErrorCheck(self.raw, axis, expected, actual, remaining_attempts);
-    }
-
-    pub fn scrollVerifyScrollMax(self: Self, ref: anytype) void {
-        return imgui.ImGuiTestContext_ScrollVerifyScrollMax(self.raw, anyToRef(ref));
-    }
-
     pub fn itemInfo(self: Self, ref: anytype, flags: imgui.ImGuiTestOpFlags) imgui.ImGuiTestItemInfo {
         return imgui.ImGuiTestContext_ItemInfo(self.raw, anyToRef(ref), flags);
     }
@@ -577,6 +571,14 @@ pub const TestContext = struct {
         return imgui.ImGuiTestContext_ItemIsOpened(self.raw, anyToRef(ref));
     }
 
+    pub fn itemIsVisible(self: Self, ref: anytype) bool {
+        return imgui.ImGuiTestContext_ItemIsVisible(self.raw, anyToRef(ref));
+    }
+
+    pub fn itemMakeVisible(self: Self, ref: anytype, flags: imgui.ImGuiTestOpFlags) void {
+        return imgui.ImGuiTestContext_ItemMakeVisible(self.raw, anyToRef(ref), flags);
+    }
+
     pub fn itemVerifyCheckedIfAlive(self: Self, ref: anytype, checked: bool) void {
         return imgui.ImGuiTestContext_ItemVerifyCheckedIfAlive(self.raw, anyToRef(ref), checked);
     }
@@ -595,6 +597,10 @@ pub const TestContext = struct {
 
     pub fn itemDragAndDrop(self: Self, ref_src: anytype, ref_dst: anytype, button: imgui.ImGuiMouseButton) void {
         return imgui.ImGuiTestContext_ItemDragAndDrop(self.raw, anyToRef(ref_src), anyToRef(ref_dst), button);
+    }
+
+    pub fn itemDragToPos(self: Self, ref_src: anytype, pos: imgui.ImVec2) void {
+        return imgui.ImGuiTestContext_ItemDragToPos(self.raw, anyToRef(ref_src), pos);
     }
 
     pub fn itemDragWithDelta(self: Self, ref_src: anytype, pos_delta: imgui.ImVec2) void {
@@ -658,12 +664,18 @@ pub const TestContext = struct {
         return imgui.ImGuiTestContext_TableClickHeader(self.raw, anyToRef(ref), label, key_mods);
     }
 
-    pub fn tableSetColumnEnabled(self: Self, ref: anytype, label: [:0]const u8, enabled: bool) void {
-        return imgui.ImGuiTestContext_TableSetColumnEnabled(self.raw, anyToRef(ref), label, enabled);
+    pub fn tableSetColumnEnabled(self: Self, ref: anytype, column: anytype, enabled: bool) void {
+        if (comptime isColumnIndex(@TypeOf(column))) {
+            return imgui.ImGuiTestContext_TableSetColumnEnabled2(self.raw, anyToRef(ref), column, enabled);
+        }
+        return imgui.ImGuiTestContext_TableSetColumnEnabled(self.raw, anyToRef(ref), column, enabled);
     }
 
-    pub fn tableResizeColumn(self: Self, ref: anytype, column_n: c_int, width: f32) void {
-        return imgui.ImGuiTestContext_TableResizeColumn(self.raw, anyToRef(ref), column_n, width);
+    pub fn tableResizeColumn(self: Self, ref: anytype, column: anytype, width: f32) void {
+        if (comptime isColumnIndex(@TypeOf(column))) {
+            return imgui.ImGuiTestContext_TableResizeColumn(self.raw, anyToRef(ref), column, width);
+        }
+        return imgui.ImGuiTestContext_TableResizeColumn2(self.raw, anyToRef(ref), column, width);
     }
 
     pub fn tableGetSortSpecs(self: Self, ref: anytype) *const imgui.ImGuiTableSortSpecs {

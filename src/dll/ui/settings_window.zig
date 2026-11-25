@@ -47,8 +47,7 @@ pub const SettingsWindow = struct {
             return;
         }
 
-        var content_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&content_size);
+        const content_size = imgui.igGetContentRegionAvail();
 
         const navigation_layout_height = content_size.y - self.save_button.height - imgui.igGetStyle().*.ItemSpacing.y;
         if (imgui.igBeginChild_Str("layout", .{ .y = navigation_layout_height }, 0, 0)) {
@@ -345,8 +344,7 @@ const SaveButton = struct {
     }
 
     fn draw(self: *Self, io: std.Io, settings: *model.Settings) void {
-        var content_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&content_size);
+        const content_size = imgui.igGetContentRegionAvail();
 
         const is_saving = self.task.peek() == null;
         imgui.igBeginDisabled(is_saving);
@@ -355,8 +353,7 @@ const SaveButton = struct {
         if (imgui.igButton(label, .{ .x = content_size.x })) {
             self.saveSettings(io, settings);
         }
-        var size: imgui.ImVec2 = undefined;
-        imgui.igGetItemRectSize(&size);
+        const size = imgui.igGetItemRectSize();
         self.height = size.y;
     }
 

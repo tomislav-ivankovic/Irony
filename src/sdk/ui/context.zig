@@ -71,6 +71,7 @@ pub fn Context(comptime rendering_api: build_info.RenderingApi) type {
             errdefer imgui.igGetIO_Nil().*.IniFilename = null;
 
             imgui.igStyleColorsDark(null);
+            applyOldDarkColors();
 
             imgui.igGetIO_Nil().*.ConfigInputTrickleEventQueue = false;
             errdefer imgui.igGetIO_Nil().*.ConfigInputTrickleEventQueue = true;
@@ -278,6 +279,21 @@ pub fn Context(comptime rendering_api: build_info.RenderingApi) type {
             return ui.hasShortcutRoute(key_chord);
         }
     };
+}
+
+// Restores the colors that imgui 1.93 changed in StyleColorsDark back to their 1.92 values.
+fn applyOldDarkColors() void {
+    const colors = &imgui.igGetStyle().*.Colors;
+    colors[imgui.ImGuiCol_TextDisabled] = .{ .x = 0.50, .y = 0.50, .z = 0.50, .w = 1.00 };
+    colors[imgui.ImGuiCol_WindowBg] = .{ .x = 0.06, .y = 0.06, .z = 0.06, .w = 0.94 };
+    colors[imgui.ImGuiCol_FrameBg] = .{ .x = 0.16, .y = 0.29, .z = 0.48, .w = 0.54 };
+    colors[imgui.ImGuiCol_FrameBgHovered] = .{ .x = 0.26, .y = 0.59, .z = 0.98, .w = 0.40 };
+    colors[imgui.ImGuiCol_FrameBgActive] = .{ .x = 0.26, .y = 0.59, .z = 0.98, .w = 0.67 };
+    colors[imgui.ImGuiCol_TableHeaderBg] = .{ .x = 0.19, .y = 0.19, .z = 0.20, .w = 1.00 };
+    colors[imgui.ImGuiCol_TableBorderStrong] = .{ .x = 0.31, .y = 0.31, .z = 0.35, .w = 1.00 };
+    colors[imgui.ImGuiCol_TableBorderLight] = .{ .x = 0.23, .y = 0.23, .z = 0.25, .w = 1.00 };
+    // Before 1.93 checked checkboxes used FrameBg.
+    colors[imgui.ImGuiCol_CheckboxSelectedBg] = colors[imgui.ImGuiCol_FrameBg];
 }
 
 const testing = std.testing;

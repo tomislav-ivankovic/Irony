@@ -19,8 +19,7 @@ pub const NavigationLayout = struct {
     const splitter_width = 8;
 
     pub fn draw(self: *Self, context: anytype, pages: []const Page(@TypeOf(context))) void {
-        var content_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&content_size);
+        const content_size = imgui.igGetContentRegionAvail();
         if (imgui.igBeginChild_Str("navigation", .{ .x = self.navigation_width }, imgui.ImGuiChildFlags_Borders, 0)) {
             self.drawButtons(@TypeOf(context), pages);
         }
@@ -37,8 +36,7 @@ pub const NavigationLayout = struct {
     }
 
     fn drawButtons(self: *Self, Context: type, pages: []const Page(Context)) void {
-        var content_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&content_size);
+        const content_size = imgui.igGetContentRegionAvail();
         for (pages, 0..) |*page, index| {
             const selected = index == self.selected_page_index;
             if (selected) {
@@ -187,8 +185,7 @@ test "should resize child windows correctly when mouse dragging the splitter" {
         }
 
         fn drawContent(_: void) void {
-            var size: imgui.ImVec2 = undefined;
-            imgui.igGetContentRegionAvail(&size);
+            const size = imgui.igGetContentRegionAvail();
             current = size.x;
         }
 

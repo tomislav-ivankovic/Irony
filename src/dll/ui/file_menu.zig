@@ -1304,7 +1304,7 @@ test "save dialog should not reuse file name from a cancelled save" {
             // Reopened dialog has the default timestamp name, so enter saves without overwrite confirmation.
             ctx.setRef("Window");
             ctx.menuClick("File/Save As");
-            ctx.yield(1);
+            ctx.yield(2); // File name input needs 2 frames to receive keyboard focus.
             ctx.keyPress(imgui.ImGuiKey_Enter, 1);
             try testing.expectEqual(1, controller.save_call_count);
             const file_name = sdk.os.pathToFileName(controller.last_save_path.?.asSlice());

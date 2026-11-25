@@ -24,16 +24,14 @@ pub const QuadrantLayout = struct {
     }
 
     pub fn draw(self: *Self, context: anytype, quadrants: *const Quadrants(@TypeOf(context))) void {
-        var cursor: imgui.ImVec2 = undefined;
-        imgui.igGetCursorPos(&cursor);
+        const cursor = imgui.igGetCursorPos();
         self.drawQuadrants(context, quadrants);
         imgui.igSetCursorPos(cursor);
         self.drawBorders();
     }
 
     fn drawQuadrants(self: *const Self, context: anytype, quadrants: *const Quadrants(@TypeOf(context))) void {
-        var content_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&content_size);
+        const content_size = imgui.igGetContentRegionAvail();
         const border_size = imgui.igGetStyle().*.ChildBorderSize;
 
         const available_size = imgui.ImVec2{
@@ -113,10 +111,8 @@ pub const QuadrantLayout = struct {
         const extra_padding = 4.0;
         const hit_box_size = border_size + (2.0 * extra_padding);
 
-        var cursor: imgui.ImVec2 = undefined;
-        imgui.igGetCursorScreenPos(&cursor);
-        var content_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&content_size);
+        const cursor = imgui.igGetCursorScreenPos();
+        const content_size = imgui.igGetContentRegionAvail();
 
         const available_size = imgui.ImVec2{
             .x = content_size.x - (2.0 * border_size),
@@ -187,12 +183,12 @@ pub const QuadrantLayout = struct {
         imgui.igEndChild();
 
         const draw_list = imgui.igGetWindowDrawList();
-        imgui.ImDrawList_AddLine(draw_list, .{ .x = center.x, .y = start.y }, .{ .x = center.x, .y = end.y }, x_color, border_size);
-        imgui.ImDrawList_AddLine(draw_list, .{ .x = start.x, .y = center.y }, .{ .x = end.x, .y = center.y }, y_color, border_size);
-        imgui.ImDrawList_AddLine(draw_list, start, .{ .x = end.x, .y = start.y }, color, border_size);
-        imgui.ImDrawList_AddLine(draw_list, start, .{ .x = start.x, .y = end.y }, color, border_size);
-        imgui.ImDrawList_AddLine(draw_list, end, .{ .x = end.x, .y = start.y }, color, border_size);
-        imgui.ImDrawList_AddLine(draw_list, end, .{ .x = start.x, .y = end.y }, color, border_size);
+        imgui.ImDrawList_AddLine(draw_list, .{ .x = center.x, .y = start.y }, .{ .x = center.x, .y = end.y }, x_color, border_size, 0);
+        imgui.ImDrawList_AddLine(draw_list, .{ .x = start.x, .y = center.y }, .{ .x = end.x, .y = center.y }, y_color, border_size, 0);
+        imgui.ImDrawList_AddLine(draw_list, start, .{ .x = end.x, .y = start.y }, color, border_size, 0);
+        imgui.ImDrawList_AddLine(draw_list, start, .{ .x = start.x, .y = end.y }, color, border_size, 0);
+        imgui.ImDrawList_AddLine(draw_list, end, .{ .x = end.x, .y = start.y }, color, border_size, 0);
+        imgui.ImDrawList_AddLine(draw_list, end, .{ .x = start.x, .y = end.y }, color, border_size, 0);
 
         imgui.igSetCursorScreenPos(.{ .x = cursor.x + content_size.x, .y = cursor.y + content_size.y });
     }
@@ -346,28 +342,32 @@ test "should resize child windows correctly when mouse dragging the handles" {
         }
 
         fn drawTopLeft(_: void) void {
-            imgui.igGetContentRegionAvail(&current.top_left);
+            current.top_left = imgui.igGetContentRegionAvail();
         }
 
         fn drawTopRight(_: void) void {
-            imgui.igGetContentRegionAvail(&current.top_right);
+            current.top_right = imgui.igGetContentRegionAvail();
         }
 
         fn drawBottomLeft(_: void) void {
-            imgui.igGetContentRegionAvail(&current.bottom_left);
+            current.bottom_left = imgui.igGetContentRegionAvail();
         }
 
         fn drawBottomRight(_: void) void {
-            imgui.igGetContentRegionAvail(&current.bottom_right);
+            current.bottom_right = imgui.igGetContentRegionAvail();
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             var last = Sizes{};
             var delta = Sizes{};
             ctx.setRef("Window");
+            // Handle buttons cover their child windows, so they are the items that get hovered and dragged.
+            const x_handle = ctx.getID2("button", ctx.windowInfo("//Window/x-handle", 0).ID);
+            const y_handle = ctx.getID2("button", ctx.windowInfo("//Window/y-handle", 0).ID);
+            const center_handle = ctx.getID2("button", ctx.windowInfo("//Window/center-handle", 0).ID);
 
             last = current;
-            ctx.itemDragWithDelta("x-handle", .{ .x = 10, .y = 20 });
+            ctx.itemDragWithDelta(x_handle, .{ .x = 10, .y = 20 });
             delta = current.subtract(&last);
 
             try testing.expectApproxEqAbs(10, delta.top_left.x, 1);
@@ -380,7 +380,7 @@ test "should resize child windows correctly when mouse dragging the handles" {
             try testing.expectApproxEqAbs(0, delta.bottom_right.y, 1);
 
             last = current;
-            ctx.itemDragWithDelta("x-handle", .{ .x = -10, .y = -20 });
+            ctx.itemDragWithDelta(x_handle, .{ .x = -10, .y = -20 });
             delta = current.subtract(&last);
 
             try testing.expectApproxEqAbs(-10, delta.top_left.x, 1);
@@ -393,7 +393,7 @@ test "should resize child windows correctly when mouse dragging the handles" {
             try testing.expectApproxEqAbs(0, delta.bottom_right.y, 1);
 
             last = current;
-            ctx.itemDragWithDelta("y-handle", .{ .x = 10, .y = 20 });
+            ctx.itemDragWithDelta(y_handle, .{ .x = 10, .y = 20 });
             delta = current.subtract(&last);
 
             try testing.expectApproxEqAbs(0, delta.top_left.x, 1);
@@ -406,7 +406,7 @@ test "should resize child windows correctly when mouse dragging the handles" {
             try testing.expectApproxEqAbs(-20, delta.bottom_right.y, 1);
 
             last = current;
-            ctx.itemDragWithDelta("y-handle", .{ .x = -10, .y = -20 });
+            ctx.itemDragWithDelta(y_handle, .{ .x = -10, .y = -20 });
             delta = current.subtract(&last);
 
             try testing.expectApproxEqAbs(0, delta.top_left.x, 1);
@@ -419,7 +419,7 @@ test "should resize child windows correctly when mouse dragging the handles" {
             try testing.expectApproxEqAbs(20, delta.bottom_right.y, 1);
 
             last = current;
-            ctx.itemDragWithDelta("center-handle", .{ .x = 10, .y = 20 });
+            ctx.itemDragWithDelta(center_handle, .{ .x = 10, .y = 20 });
             delta = current.subtract(&last);
 
             try testing.expectApproxEqAbs(10, delta.top_left.x, 1);
@@ -432,7 +432,7 @@ test "should resize child windows correctly when mouse dragging the handles" {
             try testing.expectApproxEqAbs(-20, delta.bottom_right.y, 1);
 
             last = current;
-            ctx.itemDragWithDelta("center-handle", .{ .x = -10, .y = -20 });
+            ctx.itemDragWithDelta(center_handle, .{ .x = -10, .y = -20 });
             delta = current.subtract(&last);
 
             try testing.expectApproxEqAbs(-10, delta.top_left.x, 1);

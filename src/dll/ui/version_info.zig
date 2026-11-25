@@ -63,9 +63,10 @@ pub fn drawVersionInfo(latest_version: LatestVersion, comptime config: VersionIn
     const text = "v" ++ current_version;
     imgui.igTextColored(text_color, "%s", text);
 
-    var rect: imgui.ImRect = undefined;
-    imgui.igGetItemRectMin(&rect.Min);
-    imgui.igGetItemRectMax(&rect.Max);
+    const rect = imgui.ImRect{
+        .Min = imgui.igGetItemRectMin(),
+        .Max = imgui.igGetItemRectMax(),
+    };
     _ = imgui.igItemAdd(rect, imgui.igGetID_Str(text), null, imgui.ImGuiItemFlags_NoNav);
 
     if (imgui.igIsItemHovered(0)) {

@@ -683,8 +683,7 @@ pub const Details = struct {
             imgui.ImGuiTableFlags_PadOuterX |
             imgui.ImGuiTableFlags_Resizable |
             imgui.ImGuiTableFlags_ScrollY;
-        var table_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&table_size);
+        const table_size = imgui.igGetContentRegionAvail();
         if (table_size.y < 5) {
             return; // Prevents crash from happening when user makes the child window too small.
         }
@@ -1249,9 +1248,10 @@ fn drawText(text: [:0]const u8, alpha: f32) void {
     };
     imgui.igTextColored(color, "%s", text.ptr);
 
-    var rect: imgui.ImRect = undefined;
-    imgui.igGetItemRectMin(&rect.Min);
-    imgui.igGetItemRectMax(&rect.Max);
+    const rect = imgui.ImRect{
+        .Min = imgui.igGetItemRectMin(),
+        .Max = imgui.igGetItemRectMax(),
+    };
     _ = imgui.igItemAdd(rect, imgui.igGetID_Str(text), null, imgui.ImGuiItemFlags_NoNav);
 
     const cell_hovered = imgui.igTableGetHoveredColumn() == imgui.igTableGetColumnIndex() and

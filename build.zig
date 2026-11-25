@@ -384,7 +384,22 @@ fn imguiDependency(
     });
     translate_c.defineCMacro("CIMGUI_DEFINE_ENUMS_AND_STRUCTS", "1");
     translate_c.defineCMacro("IMGUI_USE_WCHAR32", "1");
-    const module = translate_c.createModule();
+
+    // Bypass for the translate-c issue: https://codeberg.org/ziglang/translate-c/issues/329
+    var translated = translate_c.getOutput();
+    for ([_][]const u8{ " ", ")", "," }) |suffix| {
+        const patch_context_pointer = b.addRunArtifact(find_replace_patcher);
+        patch_context_pointer.addFileArg(translated);
+        patch_context_pointer.addArg(b.fmt("[*c]ImGuiContext{s}", .{suffix}));
+        patch_context_pointer.addArg(b.fmt("?*ImGuiContext{s}", .{suffix}));
+        translated = patch_context_pointer.captureStdOut(.{ .basename = "root.zig" });
+    }
+    const module = b.createModule(.{
+        .root_source_file = translated,
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
     return .{ .module = module, .library = library };
 }
 

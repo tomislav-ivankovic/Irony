@@ -102,7 +102,7 @@ fn drawStageFromTop(shapes: *const ui.Shapes2D, settings: *const model.StageSett
         };
         const u32_color = imgui.igGetColorU32_Vec4(color.toImVec());
         const draw_list = imgui.igGetWindowDrawList();
-        imgui.ImDrawList_AddConvexPolyFilled(draw_list, @ptrCast(&polygon_1.buffer), @intCast(polygon_1.len), u32_color);
+        imgui.ImDrawList_AddConvexPolyFilled(draw_list, @ptrCast(&polygon_1.buffer), @intCast(polygon_1.len), u32_color, 0);
     }
 
     for (walls) |*wall| {
@@ -122,10 +122,8 @@ fn drawStageFromSide(shapes: *const ui.Shapes2D, settings: *const model.StageSet
     const floor_gimmicks: []const model.FloorGimmick = frame.floor_gimmicks.asSlice();
     const floor_z = frame.floor_z orelse return;
 
-    var window_pos: sdk.math.Vec2 = undefined;
-    imgui.igGetCursorScreenPos(window_pos.asImVec());
-    var window_size: sdk.math.Vec2 = undefined;
-    imgui.igGetContentRegionAvail(window_size.asImVec());
+    const window_pos = sdk.math.Vec2.fromImVec(imgui.igGetCursorScreenPos());
+    const window_size = sdk.math.Vec2.fromImVec(imgui.igGetContentRegionAvail());
     const top_left = window_pos.extend(0).pointTransform(shapes.inverse_matrix);
     const bottom_right = window_pos.add(window_size).extend(0).pointTransform(shapes.inverse_matrix);
 

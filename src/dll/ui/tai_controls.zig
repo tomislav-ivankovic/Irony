@@ -128,8 +128,7 @@ pub const TaiControls = struct {
         });
         var max_label_width: f32 = 0.0;
         for (std.enums.values(Mode)) |value| {
-            var size: imgui.ImVec2 = undefined;
-            imgui.igCalcTextSize(&size, labels.get(value), null, false, -1);
+            const size = imgui.igCalcTextSize(labels.get(value), null, false, -1);
             max_label_width = @max(max_label_width, size.x);
         }
         const width = imgui.igGetFrameHeight() + max_label_width + (2.0 * imgui.igGetStyle().*.FramePadding.x);

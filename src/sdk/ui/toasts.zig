@@ -167,8 +167,7 @@ pub fn Toasts(comptime config: ToastsConfig) type {
                 imgui.ImGuiWindowFlags_NoSavedSettings |
                 imgui.ImGuiWindowFlags_NoFocusOnAppearing;
 
-            var text_size: imgui.ImVec2 = undefined;
-            imgui.igCalcTextSize(&text_size, toast.message, null, false, -1.0);
+            const text_size = imgui.igCalcTextSize(toast.message, null, false, -1.0);
             const window_size = imgui.ImVec2{
                 .x = text_size.x + (2 * imgui.igGetStyle().*.WindowPadding.x),
                 .y = text_size.y + (2 * imgui.igGetStyle().*.WindowPadding.y),
@@ -228,10 +227,8 @@ pub fn Toasts(comptime config: ToastsConfig) type {
 
 fn drawColoredText(color: imgui.ImVec4, text: [:0]const u8) void {
     if (builtin.is_test) {
-        var pos: imgui.ImVec2 = undefined;
-        imgui.igGetCursorScreenPos(&pos);
-        var size: imgui.ImVec2 = undefined;
-        imgui.igCalcTextSize(&size, text, null, false, -1.0);
+        const pos = imgui.igGetCursorScreenPos();
+        const size = imgui.igCalcTextSize(text, null, false, -1.0);
         const rect = imgui.ImRect{ .Min = pos, .Max = .{ .x = pos.x + size.x, .y = pos.y + size.y } };
         imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(text), &rect, null);
     }

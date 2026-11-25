@@ -36,9 +36,10 @@ pub const FrameWindow = struct {
         } else {
             imgui.igText("No frame captured.");
             if (builtin.is_test) {
-                var rect: imgui.ImRect = undefined;
-                imgui.igGetItemRectMin(&rect.Min);
-                imgui.igGetItemRectMax(&rect.Max);
+                const rect = imgui.ImRect{
+                    .Min = imgui.igGetItemRectMin(),
+                    .Max = imgui.igGetItemRectMax(),
+                };
                 imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str("No frame captured."), &rect, null);
             }
         }

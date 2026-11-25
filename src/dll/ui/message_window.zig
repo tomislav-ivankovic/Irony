@@ -16,8 +16,7 @@ pub fn drawMessageWindow(
     focus: bool,
 ) void {
     const display_size = imgui.igGetIO_Nil().*.DisplaySize;
-    var message_size: imgui.ImVec2 = undefined;
-    imgui.igCalcTextSize(&message_size, message, null, false, -1.0);
+    const message_size = imgui.igCalcTextSize(message, null, false, -1.0);
     const window_size = imgui.ImVec2{
         .x = message_size.x + (2 * imgui.igGetStyle().*.WindowPadding.x + imgui.igGetStyle().*.WindowBorderSize),
         .y = message_size.y + (2 * imgui.igGetStyle().*.WindowPadding.y + imgui.igGetStyle().*.WindowBorderSize),
@@ -54,9 +53,10 @@ pub fn drawMessageWindow(
 fn drawText(text: [:0]const u8) void {
     imgui.igText("%s", text.ptr);
     if (builtin.is_test) {
-        var rect: imgui.ImRect = undefined;
-        imgui.igGetItemRectMin(&rect.Min);
-        imgui.igGetItemRectMax(&rect.Max);
+        const rect = imgui.ImRect{
+            .Min = imgui.igGetItemRectMin(),
+            .Max = imgui.igGetItemRectMax(),
+        };
         imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(text), &rect, null);
     }
 }
@@ -92,9 +92,8 @@ test "should draw window on correct position when placement is top" {
             };
             const window_info = ctx.windowInfo("Message Window", 0);
             const window_top_center = imgui.ImVec2{
-                // I have no idea why X and Y are swapped inside RectFull.
-                .x = 0.5 * (window_info.RectFull.Min.y + window_info.RectFull.Max.y),
-                .y = window_info.RectFull.Min.x,
+                .x = 0.5 * (window_info.RectFull.Min.x + window_info.RectFull.Max.x),
+                .y = window_info.RectFull.Min.y,
             };
             try testing.expectApproxEqAbs(display_top_center.x, window_top_center.x, 1);
             try testing.expectApproxEqAbs(display_top_center.y, window_top_center.y, 1);
@@ -118,9 +117,8 @@ test "should draw window on correct position when placement is center" {
             };
             const window_info = ctx.windowInfo("Message Window", 0);
             const window_center = imgui.ImVec2{
-                // I have no idea why X and Y are swapped inside RectFull.
-                .x = 0.5 * (window_info.RectFull.Min.y + window_info.RectFull.Max.y),
-                .y = 0.5 * (window_info.RectFull.Min.x + window_info.RectFull.Max.x),
+                .x = 0.5 * (window_info.RectFull.Min.x + window_info.RectFull.Max.x),
+                .y = 0.5 * (window_info.RectFull.Min.y + window_info.RectFull.Max.y),
             };
             try testing.expectApproxEqAbs(display_center.x, window_center.x, 1);
             try testing.expectApproxEqAbs(display_center.y, window_center.y, 1);
@@ -144,9 +142,8 @@ test "should draw window on correct position when placement is bottom" {
             };
             const window_info = ctx.windowInfo("Message Window", 0);
             const window_bottom_center = imgui.ImVec2{
-                // I have no idea why X and Y are swapped inside RectFull.
-                .x = 0.5 * (window_info.RectFull.Min.y + window_info.RectFull.Max.y),
-                .y = window_info.RectFull.Max.x,
+                .x = 0.5 * (window_info.RectFull.Min.x + window_info.RectFull.Max.x),
+                .y = window_info.RectFull.Max.y,
             };
             try testing.expectApproxEqAbs(display_bottom_center.x, window_bottom_center.x, 1);
             try testing.expectApproxEqAbs(display_bottom_center.y, window_bottom_center.y, 1);

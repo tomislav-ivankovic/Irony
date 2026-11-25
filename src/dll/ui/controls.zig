@@ -40,8 +40,7 @@ pub fn Controls(comptime config: ControlsConfig) type {
             imgui.igSameLine(0, spacing);
 
             const seekbar_x = imgui.igGetCursorPosX();
-            var available_size: imgui.ImVec2 = undefined;
-            imgui.igGetContentRegionAvail(&available_size);
+            var available_size = imgui.igGetContentRegionAvail();
             imgui.igPushItemWidth(available_size.x - self.total_frames_width - spacing);
             drawSeekbar(controller);
             imgui.igPopItemWidth();
@@ -49,11 +48,10 @@ pub fn Controls(comptime config: ControlsConfig) type {
             imgui.igSameLine(0, -1);
 
             drawTotalFrames(controller);
-            var total_frames_size: imgui.ImVec2 = undefined;
-            imgui.igGetItemRectSize(&total_frames_size);
+            const total_frames_size = imgui.igGetItemRectSize();
             self.total_frames_width = total_frames_size.x;
 
-            imgui.igGetContentRegionAvail(&available_size);
+            available_size = imgui.igGetContentRegionAvail();
             const window_width = available_size.x;
             imgui.igSetCursorPosX(seekbar_x);
 
@@ -88,8 +86,7 @@ pub fn Controls(comptime config: ControlsConfig) type {
 
             drawSpeedButton(controller);
 
-            var speed_button_size: imgui.ImVec2 = undefined;
-            imgui.igGetItemRectSize(&speed_button_size);
+            const speed_button_size = imgui.igGetItemRectSize();
             self.speed_button_width = speed_button_size.x;
         }
 
@@ -116,9 +113,10 @@ pub fn Controls(comptime config: ControlsConfig) type {
             imgui.igText("%s", text.ptr);
 
             if (builtin.is_test) {
-                var rect: imgui.ImRect = undefined;
-                imgui.igGetItemRectMin(&rect.Min);
-                imgui.igGetItemRectMax(&rect.Max);
+                const rect = imgui.ImRect{
+                    .Min = imgui.igGetItemRectMin(),
+                    .Max = imgui.igGetItemRectMax(),
+                };
                 const full_test_id = std.fmt.bufPrintSentinel(
                     &buffer,
                     "{s}: " ++ fmt,
@@ -519,7 +517,7 @@ pub fn Controls(comptime config: ControlsConfig) type {
                 0,
             ) catch " ⏲ ###speed";
             if (imgui.igButton(button_text, .{})) {
-                imgui.igOpenPopup_Str("speed_popup", 0);
+                _ = imgui.igOpenPopup_Str("speed_popup", 0);
             }
             if (imgui.igIsItemHovered(0)) {
                 imgui.igSetTooltip("Playback Speed");

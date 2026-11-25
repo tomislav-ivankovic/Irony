@@ -813,9 +813,10 @@ fn drawMenuText(label: [:0]const u8, text: [:0]const u8) void {
 fn drawText(label: [:0]const u8, text: [:0]const u8) void {
     imgui.igText("%s: %s", label.ptr, text.ptr);
 
-    var rect: imgui.ImRect = undefined;
-    imgui.igGetItemRectMin(&rect.Min);
-    imgui.igGetItemRectMax(&rect.Max);
+    const rect = imgui.ImRect{
+        .Min = imgui.igGetItemRectMin(),
+        .Max = imgui.igGetItemRectMax(),
+    };
     _ = imgui.igItemAdd(rect, imgui.igGetID_Str(label), null, imgui.ImGuiItemFlags_NoNav);
 
     if (imgui.igIsItemClicked(imgui.ImGuiMouseButton_Left)) {

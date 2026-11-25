@@ -86,8 +86,7 @@ pub const MatchBar = struct {
         if (!settings.enabled) {
             return;
         }
-        var available_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&available_size);
+        const available_size = imgui.igGetContentRegionAvail();
         const spacing = imgui.igGetStyle().*.ItemSpacing.x;
         const inner_spacing = imgui.igGetStyle().*.ItemInnerSpacing.x;
 
@@ -97,8 +96,7 @@ pub const MatchBar = struct {
         const timer_width = block: {
             imgui.igPushFont(null, 2 * imgui.igGetFontSize());
             defer imgui.igPopFont();
-            var size: imgui.ImVec2 = undefined;
-            imgui.igCalcTextSize(&size, "88", null, false, -1);
+            const size = imgui.igCalcTextSize("88", null, false, -1);
             break :block size.x;
         };
         const health_bar_width = 0.5 * (available_size.x - timer_width - (2 * spacing));
@@ -174,9 +172,8 @@ pub const MatchBar = struct {
     fn drawRoundTimer(id_string: [:0]const u8, frames_left_in_round: ?u32, width: f32) void {
         const style = imgui.igGetStyle();
         const size = imgui.ImVec2{ .x = width, .y = imgui.igGetFrameHeight() };
-        var rect: imgui.ImRect = undefined;
-        imgui.igGetCursorScreenPos(&rect.Min);
-        rect.Max = .{ .x = rect.Min.x + size.x, .y = rect.Min.y + size.y };
+        const min = imgui.igGetCursorScreenPos();
+        const rect = imgui.ImRect{ .Min = min, .Max = .{ .x = min.x + size.x, .y = min.y + size.y } };
 
         const id = imgui.igGetID_Str(id_string);
         imgui.igItemSize_Vec2(size, -1.0);
@@ -205,8 +202,7 @@ pub const MatchBar = struct {
             imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(test_text), &rect, null);
         }
 
-        var text_size: imgui.ImVec2 = undefined;
-        imgui.igCalcTextSize(&text_size, text, null, false, -1);
+        const text_size = imgui.igCalcTextSize(text, null, false, -1);
         const text_pos = imgui.ImVec2{
             .x = rect.Min.x + (0.5 * size.x) - (0.5 * text_size.x),
             .y = rect.Min.y + (0.5 * size.y) - (0.5 * text_size.y),
@@ -225,9 +221,8 @@ pub const MatchBar = struct {
         side: Side,
     ) void {
         const size = imgui.ImVec2{ .x = width, .y = imgui.igGetFrameHeight() };
-        var rect: imgui.ImRect = undefined;
-        imgui.igGetCursorScreenPos(&rect.Min);
-        rect.Max = .{ .x = rect.Min.x + size.x, .y = rect.Min.y + size.y };
+        const min = imgui.igGetCursorScreenPos();
+        const rect = imgui.ImRect{ .Min = min, .Max = .{ .x = min.x + size.x, .y = min.y + size.y } };
 
         const id = imgui.igGetID_Str(id_string);
         imgui.igItemSize_Vec2(size, -1.0);
@@ -249,8 +244,7 @@ pub const MatchBar = struct {
             imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(test_text), &rect, null);
         }
 
-        var text_size: imgui.ImVec2 = undefined;
-        imgui.igCalcTextSize(&text_size, text, null, false, -1);
+        const text_size = imgui.igCalcTextSize(text, null, false, -1);
         const text_rect = imgui.ImRect{
             .Min = .{
                 .x = switch (side) {
@@ -281,9 +275,8 @@ pub const MatchBar = struct {
         side: Side,
     ) void {
         const size = imgui.ImVec2{ .x = width, .y = imgui.igGetFrameHeight() };
-        var rect: imgui.ImRect = undefined;
-        imgui.igGetCursorScreenPos(&rect.Min);
-        rect.Max = .{ .x = rect.Min.x + size.x, .y = rect.Min.y + size.y };
+        const min = imgui.igGetCursorScreenPos();
+        const rect = imgui.ImRect{ .Min = min, .Max = .{ .x = min.x + size.x, .y = min.y + size.y } };
 
         const id = imgui.igGetID_Str(id_string);
         imgui.igItemSize_Vec2(size, -1.0);
@@ -362,9 +355,8 @@ pub const MatchBar = struct {
     ) void {
         const style = imgui.igGetStyle();
         const size = imgui.ImVec2{ .x = width, .y = imgui.igGetFrameHeight() };
-        var rect: imgui.ImRect = undefined;
-        imgui.igGetCursorScreenPos(&rect.Min);
-        rect.Max = .{ .x = rect.Min.x + size.x, .y = rect.Min.y + size.y };
+        const min = imgui.igGetCursorScreenPos();
+        const rect = imgui.ImRect{ .Min = min, .Max = .{ .x = min.x + size.x, .y = min.y + size.y } };
 
         const id = imgui.igGetID_Str(id_string);
         imgui.igItemSize_Vec2(size, -1.0);
@@ -392,8 +384,7 @@ pub const MatchBar = struct {
             imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(test_text), &rect, null);
         }
 
-        var text_size: imgui.ImVec2 = undefined;
-        imgui.igCalcTextSize(&text_size, text, null, false, -1);
+        const text_size = imgui.igCalcTextSize(text, null, false, -1);
         const text_pos = imgui.ImVec2{
             .x = switch (side) {
                 .left => rect.Max.x - text_size.x - style.*.FramePadding.x,
@@ -436,8 +427,8 @@ pub const MatchBar = struct {
                 rect.Max,
                 activated_color,
                 style.*.FrameRounding,
-                0,
                 settings.activated_thickness,
+                0,
             );
         }
         if (text_size.x + (2 * style.*.FramePadding.x) <= size.x) {
@@ -454,9 +445,8 @@ pub const MatchBar = struct {
     ) void {
         const style = imgui.igGetStyle();
         const size = imgui.ImVec2{ .x = width, .y = imgui.igGetFrameHeight() };
-        var rect: imgui.ImRect = undefined;
-        imgui.igGetCursorScreenPos(&rect.Min);
-        rect.Max = .{ .x = rect.Min.x + size.x, .y = rect.Min.y + size.y };
+        const min = imgui.igGetCursorScreenPos();
+        const rect = imgui.ImRect{ .Min = min, .Max = .{ .x = min.x + size.x, .y = min.y + size.y } };
 
         const id = imgui.igGetID_Str(id_string);
         imgui.igItemSize_Vec2(size, -1.0);
@@ -482,8 +472,7 @@ pub const MatchBar = struct {
             imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(test_text), &rect, null);
         }
 
-        var text_size: imgui.ImVec2 = undefined;
-        imgui.igCalcTextSize(&text_size, text, null, false, -1);
+        const text_size = imgui.igCalcTextSize(text, null, false, -1);
         const text_pos = imgui.ImVec2{
             .x = switch (side) {
                 .left => rect.Max.x - text_size.x - style.*.FramePadding.x,
@@ -576,8 +565,8 @@ pub const MatchBar = struct {
                 rect.Max,
                 rage_color,
                 style.*.FrameRounding,
-                0,
                 settings.rage_thickness,
+                0,
             );
         }
         if (text_size.x + (2 * style.*.FramePadding.x) <= size.x) {

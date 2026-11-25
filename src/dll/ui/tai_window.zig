@@ -53,8 +53,7 @@ pub const TaiWindow = struct {
             return;
         }
 
-        var available_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&available_size);
+        const available_size = imgui.igGetContentRegionAvail();
         const table_height = available_size.y - self.controls_height;
 
         if (imgui.igBeginChild_Str("table", .{ .y = table_height }, 0, imgui.ImGuiWindowFlags_NoMove)) {

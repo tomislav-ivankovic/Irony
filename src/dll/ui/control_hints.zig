@@ -24,8 +24,7 @@ pub const ControlHints = struct {
         const window_hovered = imgui.igIsWindowHovered(imgui.ImGuiHoveredFlags_ChildWindows);
         state.target = if (window_hovered) 0.5 else 0.0;
         state.speed = if (window_hovered) 3 * std.math.ln2 else 9 * std.math.ln2;
-        var available_size: imgui.ImVec2 = undefined;
-        imgui.igGetContentRegionAvail(&available_size);
+        const available_size = imgui.igGetContentRegionAvail();
         if (available_size.y < imgui.igGetFontSize()) {
             return; // Prevents crash from happening when user makes the child window too small.
         }

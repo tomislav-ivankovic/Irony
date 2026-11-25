@@ -77,6 +77,7 @@ test {
     _ = @import("sdk/ui/testing_context.zig"); // First test using UI testing context.
     _ = @import("sdk/ui/data.zig");
     _ = @import("sdk/ui/keyboard.zig");
+    _ = @import("sdk/ui/test_context.zig");
     _ = @import("sdk/ui/toasts.zig");
 
     _ = @import("injector.zig");
