@@ -8,7 +8,6 @@ pub const drawConfirmDialog = @import("confirm_dialog.zig").drawConfirmDialog;
 pub const ControlHints = @import("control_hints.zig").ControlHints;
 pub const ControlsConfig = @import("controls.zig").ControlsConfig;
 pub const Controls = @import("controls.zig").Controls;
-pub const drawData = @import("data.zig").drawData;
 pub const Details = @import("details.zig").Details;
 pub const beginDialog = @import("dialog.zig").beginDialog;
 pub const endDialog = @import("dialog.zig").endDialog;

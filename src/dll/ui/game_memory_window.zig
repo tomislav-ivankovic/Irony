@@ -3,7 +3,6 @@ const build_info = @import("build_info");
 const imgui = @import("imgui");
 const sdk = @import("../../sdk/root.zig");
 const game = @import("../game/root.zig");
-const ui = @import("root.zig");
 
 pub const GameMemoryWindow = struct {
     is_open: bool = false,
@@ -31,15 +30,15 @@ pub const GameMemoryWindow = struct {
         }
 
         inline for (@typeInfo(game.Memory(game_id)).@"struct".field_names) |field_name| {
-            ui.drawData(field_name, &@field(game_memory, field_name));
+            sdk.ui.drawData(field_name, &@field(game_memory, field_name));
         }
         // if (game_memory.player_1.findAddress()) |address| {
         //     const array: *const [3000]u32 = @ptrFromInt(address);
-        //     ui.drawData("player_1_array", array);
+        //     sdk.ui.drawData("player_1_array", array);
         // }
         // if (game_memory.player_2.findAddress()) |address| {
         //     const array: *const [3000]u32 = @ptrFromInt(address);
-        //     ui.drawData("player_2_array", array);
+        //     sdk.ui.drawData("player_2_array", array);
         // }
     }
 };

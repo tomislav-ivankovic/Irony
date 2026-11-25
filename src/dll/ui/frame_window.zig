@@ -3,7 +3,6 @@ const builtin = @import("builtin");
 const imgui = @import("imgui");
 const sdk = @import("../../sdk/root.zig");
 const model = @import("../model/root.zig");
-const ui = @import("root.zig");
 
 pub const FrameWindow = struct {
     is_open: bool = false,
@@ -32,7 +31,7 @@ pub const FrameWindow = struct {
 
         if (frame) |f| {
             inline for (@typeInfo(model.Frame).@"struct".field_names) |field_name| {
-                ui.drawData(field_name, &@field(f, field_name));
+                sdk.ui.drawData(field_name, &@field(f, field_name));
             }
         } else {
             imgui.igText("No frame captured.");

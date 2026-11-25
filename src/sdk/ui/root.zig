@@ -3,6 +3,7 @@ pub const getAllocator = @import("allocator.zig").getAllocator;
 pub const backend = @import("backend.zig");
 pub const default_font_size = @import("context.zig").default_font_size;
 pub const Context = @import("context.zig").Context;
+pub const drawData = @import("data.zig").drawData;
 pub const hasShortcutRoute = @import("keyboard.zig").hasShortcutRoute;
 pub const KeyEvent = @import("keyboard.zig").KeyEvent;
 pub const keyEventFromRawKeyboard = @import("keyboard.zig").keyEventFromRawKeyboard;

@@ -75,6 +75,7 @@ test {
     _ = @import("sdk/ui/allocator.zig");
     _ = @import("sdk/ui/context.zig"); // Make sure this test gets executed before UI testing context is initialized.
     _ = @import("sdk/ui/testing_context.zig"); // First test using UI testing context.
+    _ = @import("sdk/ui/data.zig");
     _ = @import("sdk/ui/keyboard.zig");
     _ = @import("sdk/ui/toasts.zig");
 
@@ -130,7 +131,6 @@ test {
     _ = @import("dll/ui/confirm_dialog.zig");
     _ = @import("dll/ui/control_hints.zig");
     _ = @import("dll/ui/controls.zig");
-    _ = @import("dll/ui/data.zig");
     _ = @import("dll/ui/details.zig");
     _ = @import("dll/ui/dialog.zig");
     _ = @import("dll/ui/file_menu.zig");
