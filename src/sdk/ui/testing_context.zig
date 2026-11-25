@@ -5,7 +5,8 @@ const misc = @import("../misc/root.zig");
 const ui = @import("root.zig");
 const ui_tests = @import("config").ui_tests;
 
-threadlocal var allocator_instance = std.heap.DebugAllocator(.{}){};
+// Heap allocated because SafeAllocator requires cache line alignment, which thread local storage doesn't provide.
+threadlocal var allocator_instance: ?*std.heap.SafeAllocator = null;
 threadlocal var instance: ?TestingContext = null;
 threadlocal var times_initialized: usize = 0;
 
@@ -14,7 +15,16 @@ pub fn getTestingContext() !(*const TestingContext) {
         @compileError("TestingContext is only allowed to be used in tests.");
     }
     if (instance == null) {
-        instance = TestingContext.init(allocator_instance.allocator()) catch |err| {
+        if (allocator_instance == null) {
+            const safe_allocator = std.heap.page_allocator.create(std.heap.SafeAllocator) catch |err| {
+                misc.error_context.new("Failed to allocate the UI testing allocator.", .{});
+                misc.error_context.append("Failed to initialize UI testing context.", .{});
+                return err;
+            };
+            safe_allocator.* = .init(std.heap.page_allocator, .{});
+            allocator_instance = safe_allocator;
+        }
+        instance = TestingContext.init(allocator_instance.?.allocator()) catch |err| {
             misc.error_context.append("Failed to initialize UI testing context.", .{});
             return err;
         };
@@ -38,9 +48,13 @@ pub fn deinitTestingContextAndDetectLeaks() void {
         context.deinit();
         instance = null;
     }
-    const number_of_leaks = allocator_instance.detectLeaks();
-    if (number_of_leaks > 0) {
-        std.log.err("UI testing context detected {} memory leaks.", .{number_of_leaks});
+    if (allocator_instance) |safe_allocator| {
+        const number_of_leaks = safe_allocator.deinit();
+        std.heap.page_allocator.destroy(safe_allocator);
+        allocator_instance = null;
+        if (number_of_leaks > 0) {
+            std.log.err("UI testing context detected {} memory leaks.", .{number_of_leaks});
+        }
     }
 }
 
