@@ -688,8 +688,10 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
 
             const flags = table_route | imgui.ImGuiInputFlags_Repeat;
             const shift = imgui.ImGuiMod_Shift;
-            const enter_pressed = imgui.igShortcut_Nil(imgui.ImGuiKey_Enter, flags);
-            const shift_enter_pressed = imgui.igShortcut_Nil(shift | imgui.ImGuiKey_Enter, flags);
+            const enter_pressed_main = imgui.igShortcut_Nil(imgui.ImGuiKey_Enter, flags);
+            const enter_pressed_keypad = imgui.igShortcut_Nil(imgui.ImGuiKey_KeypadEnter, flags);
+            const shift_enter_pressed_main = imgui.igShortcut_Nil(shift | imgui.ImGuiKey_Enter, flags);
+            const shift_enter_pressed_keypad = imgui.igShortcut_Nil(shift | imgui.ImGuiKey_KeypadEnter, flags);
             const up_pressed_no_shift = imgui.igShortcut_Nil(imgui.ImGuiKey_UpArrow, flags);
             const down_pressed_no_shift = imgui.igShortcut_Nil(imgui.ImGuiKey_DownArrow, flags);
             const left_pressed_no_shift = imgui.igShortcut_Nil(imgui.ImGuiKey_LeftArrow, flags);
@@ -701,6 +703,8 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
 
             const selection = &self.editor.selection;
             var next_cell = self.editor.selection.end;
+            const enter_pressed = enter_pressed_main or enter_pressed_keypad;
+            const shift_enter_pressed = shift_enter_pressed_main or shift_enter_pressed_keypad;
             if (enter_pressed) {
                 if (selection.start.index == sequence_len and selection.end.index == sequence_len) {
                     self.editor.insertRows() catch |err| {
@@ -933,22 +937,27 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 .editing => |*editing| editing,
                 else => return,
             };
+            const flags = table_route | imgui.ImGuiInputFlags_RouteOverActive;
+            const shift = imgui.ImGuiMod_Shift;
+            const up_pressed = imgui.igShortcut_Nil(imgui.ImGuiKey_UpArrow, flags);
+            const down_pressed = imgui.igShortcut_Nil(imgui.ImGuiKey_DownArrow, flags);
+            const enter_pressed_main = imgui.igShortcut_Nil(imgui.ImGuiKey_Enter, flags);
+            const enter_pressed_keypad = imgui.igShortcut_Nil(imgui.ImGuiKey_KeypadEnter, flags);
+            const shift_enter_pressed_main = imgui.igShortcut_Nil(shift | imgui.ImGuiKey_Enter, flags);
+            const shift_enter_pressed_keypad = imgui.igShortcut_Nil(shift | imgui.ImGuiKey_KeypadEnter, flags);
             const Direction = enum { up, down };
             const direction: Direction = block: {
-                const up_pressed = imgui.igIsKeyPressed_Bool(imgui.ImGuiKey_UpArrow, false);
-                const down_pressed = imgui.igIsKeyPressed_Bool(imgui.ImGuiKey_DownArrow, false);
                 if (up_pressed and !down_pressed) {
                     break :block .up;
                 }
                 if (down_pressed and !up_pressed) {
                     break :block .down;
                 }
-                if (imgui.igIsKeyPressed_Bool(imgui.ImGuiKey_Enter, false)) {
-                    break :block switch (imgui.igGetIO_Nil().*.KeyMods) {
-                        0 => .down,
-                        imgui.ImGuiMod_Shift => .up,
-                        else => return,
-                    };
+                if (enter_pressed_main or enter_pressed_keypad) {
+                    break :block .down;
+                }
+                if (shift_enter_pressed_main or shift_enter_pressed_keypad) {
+                    break :block .up;
                 }
                 return;
             };
@@ -2058,6 +2067,118 @@ test "should move selection with enter and shift enter and insert row when press
             try testing.expectEqual(ui.TaiEditor.Selection{
                 .start = .{ .index = 6, .player_id = .player_1 },
                 .end = .{ .index = 6, .player_id = .player_1 },
+            }, table.editor.selection);
+        }
+    };
+    defer Test.tai.deinit();
+    defer Test.table.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should move selection with keypad enter and shift keypad enter" {
+    const Test = struct {
+        var tai = core.ToolAssistedInput.init(testing.allocator);
+        var controller = MockController{};
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var enable_player_1 = true;
+        var enable_player_2 = true;
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
+            defer imgui.igEnd();
+            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            try tai.sequence.appendNTimes(tai.allocator, .{}, 5);
+            ctx.yield(1); // Make sure the window exists.
+            ctx.setRef("Window");
+            ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
+            ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
+
+            table.editor.selection = .{
+                .start = .{ .index = 2, .player_id = .player_1 },
+                .end = .{ .index = 2, .player_id = .player_1 },
+            };
+            ctx.keyPress(imgui.ImGuiKey_KeypadEnter, 1);
+            try testing.expectEqual(ui.TaiEditor.Selection{
+                .start = .{ .index = 3, .player_id = .player_1 },
+                .end = .{ .index = 3, .player_id = .player_1 },
+            }, table.editor.selection);
+            ctx.keyPress(imgui.ImGuiMod_Shift | imgui.ImGuiKey_KeypadEnter, 1);
+            try testing.expectEqual(ui.TaiEditor.Selection{
+                .start = .{ .index = 2, .player_id = .player_1 },
+                .end = .{ .index = 2, .player_id = .player_1 },
+            }, table.editor.selection);
+        }
+    };
+    defer Test.tai.deinit();
+    defer Test.table.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should set values and move selection when pressing keypad enter or shift enter while editing" {
+    const Test = struct {
+        var tai = core.ToolAssistedInput.init(testing.allocator);
+        var controller = MockController{};
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var enable_player_1 = true;
+        var enable_player_2 = true;
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
+            defer imgui.igEnd();
+            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            try tai.sequence.appendNTimes(tai.allocator, .{}, 5);
+            ctx.yield(1); // Make sure the window exists.
+            ctx.setRef("Window");
+            ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
+            ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
+
+            table.editor.selection = .{
+                .start = .{ .index = 2, .player_id = .player_1 },
+                .end = .{ .index = 2, .player_id = .player_1 },
+            };
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_E, 1);
+            ctx.yield(2);
+            try testing.expectEqual(ctx.getID("table/$$2/##input"), imgui.igGetActiveID());
+            ctx.keyChars("u");
+            ctx.keyPress(imgui.ImGuiKey_KeypadEnter, 1);
+            try testing.expect(imgui.igGetActiveID() != ctx.getID("table/$$2/##input"));
+            try testing.expectEqual(1, table.editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .up = true }, table.editor.set_values_value);
+            try testing.expectEqual(ui.TaiEditor.Selection{
+                .start = .{ .index = 3, .player_id = .player_1 },
+                .end = .{ .index = 3, .player_id = .player_1 },
+            }, table.editor.selection);
+
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_E, 1);
+            ctx.yield(2);
+            ctx.keyChars("d");
+            ctx.keyPress(imgui.ImGuiMod_Shift | imgui.ImGuiKey_Enter, 1);
+            try testing.expectEqual(2, table.editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .down = true }, table.editor.set_values_value);
+            try testing.expectEqual(ui.TaiEditor.Selection{
+                .start = .{ .index = 2, .player_id = .player_1 },
+                .end = .{ .index = 2, .player_id = .player_1 },
+            }, table.editor.selection);
+
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_E, 1);
+            ctx.yield(2);
+            ctx.keyChars("f");
+            ctx.keyPress(imgui.ImGuiMod_Shift | imgui.ImGuiKey_KeypadEnter, 1);
+            try testing.expectEqual(3, table.editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .forward = true }, table.editor.set_values_value);
+            try testing.expectEqual(ui.TaiEditor.Selection{
+                .start = .{ .index = 1, .player_id = .player_1 },
+                .end = .{ .index = 1, .player_id = .player_1 },
             }, table.editor.selection);
         }
     };
