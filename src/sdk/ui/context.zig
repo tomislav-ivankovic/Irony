@@ -51,10 +51,9 @@ pub fn Context(comptime rendering_api: build_info.RenderingApi) type {
                     break :block null;
                 };
                 const base = buffer[0..len];
-                break :block std.fmt.allocPrintSentinel(
-                    allocator,
+                break :block allocator.printSentinel(
                     "{s}{c}{s}",
-                    .{ base, std.fs.path.sep, "imgui.ini" },
+                    .{ base, std.Io.Dir.path.sep, "imgui.ini" },
                     0,
                 ) catch |err| {
                     misc.error_context.new("Failed to allocate the absolute path.", .{});

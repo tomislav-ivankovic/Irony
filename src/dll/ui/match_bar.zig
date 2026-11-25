@@ -190,7 +190,7 @@ pub const MatchBar = struct {
                 0 => @divExact(frames, 60),
                 else => @divFloor(frames, 60) + 1,
             };
-            break :block std.fmt.bufPrintSentinel(&buffer, "{}", .{seconds}, 0) catch "---";
+            break :block std.mem.printSentinel(&buffer, "{}", .{seconds}, 0) catch "---";
         } else "∞";
         if (imgui.igButtonBehavior(rect, id, null, null, 0)) {
             imgui.igSetClipboardText(text);
@@ -198,7 +198,7 @@ pub const MatchBar = struct {
         }
         if (builtin.is_test) {
             var test_buffer: [buffer.len + 32]u8 = undefined;
-            const test_text = std.fmt.bufPrintSentinel(&test_buffer, "{s}: {s}", .{ id_string, text }, 0) catch "error";
+            const test_text = std.mem.printSentinel(&test_buffer, "{s}: {s}", .{ id_string, text }, 0) catch "error";
             imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(test_text), &rect, null);
         }
 
@@ -240,7 +240,7 @@ pub const MatchBar = struct {
         }
         if (builtin.is_test) {
             var test_buffer: [model.PlayerName.buffer_len + 32]u8 = undefined;
-            const test_text = std.fmt.bufPrintSentinel(&test_buffer, "{s}: {s}", .{ id_string, text }, 0) catch "error";
+            const test_text = std.mem.printSentinel(&test_buffer, "{s}: {s}", .{ id_string, text }, 0) catch "error";
             imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(test_text), &rect, null);
         }
 
@@ -288,7 +288,7 @@ pub const MatchBar = struct {
         }
 
         var buffer: [16]u8 = undefined;
-        const text = std.fmt.bufPrintSentinel(
+        const text = std.mem.printSentinel(
             &buffer,
             "{}/{}",
             .{ rounds_won.current_value, rounds_needed_to_win },
@@ -300,7 +300,7 @@ pub const MatchBar = struct {
         }
         if (builtin.is_test) {
             var test_buffer: [buffer.len + 32]u8 = undefined;
-            const test_text = std.fmt.bufPrintSentinel(&test_buffer, "{s}: {s}", .{ id_string, text }, 0) catch "error";
+            const test_text = std.mem.printSentinel(&test_buffer, "{s}: {s}", .{ id_string, text }, 0) catch "error";
             imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(test_text), &rect, null);
         }
 
@@ -373,14 +373,14 @@ pub const MatchBar = struct {
             .used_up => 0.0,
         };
         var buffer: [8]u8 = undefined;
-        const text = std.fmt.bufPrintSentinel(&buffer, "{d:.1}%", .{heat_value * 100}, 0) catch "error";
+        const text = std.mem.printSentinel(&buffer, "{d:.1}%", .{heat_value * 100}, 0) catch "error";
         if (imgui.igButtonBehavior(rect, id, null, null, 0)) {
             imgui.igSetClipboardText(text);
             sdk.ui.toasts.send(.info, null, "Copied to clipboard: {s}", .{text});
         }
         if (builtin.is_test) {
             var test_buffer: [buffer.len + 32]u8 = undefined;
-            const test_text = std.fmt.bufPrintSentinel(&test_buffer, "{s}: {s}", .{ id_string, text }, 0) catch "error";
+            const test_text = std.mem.printSentinel(&test_buffer, "{s}: {s}", .{ id_string, text }, 0) catch "error";
             imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(test_text), &rect, null);
         }
 
@@ -459,8 +459,8 @@ pub const MatchBar = struct {
 
         var buffer: [16]u8 = undefined;
         const text = switch (side) {
-            .left => std.fmt.bufPrintSentinel(&buffer, "({}) {}", .{ state.recoverable_health, state.health }, 0),
-            .right => std.fmt.bufPrintSentinel(&buffer, "{} ({})", .{ state.health, state.recoverable_health }, 0),
+            .left => std.mem.printSentinel(&buffer, "({}) {}", .{ state.recoverable_health, state.health }, 0),
+            .right => std.mem.printSentinel(&buffer, "{} ({})", .{ state.health, state.recoverable_health }, 0),
         } catch "error";
         if (imgui.igButtonBehavior(rect, id, null, null, 0)) {
             imgui.igSetClipboardText(text);
@@ -468,7 +468,7 @@ pub const MatchBar = struct {
         }
         if (builtin.is_test) {
             var test_buffer: [buffer.len + 32]u8 = undefined;
-            const test_text = std.fmt.bufPrintSentinel(&test_buffer, "{s}: {s}", .{ id_string, text }, 0) catch "error";
+            const test_text = std.mem.printSentinel(&test_buffer, "{s}: {s}", .{ id_string, text }, 0) catch "error";
             imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(test_text), &rect, null);
         }
 

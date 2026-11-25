@@ -111,7 +111,7 @@ test "findByFileName should error when process does not exist" {
 
 test "should format correctly" {
     const process_id = ProcessId{ .raw = 123 };
-    const string = try std.fmt.allocPrint(testing.allocator, "test {f}", .{process_id});
+    const string = try testing.allocator.print("test {f}", .{process_id});
     defer testing.allocator.free(string);
     try testing.expectEqualStrings("test 123", string);
 }

@@ -194,7 +194,7 @@ test "should format correctly" {
     };
     for (test_cases) |expected| {
         const pattern = try Version.parse(expected);
-        const string = try std.fmt.allocPrint(testing.allocator, "{f}", .{pattern});
+        const string = try testing.allocator.print("{f}", .{pattern});
         defer testing.allocator.free(string);
         try testing.expectEqualStrings(expected, string);
     }

@@ -161,7 +161,7 @@ pub fn httpsGet(
             @compileError("Expecting an HTTPS URL but got: " ++ url);
         }
         const rest = url[prefix.len..];
-        const path_start = std.mem.indexOfScalar(u8, rest, '/') orelse rest.len;
+        const path_start = std.mem.findScalar(u8, rest, '/') orelse rest.len;
         break :block .{ rest[0..path_start], rest[path_start..] };
     };
     const headers_utf16 = std.unicode.utf8ToUtf16LeStringLiteral(headers);

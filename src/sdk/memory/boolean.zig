@@ -35,9 +35,9 @@ pub fn Boolean(comptime config: BooleanConfig) type {
             const third_v = if (false_v != 0 and true_v != 0) 0 else if (false_v != 1 and true_v != 1) 1 else 2;
             std.debug.assert(Self.fromBool(false) == .false);
             std.debug.assert(Self.fromBool(true) == .true);
-            std.debug.assert(@as(Self, @enumFromInt(false_v)).toBool() == false);
-            std.debug.assert(@as(Self, @enumFromInt(true_v)).toBool() == true);
-            std.debug.assert(@as(Self, @enumFromInt(third_v)).toBool() == null);
+            std.debug.assert(@as(Self, @fromBackingInt(@intCast(false_v))).toBool() == false);
+            std.debug.assert(@as(Self, @fromBackingInt(@intCast(true_v))).toBool() == true);
+            std.debug.assert(@as(Self, @fromBackingInt(@intCast(third_v))).toBool() == null);
         }
     };
 }

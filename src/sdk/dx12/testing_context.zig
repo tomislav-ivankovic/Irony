@@ -135,7 +135,7 @@ pub const TestingContext = struct {
             .OutputWindow = window,
             .Windowed = 1,
             .SwapEffect = .FLIP_DISCARD,
-            .Flags = @intFromEnum(w32.DXGI_SWAP_CHAIN_FLAG.ALLOW_MODE_SWITCH),
+            .Flags = @backingInt(w32.DXGI_SWAP_CHAIN_FLAG.ALLOW_MODE_SWITCH),
         };
         var swap_chain: *w32.IDXGISwapChain = undefined;
         const swap_chain_result = factory.IDXGIFactory.CreateSwapChain(

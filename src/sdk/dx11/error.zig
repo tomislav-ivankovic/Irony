@@ -126,7 +126,7 @@ test "from should return correct value when result code represents failure" {
 
 test "should format correctly when error has message" {
     const err = Error{ .result = w32.DXGI_ERROR_DRIVER_INTERNAL_ERROR };
-    const message = try std.fmt.allocPrint(testing.allocator, "{f}", .{err});
+    const message = try testing.allocator.print("{f}", .{err});
     defer testing.allocator.free(message);
     try testing.expectEqualStrings(
         "The driver encountered a problem and was put into the device removed state. (result code 0x887A0020 DXGI_ERROR_DRIVER_INTERNAL_ERROR)",
@@ -136,7 +136,7 @@ test "should format correctly when error has message" {
 
 test "should format correctly when error has no message" {
     const err = Error{ .result = w32.STG_E_MEDIUMFULL };
-    const message = try std.fmt.allocPrint(testing.allocator, "{f}", .{err});
+    const message = try testing.allocator.print("{f}", .{err});
     defer testing.allocator.free(message);
     try testing.expectEqualStrings("result code 0x80030070", message);
 }

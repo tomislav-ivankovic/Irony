@@ -566,7 +566,7 @@ const FileDialog = struct {
             sdk.misc.error_context.append("Failed to construct timestamp structure for nano timestamp: {}", .{nano});
             return err;
         };
-        return std.fmt.bufPrintSentinel(
+        return std.mem.printSentinel(
             buffer,
             "{:0>4}-{:0>2}-{:0>2}T{:0>2}-{:0>2}-{:0>2}",
             .{ @abs(ts.year), ts.month, ts.day, ts.hour, ts.minute, ts.second },
@@ -579,7 +579,7 @@ const FileDialog = struct {
 
     fn filePathToDirectoryPath(buffer: []u8, file_path: []const u8) ![:0]const u8 {
         const directory_path = sdk.os.filePathToDirectoryPath(file_path);
-        return std.fmt.bufPrintSentinel(buffer, "{s}", .{directory_path}, 0) catch |err| {
+        return std.mem.printSentinel(buffer, "{s}", .{directory_path}, 0) catch |err| {
             sdk.misc.error_context.new("Failed to put the result string into buffer: {s}", .{directory_path});
             return err;
         };
@@ -592,7 +592,7 @@ const FileDialog = struct {
         };
         const file_name = sdk.os.pathToFileName(file_path);
         const result = file_name[0..(file_name.len - extension.len)];
-        return std.fmt.bufPrintSentinel(buffer, "{s}", .{result}, 0) catch |err| {
+        return std.mem.printSentinel(buffer, "{s}", .{result}, 0) catch |err| {
             sdk.misc.error_context.new("Failed to put the result string into buffer: {s}", .{result});
             return err;
         };

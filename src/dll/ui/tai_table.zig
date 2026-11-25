@@ -492,7 +492,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             };
             var table_buffer: [32]u8 = undefined;
             const table_text = block: {
-                const text = std.fmt.bufPrintSentinel(&table_buffer, "{f}", .{table_input}, 0) catch "error";
+                const text = std.mem.printSentinel(&table_buffer, "{f}", .{table_input}, 0) catch "error";
                 break :block if (text.len > 0) text else "---";
             };
             if (frame_maybe) |frame| {
@@ -502,7 +502,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 } else {
                     var recording_buffer: [32]u8 = undefined;
                     const recording_text = block: {
-                        const text = std.fmt.bufPrintSentinel(&recording_buffer, "{f}", .{recording_input}, 0) catch "error";
+                        const text = std.mem.printSentinel(&recording_buffer, "{f}", .{recording_input}, 0) catch "error";
                         break :block if (text.len > 0) text else "---";
                     };
                     imgui.igTextColored(added_color, "%s", table_text.ptr);
@@ -582,7 +582,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
 
             if (player.animation_frame) |animation_frame| {
                 var buffer: [16]u8 = undefined;
-                const text = std.fmt.bufPrintSentinel(&buffer, "{}", .{animation_frame}, 0) catch "error";
+                const text = std.mem.printSentinel(&buffer, "{}", .{animation_frame}, 0) catch "error";
                 const text_size = imgui.igCalcTextSize(text, null, false, -1);
                 const available_size = imgui.igGetContentRegionAvail();
                 const offset = @max(0, 0.5 * (available_size.x - text_size.x));
@@ -596,14 +596,14 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 defer imgui.igEndTooltip();
                 if (player.animation_id) |animation_id| {
                     var buffer: [16]u8 = undefined;
-                    const text = std.fmt.bufPrintSentinel(&buffer, "{}", .{animation_id}, 0) catch "error";
+                    const text = std.mem.printSentinel(&buffer, "{}", .{animation_id}, 0) catch "error";
                     imgui.igText("Animation ID:");
                     imgui.igSameLine(0, -1);
                     imgui.igText("%s", text.ptr);
                 }
                 if (player.animation_frame) |animation_frame| {
                     var buffer: [16]u8 = undefined;
-                    const text = std.fmt.bufPrintSentinel(&buffer, "{}", .{animation_frame}, 0) catch "error";
+                    const text = std.mem.printSentinel(&buffer, "{}", .{animation_frame}, 0) catch "error";
                     imgui.igText("Animation Frame:");
                     imgui.igSameLine(0, -1);
                     imgui.igText("%s", text.ptr);
@@ -671,7 +671,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                         0,
                         @as(f32, @floatFromInt(std.math.maxInt(usize))),
                     );
-                    var index: usize = @intFromFloat(float_index);
+                    var index: usize = @trunc(float_index);
                     if (index > sequence_len) {
                         index = sequence_len;
                     }
@@ -788,7 +788,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 .player_2 => item.player_2,
             };
             var buffer: [State.Editing.buffer_size]u8 = undefined;
-            _ = std.fmt.bufPrintSentinel(&buffer, "{f}", .{input}, 0) catch |err| {
+            _ = std.mem.printSentinel(&buffer, "{f}", .{input}, 0) catch |err| {
                 sdk.misc.error_context.new("Failed to convert input to text.", .{});
                 sdk.misc.error_context.logError(err);
                 return;
@@ -858,7 +858,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                             .player_2 => item.player_2,
                         };
                         var buffer: [State.Editing.buffer_size]u8 = undefined;
-                        _ = std.fmt.bufPrintSentinel(&buffer, "{f}", .{input}, 0) catch |err| {
+                        _ = std.mem.printSentinel(&buffer, "{f}", .{input}, 0) catch |err| {
                             sdk.misc.error_context.new("Failed to convert input to text.", .{});
                             sdk.misc.error_context.logError(err);
                             return;
@@ -1311,14 +1311,14 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 const text = switch (things) {
                     .row => "Move Row",
                     .selected_row => "Move Selected Row [Alt + Up/Down] [Alt + Left Click Drag]",
-                    .selected_rows => |n| std.fmt.bufPrintSentinel(
+                    .selected_rows => |n| std.mem.printSentinel(
                         &buffer,
                         "Move {} Selected Rows [Alt + Up/Down] [Alt + Left Click Drag]",
                         .{n},
                         0,
                     ) catch "error",
                     .selected_value => "Move Selected Value [Alt + Up/Down] [Alt + Left Click Drag]",
-                    .selected_values => |n| std.fmt.bufPrintSentinel(
+                    .selected_values => |n| std.mem.printSentinel(
                         &buffer,
                         "Move {} Selected Values [Alt + Up/Down] [Alt + Left Click Drag]",
                         .{n},
@@ -1372,7 +1372,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 0,
                 @as(f32, @floatFromInt(std.math.maxInt(usize))),
             );
-            const destination_handle_index: usize = @intFromFloat(float_handle_index);
+            const destination_handle_index: usize = @trunc(float_handle_index);
 
             if (destination_handle_index == source_handle_index) {
                 return index;
@@ -1489,7 +1489,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                     .all_rows => "Swap Inputs Inside All Rows",
                     .row => "Swap Inputs Inside Row",
                     .selected_row => "Swap Inputs Inside Selected Row [Alt + Left/Right]",
-                    .selected_rows => |n| std.fmt.bufPrintSentinel(
+                    .selected_rows => |n| std.mem.printSentinel(
                         &buffer,
                         "Swap Inputs Inside {} Selected Rows [Alt + Left/Right]",
                         .{n},
@@ -1562,7 +1562,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 const text = switch (things) {
                     .row => "Insert Row",
                     .selected_row => "Insert Row [Ins]",
-                    .selected_rows => |n| std.fmt.bufPrintSentinel(&buffer, "Insert {} Rows [Ins]", .{n}, 0) catch "error",
+                    .selected_rows => |n| std.mem.printSentinel(&buffer, "Insert {} Rows [Ins]", .{n}, 0) catch "error",
                 };
                 imgui.igSetTooltip("%s", text.ptr);
             }
@@ -1615,7 +1615,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 const text = switch (things) {
                     .row => "Delete Row",
                     .selected_row => "Delete Selected Row [Del]",
-                    .selected_rows => |n| std.fmt.bufPrintSentinel(
+                    .selected_rows => |n| std.mem.printSentinel(
                         &buffer,
                         "Delete {} Selected Rows [Del]",
                         .{n},

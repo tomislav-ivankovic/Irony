@@ -190,7 +190,7 @@ test "should format correctly" {
     const input_1 = Input{ .down = true, .back = true, .button_1 = true, .button_2 = true };
     const input_2 = Input{ .up = true, .forward = true, .button_3 = true, .button_4 = true };
     const input_3 = Input{ .special_style = true, .heat = true, .rage = true };
-    const string = try std.fmt.allocPrint(testing.allocator, "{f}, {f}, {f}", .{ input_1, input_2, input_3 });
+    const string = try testing.allocator.print("{f}, {f}, {f}", .{ input_1, input_2, input_3 });
     defer testing.allocator.free(string);
     try testing.expectEqualStrings("db1+2, uf3+4, SS+R+H", string);
 }

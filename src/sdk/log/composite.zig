@@ -35,7 +35,7 @@ test "should call every individual log function and pass the message" {
             times_called += 1;
             last_level = message.level;
             last_scope = message.scope;
-            last_text = std.fmt.bufPrint(&last_text_buffer, "{f}", .{message}) catch @panic("Buffer too small.");
+            last_text = std.mem.print(&last_text_buffer, "{f}", .{message}) catch @panic("Buffer too small.");
         }
     };
     const LogFunction2 = struct {
@@ -48,7 +48,7 @@ test "should call every individual log function and pass the message" {
             times_called += 1;
             last_level = message.level;
             last_scope = message.scope;
-            last_text = std.fmt.bufPrint(&last_text_buffer, "{f}", .{message}) catch @panic("Buffer too small.");
+            last_text = std.mem.print(&last_text_buffer, "{f}", .{message}) catch @panic("Buffer too small.");
         }
     };
     const logger = CompositeLogger(&.{ LogFunction1.logMessage, LogFunction2.logMessage });

@@ -81,7 +81,7 @@ pub const PatternCache = struct {
         defer parsed.deinit();
 
         var buffer: [10]u8 = undefined;
-        const version_str = std.fmt.bufPrint(&buffer, "{}", .{version_id}) catch |err| {
+        const version_str = std.mem.print(&buffer, "{}", .{version_id}) catch |err| {
             misc.error_context.new("Failed to convert version ID to string: {}", .{version_id});
             return err;
         };
@@ -119,7 +119,7 @@ pub const PatternCache = struct {
         defer parsed.deinit();
 
         var buffer: [10]u8 = undefined;
-        const version_str = std.fmt.bufPrint(&buffer, "{}", .{version_id}) catch |err| {
+        const version_str = std.mem.print(&buffer, "{}", .{version_id}) catch |err| {
             misc.error_context.new("Failed to convert version ID to string: {}", .{version_id});
             return err;
         };
@@ -137,7 +137,7 @@ pub const PatternCache = struct {
         while (iterator.next()) |entry| {
             const pattern = entry.key_ptr;
             const offset = entry.value_ptr.*;
-            const pattern_str = std.fmt.allocPrint(parsed.arena.allocator(), "{f}", .{pattern}) catch |err| {
+            const pattern_str = parsed.arena.allocator().print("{f}", .{pattern}) catch |err| {
                 misc.error_context.new("Failed to convert memory pattern to string: {f}", .{pattern});
                 return err;
             };

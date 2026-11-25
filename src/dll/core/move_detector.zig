@@ -142,7 +142,7 @@ pub const MoveDetector = struct {
 
     fn hasSpawnedProjectile(state: *const PlayerState, player: *const model.Player) bool {
         for (player.projectiles.asSlice()) |*projectile| {
-            if (std.mem.indexOfScalar(u32, state.previous_projectile_ids.asSlice(), projectile.id) == null) {
+            if (std.mem.findScalar(u32, state.previous_projectile_ids.asSlice(), projectile.id) == null) {
                 return true;
             }
         }

@@ -204,7 +204,7 @@ fn winIoDependency(b: *std.Build) *std.Build.Module {
 fn minhookDependency(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
 ) *std.Build.Module {
     const dependency = b.dependency("minhook", .{});
     const translate_c = b.addTranslateC(.{
@@ -233,7 +233,7 @@ fn minhookDependency(
 fn imguiDependency(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
     use_test_engine: bool,
 ) ModuleAndLibrary {
     const find_replace_patcher = b.addExecutable(.{
@@ -407,7 +407,7 @@ fn imguiDependency(
 fn zstdDependency(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
+    optimize: std.lang.Optimize,
 ) ModuleAndLibrary {
     const dependency = b.dependency("zstd", .{});
     const library = b.addLibrary(.{

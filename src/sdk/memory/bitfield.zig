@@ -13,7 +13,7 @@ pub fn Bitfield(comptime BackingInt: type, comptime members: []const BitfieldMem
 
     const number_of_bits = @bitSizeOf(BackingInt);
     var field_names: [number_of_bits][]const u8 = undefined;
-    var field_attributes: [number_of_bits]std.builtin.Type.Struct.FieldAttributes = undefined;
+    var field_attributes: [number_of_bits]std.lang.Type.Struct.FieldAttributes = undefined;
     var next_member_index: usize = 0;
     var padding_field_name_buffer: [8]u8 = undefined;
     padding_field_name_buffer[0] = '_';

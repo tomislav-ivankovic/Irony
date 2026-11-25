@@ -139,13 +139,13 @@ pub const VirtualCwdIo = struct {
     }
 
     fn resolvePath(self: *const Self, buffer: []u8, path: []const u8) error{NameTooLong}![]const u8 {
-        if (std.fs.path.isAbsolute(path)) {
+        if (std.Io.Dir.path.isAbsolute(path)) {
             return path;
         }
-        return std.fmt.bufPrint(
+        return std.mem.print(
             buffer,
             "{s}{c}{s}",
-            .{ self.path.asSlice(), std.fs.path.sep, path },
+            .{ self.path.asSlice(), std.Io.Dir.path.sep, path },
         ) catch error.NameTooLong;
     }
 
@@ -174,7 +174,7 @@ pub const VirtualCwdIo = struct {
         resolved.exe = switch (options.exe) {
             // On POSIX a relative argv[0] containing '/' is resolved against the parent's working directory.
             // On Windows it is resolved against the child's working directory, which is already resolved above.
-            .detect => if (builtin.os.tag != .windows and
+            .detect => if (builtin.target.os.tag != .windows and
                 options.argv.len > 0 and
                 std.mem.findScalar(u8, options.argv[0], '/') != null)
                 .{ .path = self.base_dir }
@@ -332,10 +332,10 @@ test "should return absolute paths created based on virtual working directory" {
     const real_cwd_path = real_cwd_path_buffer[0..real_cwd_path_len];
 
     var expected_buffer: [os.max_file_path_length]u8 = undefined;
-    const expected_path = try std.fmt.bufPrint(
+    const expected_path = try std.mem.print(
         &expected_buffer,
         "{s}{c}virtual_cwd",
-        .{ real_cwd_path, std.fs.path.sep },
+        .{ real_cwd_path, std.Io.Dir.path.sep },
     );
 
     var actual_path_buffer: [os.max_file_path_length]u8 = undefined;
@@ -357,7 +357,7 @@ test "should not change absolute paths" {
     const real_cwd_path = real_cwd_path_buffer[0..real_cwd_path_len];
 
     var file_path_buffer: [os.max_file_path_length]u8 = undefined;
-    const file_path = try std.fmt.bufPrint(&file_path_buffer, "{s}{c}test.txt", .{ real_cwd_path, std.fs.path.sep });
+    const file_path = try std.mem.print(&file_path_buffer, "{s}{c}test.txt", .{ real_cwd_path, std.Io.Dir.path.sep });
 
     const file = try std.Io.Dir.cwd().createFile(vio, file_path, .{});
     file.close(vio);

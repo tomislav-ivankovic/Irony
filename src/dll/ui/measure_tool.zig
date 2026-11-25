@@ -133,7 +133,7 @@ pub const MeasureTool = struct {
 
         const distance = line.point_1.distanceTo(line.point_2);
         var buffer: [32]u8 = undefined;
-        const text = std.fmt.bufPrintSentinel(&buffer, "{d:.2} cm", .{distance}, 0) catch "error";
+        const text = std.mem.printSentinel(&buffer, "{d:.2} cm", .{distance}, 0) catch "error";
         const text_size = sdk.math.Vec2.fromImVec(imgui.igCalcTextSize(text, null, false, -1));
 
         const midpoint = point_1.add(point_2).scale(0.5);

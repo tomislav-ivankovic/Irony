@@ -1553,7 +1553,7 @@ test "should scrub recording from beginning to end when scrubbing in forward dir
             sdk.math.smoothStep(0, Controller.scrub_ramp_up_time, scrubbing_time),
         );
         frame_progress += speed;
-        frame_index += @intFromFloat(frame_progress);
+        frame_index += @trunc(frame_progress);
         frame_progress -= @floor(frame_progress);
         scrubbing_time += Controller.frame_time;
     }
@@ -1613,7 +1613,7 @@ test "should scrub recording from end to beginning when scrubbing in backward di
             sdk.math.smoothStep(0, Controller.scrub_ramp_up_time, scrubbing_time),
         );
         frame_progress += speed;
-        frame_index += @intFromFloat(frame_progress);
+        frame_index += @trunc(frame_progress);
         frame_progress -= @floor(frame_progress);
         scrubbing_time += Controller.frame_time;
     }

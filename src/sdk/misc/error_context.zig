@@ -55,13 +55,13 @@ pub fn ErrorContext(comptime config: ErrorContextConfig) type {
             self.addItem(.{ .message = .{ .compile_time = message } });
         }
 
-        const Print = *const fn (buffer: []u8, args: *const anyopaque) std.fmt.BufPrintError![]u8;
+        const Print = *const fn (buffer: []u8, args: *const anyopaque) std.mem.PrintError![]u8;
 
         fn runtimeAppend(self: *Self, comptime fmt: []const u8, args: anytype) void {
             const print = struct {
-                fn call(buffer: []u8, args_pointer: *const anyopaque) std.fmt.BufPrintError![]u8 {
+                fn call(buffer: []u8, args_pointer: *const anyopaque) std.mem.PrintError![]u8 {
                     const typed_args_pointer: *const @TypeOf(args) = @ptrCast(@alignCast(args_pointer));
-                    return std.fmt.bufPrint(buffer, fmt, typed_args_pointer.*);
+                    return std.mem.print(buffer, fmt, typed_args_pointer.*);
                 }
             }.call;
             self.runtimeAppendOpaque(print, &args);
@@ -186,18 +186,18 @@ test "should correctly format error message" {
 
     context.new("Error 1.", .{});
     context.append("Error 2 with context: {}", .{123});
-    const message_1 = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message_1 = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message_1);
     try testing.expectEqualStrings("1) Error 2 with context: 123\n2) Error 1.\n", message_1);
 
     context.new("Error 3 with context: {}", .{456});
     context.append("Error 4.", .{});
-    const message_2 = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message_2 = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message_2);
     try testing.expectEqualStrings("1) Error 4.\n2) Error 3 with context: 456\n", message_2);
 
     context.clear();
-    const message_3 = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message_3 = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message_3);
     try testing.expectEqualStrings("No items inside the error context.", message_3);
 }
@@ -224,7 +224,7 @@ test "restore should bring back the state captured by save" {
     context.append("Error: {}", .{number});
     context.restore(&saved);
 
-    const message = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message);
     try testing.expectEqualStrings("1) Error: 2\n2) Comptime error.\n3) Error: 1\n", message);
 }
@@ -237,17 +237,17 @@ test "should discard earliest items when exceeding max items" {
 
     context.new("Error: {}", .{1});
     context.append("Error: {}", .{2});
-    const message_1 = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message_1 = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message_1);
     try testing.expectEqualStrings("1) Error: 2\n2) Error: 1\n", message_1);
 
     context.append("Error: {}", .{3});
-    const message_2 = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message_2 = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message_2);
     try testing.expectEqualStrings("1) Error: 3\n2) Error: 2\n", message_2);
 
     context.append("Error: {}", .{4});
-    const message_3 = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message_3 = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message_3);
     try testing.expectEqualStrings("1) Error: 4\n2) Error: 3\n", message_3);
 }
@@ -263,19 +263,19 @@ test "should discard earliest items when exceeding buffer size" {
     context.new("Error: {}", .{number});
     number = 2;
     context.append("Error: {}", .{number});
-    const message_1 = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message_1 = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message_1);
     try testing.expectEqualStrings("1) Error: 2\n2) Error: 1\n", message_1);
 
     number = 3;
     context.append("Error: {}", .{number});
-    const message_2 = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message_2 = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message_2);
     try testing.expectEqualStrings("1) Error: 3\n2) Error: 2\n", message_2);
 
     number = 123;
     context.append("Error: {}", .{number});
-    const message_3 = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message_3 = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message_3);
     try testing.expectEqualStrings("1) Error: 123\n", message_3);
 }
@@ -291,13 +291,13 @@ test "should discard all items when message is larger than the buffer" {
     context.new("Error: {}", .{number});
     number = 2;
     context.append("Error: {}", .{number});
-    const message_1 = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message_1 = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message_1);
     try testing.expectEqualStrings("1) Error: 2\n2) Error: 1\n", message_1);
 
     number = 1234567890;
     context.append("Error: {}", .{number});
-    const message_2 = try std.fmt.allocPrint(testing.allocator, "{f}", .{context});
+    const message_2 = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message_2);
     try testing.expectEqualStrings("No items inside the error context.", message_2);
 }

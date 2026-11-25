@@ -396,7 +396,7 @@ pub const TaiEditor = struct {
 
     fn removeLastUncommittedChange(self: *Self) void {
         _ = self.uncommitted.pop();
-        if (self.uncommitted.getLastOrNull()) |change| {
+        if (self.uncommitted.last()) |change| {
             switch (change) {
                 .checkpoint => _ = self.uncommitted.pop(),
                 else => {},

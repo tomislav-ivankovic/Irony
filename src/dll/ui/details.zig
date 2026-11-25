@@ -835,13 +835,13 @@ fn drawYesNo(value: bool, alpha: f32) void {
 
 fn drawU32(value: u32, alpha: f32) void {
     var buffer: [string_buffer_size]u8 = undefined;
-    const text = std.fmt.bufPrintSentinel(&buffer, "{}", .{value}, 0) catch error_string;
+    const text = std.mem.printSentinel(&buffer, "{}", .{value}, 0) catch error_string;
     drawText(text, alpha);
 }
 
 fn drawF32(value: f32, alpha: f32) void {
     var buffer: [string_buffer_size]u8 = undefined;
-    const text = std.fmt.bufPrintSentinel(&buffer, "{d:.2}", .{value}, 0) catch error_string;
+    const text = std.mem.printSentinel(&buffer, "{d:.2}", .{value}, 0) catch error_string;
     drawText(text, alpha);
 }
 
@@ -855,7 +855,7 @@ fn drawF32Degrees(value: f32, alpha: f32) void {
 
 fn drawIronyVersion(value: model.IronyVersion, alpha: f32) void {
     var buffer: [string_buffer_size]u8 = undefined;
-    const text = std.fmt.bufPrintSentinel(&buffer, "{f}", .{value}, 0) catch error_string;
+    const text = std.mem.printSentinel(&buffer, "{f}", .{value}, 0) catch error_string;
     drawText(text, alpha);
 }
 
@@ -1207,7 +1207,7 @@ fn drawCrushing(value: model.Crushing, alpha: f32) void {
 
 fn drawInput(value: model.Input, alpha: f32) void {
     var buffer: [string_buffer_size]u8 = @splat(0);
-    const text = std.fmt.bufPrintSentinel(&buffer, "{f}", .{value}, 0) catch error_string;
+    const text = std.mem.printSentinel(&buffer, "{f}", .{value}, 0) catch error_string;
     if (text.len > 0) {
         drawText(text, alpha);
     } else {
@@ -1230,7 +1230,7 @@ fn drawHeat(value: model.Heat, alpha: f32) void {
         .activated => |activated| {
             const percent = activated.gauge * 100;
             var buffer: [string_buffer_size]u8 = undefined;
-            const text = std.fmt.bufPrintSentinel(&buffer, "Activated: {d:.1}%", .{percent}, 0) catch error_string;
+            const text = std.mem.printSentinel(&buffer, "Activated: {d:.1}%", .{percent}, 0) catch error_string;
             drawText(text, alpha);
             return;
         },

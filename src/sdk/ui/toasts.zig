@@ -160,7 +160,7 @@ pub fn Toasts(comptime config: ToastsConfig) type {
 
         fn drawToast(toast: *const Toast, index: usize, current_y: *f32) void {
             var window_name_buffer: [32]u8 = undefined;
-            const window_name = std.fmt.bufPrintSentinel(&window_name_buffer, "toast-{}", .{index}, 0) catch unreachable;
+            const window_name = std.mem.printSentinel(&window_name_buffer, "toast-{}", .{index}, 0) catch unreachable;
             const window_flags = imgui.ImGuiWindowFlags_AlwaysAutoResize |
                 imgui.ImGuiWindowFlags_NoDecoration |
                 imgui.ImGuiWindowFlags_NoInputs |

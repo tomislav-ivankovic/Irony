@@ -120,7 +120,7 @@ pub const Functions = struct {
             .OutputWindow = window,
             .Windowed = 1,
             .SwapEffect = .DISCARD,
-            .Flags = @intFromEnum(w32.DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH),
+            .Flags = @backingInt(w32.DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH),
         };
         var swap_chain: *w32.IDXGISwapChain = undefined;
         const result = D3D11CreateDeviceAndSwapChain(

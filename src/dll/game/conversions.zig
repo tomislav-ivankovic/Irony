@@ -29,7 +29,7 @@ pub fn intToFloat(comptime From: type, comptime To: type) *const fn (value: From
 pub fn floatToInt(comptime From: type, comptime To: type) *const fn (value: From) To {
     return struct {
         fn floatToInt(value: From) To {
-            return @intFromFloat(@round(value));
+            return @round(value);
         }
     }.floatToInt;
 }
@@ -141,7 +141,7 @@ pub fn u16FromRadians(value: f32) u16 {
     while (normalized > 0) {
         normalized -= two_pi;
     }
-    return @intFromFloat(normalized * conversion_factor);
+    return @trunc(normalized * conversion_factor);
 }
 
 pub fn hitLineToUnrealSpace(
@@ -240,7 +240,7 @@ pub fn decryptHeatGauge(value: u32) f32 {
 
 pub fn encryptHeatGauge(value: f32) u32 {
     const float_value = value * max_int_heat_gauge;
-    const int_value: u32 = @intFromFloat(float_value);
+    const int_value: u32 = @trunc(float_value);
     return std.math.rotr(u32, int_value, @as(usize, 8));
 }
 
@@ -412,7 +412,7 @@ fn Composition(comptime Steps: type) [@typeInfo(Steps).@"struct".field_types.len
     }
     var types: [tuple_info.field_types.len + 1]type = undefined;
     for (tuple_info.field_types, 0..) |Field, index| {
-        const function_info: *const std.builtin.Type.Fn = switch (@typeInfo(Field)) {
+        const function_info: *const std.lang.Type.Fn = switch (@typeInfo(Field)) {
             .@"fn" => |*info| info,
             .pointer => |*pointer_info| switch (@typeInfo(pointer_info.child)) {
                 .@"fn" => |*info| info,
@@ -471,7 +471,7 @@ pub fn convertEachVectorElement(
 }
 
 fn ParameterOf(comptime Function: type) type {
-    const info: *const std.builtin.Type.Fn = switch (@typeInfo(Function)) {
+    const info: *const std.lang.Type.Fn = switch (@typeInfo(Function)) {
         .@"fn" => |*info| info,
         .pointer => |*pointer_info| switch (@typeInfo(pointer_info.child)) {
             .@"fn" => |*info| info,
@@ -490,7 +490,7 @@ fn ParameterOf(comptime Function: type) type {
 }
 
 fn ReturnValueOf(comptime Function: type) type {
-    const info: *const std.builtin.Type.Fn = switch (@typeInfo(Function)) {
+    const info: *const std.lang.Type.Fn = switch (@typeInfo(Function)) {
         .@"fn" => |*info| info,
         .pointer => |*pointer_info| switch (@typeInfo(pointer_info.child)) {
             .@"fn" => |*info| info,

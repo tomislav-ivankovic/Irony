@@ -116,7 +116,7 @@ pub fn AboutWindow(comptime config: AboutWindowConfig) type {
             const nano_time = std.Io.Clock.real.now(io).nanoseconds;
             if (sdk.misc.Timestamp.fromNano(nano_time, .local) catch null) |timestamp| {
                 var buffer: [16]u8 = undefined;
-                if (std.fmt.bufPrintSentinel(&buffer, "©2025-{}", .{timestamp.year}, 0) catch null) |str| {
+                if (std.mem.printSentinel(&buffer, "©2025-{}", .{timestamp.year}, 0) catch null) |str| {
                     drawText(str);
                 } else {
                     drawText("©2025");

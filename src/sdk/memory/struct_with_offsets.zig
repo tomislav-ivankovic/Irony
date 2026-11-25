@@ -10,7 +10,7 @@ pub const StructWithOffsetsMember = struct {
 pub fn StructWithOffsets(size: ?usize, comptime members: []const StructWithOffsetsMember) type {
     var field_names: [2 * members.len + 1][]const u8 = undefined;
     var field_types: [2 * members.len + 1]type = undefined;
-    var field_attributes: [2 * members.len + 1]std.builtin.Type.Struct.FieldAttributes = undefined;
+    var field_attributes: [2 * members.len + 1]std.lang.Type.Struct.FieldAttributes = undefined;
     var fields_len = 0;
     var current_offset: usize = 0;
     var padding_index: usize = 0;

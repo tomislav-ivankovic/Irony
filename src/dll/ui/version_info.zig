@@ -19,7 +19,7 @@ pub fn drawVersionInfo(latest_version: LatestVersion, comptime config: VersionIn
     const tool_tip, const text_color = switch (latest_version) {
         .available => |latest| switch (sdk.misc.Version.order(current, latest)) {
             .gt => .{
-                std.fmt.bufPrintSentinel(
+                std.mem.printSentinel(
                     &tool_tip_buffer,
                     \\Using an unreleased version: {f}
                     \\Latest released version is: {f}
@@ -35,7 +35,7 @@ pub fn drawVersionInfo(latest_version: LatestVersion, comptime config: VersionIn
                 imgui.ImVec4{ .x = 0.5, .y = 1, .z = 0.5, .w = 1 },
             },
             .lt => .{
-                std.fmt.bufPrintSentinel(
+                std.mem.printSentinel(
                     &tool_tip_buffer,
                     \\Using outdated version: {f}
                     \\Latest released version is: {f}

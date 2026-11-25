@@ -1338,7 +1338,7 @@ test "should format correctly" {
         .{ 9, 10, 11, 12 },
         .{ 13, 14, 15, 16 },
     });
-    const string = try std.fmt.allocPrint(testing.allocator, "{f}", .{matrix});
+    const string = try testing.allocator.print("{f}", .{matrix});
     defer testing.allocator.free(string);
     try testing.expectEqualStrings(
         "|1, 2, 3, 4|\n" ++

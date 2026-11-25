@@ -731,8 +731,7 @@ test "should save recording to the correct path" {
         try testing.expectEqual(1, controller.save_call_count);
         try testing.expectEqual(controller.last_save_io, io);
         try testing.expect(controller.last_save_path != null);
-        const expected_path = try std.fmt.allocPrint(
-            testing.allocator,
+        const expected_path = try testing.allocator.print(
             "{s}\\__Player1__ vs __Player2__  1-2  2020-01-02T03-04-05{s}",
             .{ Automation(.{}).directory_name, format.getFileExtension() },
         );

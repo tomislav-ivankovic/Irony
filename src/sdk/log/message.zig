@@ -81,7 +81,7 @@ test "format should write formatted message" {
 test "should be formattable with the f format specifier" {
     const args = .{123};
     const message = Message.fromParams(.info, .scope, "Message: {}", &args);
-    const result = try std.fmt.allocPrint(testing.allocator, "{f}", .{&message});
+    const result = try testing.allocator.print("{f}", .{&message});
     defer testing.allocator.free(result);
     try testing.expectEqualStrings("Message: 123", result);
 }

@@ -101,7 +101,7 @@ pub fn SharedValue(comptime Value: type) type {
         fn getFullName(buffer: *[os.max_file_path_length]u16, process_id: os.ProcessId, name: []const u8) !usize {
             const pid = process_id.raw;
             var utf8_buffer: [os.max_file_path_length]u8 = undefined;
-            const utf8_name = std.fmt.bufPrint(&utf8_buffer, "{}-{s}", .{ pid, name }) catch |err| {
+            const utf8_name = std.mem.print(&utf8_buffer, "{}-{s}", .{ pid, name }) catch |err| {
                 misc.error_context.new("Failed to construct full name: \"{}-{s}\"", .{ pid, name });
                 return err;
             };

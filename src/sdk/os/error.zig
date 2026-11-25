@@ -49,7 +49,7 @@ test "getLast should get correct error code" {
 
 test "should format correctly when error has message" {
     const err = Error{ .error_code = w32.ERROR_FILE_NOT_FOUND };
-    const message = try std.fmt.allocPrint(testing.allocator, "{f}", .{err});
+    const message = try testing.allocator.print("{f}", .{err});
     defer testing.allocator.free(message);
     if (std.mem.startsWith(u8, message, "F")) { // Wine
         try testing.expectEqualStrings("File not found.\r\n (error code 0x2)", message);
@@ -63,7 +63,7 @@ test "should format correctly when error has message" {
 
 test "should format correctly when error has no message" {
     const err = Error{ .error_code = w32.WAIT_FAILED };
-    const message = try std.fmt.allocPrint(testing.allocator, "{f}", .{err});
+    const message = try testing.allocator.print("{f}", .{err});
     defer testing.allocator.free(message);
     try testing.expectEqualStrings("error code 0xFFFFFFFF", message);
 }

@@ -898,7 +898,7 @@ test "directionTransform should return correct value" {
 
 test "should format correctly" {
     const vec = Vector(4, f32).fromArray(.{ 1, 2, 3, 4 });
-    const string = try std.fmt.allocPrint(testing.allocator, "{f}", .{vec});
+    const string = try testing.allocator.print("{f}", .{vec});
     defer testing.allocator.free(string);
     try testing.expectEqualStrings("{1, 2, 3, 4}", string);
 }

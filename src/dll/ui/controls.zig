@@ -109,7 +109,7 @@ pub fn Controls(comptime config: ControlsConfig) type {
 
         fn drawText(test_id: [:0]const u8, comptime fmt: []const u8, args: anytype) void {
             var buffer: [32]u8 = undefined;
-            const text = std.fmt.bufPrintSentinel(&buffer, fmt, args, 0) catch "error";
+            const text = std.mem.printSentinel(&buffer, fmt, args, 0) catch "error";
             imgui.igText("%s", text.ptr);
 
             if (builtin.is_test) {
@@ -117,7 +117,7 @@ pub fn Controls(comptime config: ControlsConfig) type {
                     .Min = imgui.igGetItemRectMin(),
                     .Max = imgui.igGetItemRectMax(),
                 };
-                const full_test_id = std.fmt.bufPrintSentinel(
+                const full_test_id = std.mem.printSentinel(
                     &buffer,
                     "{s}: " ++ fmt,
                     .{test_id} ++ args,
@@ -510,7 +510,7 @@ pub fn Controls(comptime config: ControlsConfig) type {
 
         fn drawSpeedButton(controller: *config.Controller) void {
             var buffer: [32]u8 = undefined;
-            const button_text = std.fmt.bufPrintSentinel(
+            const button_text = std.mem.printSentinel(
                 &buffer,
                 " ⏲ {d:.2}x ###speed",
                 .{controller.playback_speed},
@@ -526,7 +526,7 @@ pub fn Controls(comptime config: ControlsConfig) type {
                 defer imgui.igEndPopup();
                 _ = imgui.igSliderFloat("###speed_slider", &controller.playback_speed, 0.1, 4.0, "%.2fx", 0);
                 for ([_]f32{ 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0 }) |option| {
-                    const text = std.fmt.bufPrintSentinel(&buffer, "{d:.2}x", .{option}, 0) catch "error";
+                    const text = std.mem.printSentinel(&buffer, "{d:.2}x", .{option}, 0) catch "error";
                     if (imgui.igSelectable_Bool(text, controller.playback_speed == option, 0, .{})) {
                         controller.playback_speed = option;
                     }

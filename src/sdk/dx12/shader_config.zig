@@ -264,10 +264,10 @@ pub const ShaderConfig = struct {
 
             pub fn toNative(self: Mask) u8 {
                 var result: u8 = 0;
-                if (self.red == 1) result += @intFromEnum(w32.D3D12_COLOR_WRITE_ENABLE.RED);
-                if (self.green == 1) result += @intFromEnum(w32.D3D12_COLOR_WRITE_ENABLE.GREEN);
-                if (self.blue == 1) result += @intFromEnum(w32.D3D12_COLOR_WRITE_ENABLE.BLUE);
-                if (self.alpha == 1) result += @intFromEnum(w32.D3D12_COLOR_WRITE_ENABLE.ALPHA);
+                if (self.red == 1) result += @backingInt(w32.D3D12_COLOR_WRITE_ENABLE.RED);
+                if (self.green == 1) result += @backingInt(w32.D3D12_COLOR_WRITE_ENABLE.GREEN);
+                if (self.blue == 1) result += @backingInt(w32.D3D12_COLOR_WRITE_ENABLE.BLUE);
+                if (self.alpha == 1) result += @backingInt(w32.D3D12_COLOR_WRITE_ENABLE.ALPHA);
                 return result;
             }
         };
@@ -486,7 +486,7 @@ test "Blend.toNative should return correct value" {
     try testing.expectEqual(w32.D3D12_BLEND_OP.SUBTRACT, native_2.RenderTarget[0].BlendOpAlpha);
     try testing.expectEqual(w32.D3D12_LOGIC_OP.NOOP, native_2.RenderTarget[0].LogicOp);
     try testing.expectEqual(
-        @intFromEnum(w32.D3D12_COLOR_WRITE_ENABLE.RED),
+        @backingInt(w32.D3D12_COLOR_WRITE_ENABLE.RED),
         native_2.RenderTarget[0].RenderTargetWriteMask,
     );
 

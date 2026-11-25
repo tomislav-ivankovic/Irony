@@ -15,7 +15,7 @@ const RemoteField = struct {
     size: FieldSize,
 };
 
-const endian = std.builtin.Endian.little;
+const endian = std.lang.Endian.little;
 const magic_number = "irony";
 const earliest_supported_version_number = 3;
 const current_version_number = 3;

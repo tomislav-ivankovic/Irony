@@ -7,7 +7,7 @@ const misc = @import("../misc/root.zig");
 const ui = @import("root.zig");
 
 pub fn drawData(label: [:0]const u8, pointer: anytype) void {
-    if (comptime builtin.cpu.arch.endian() != .little) {
+    if (comptime builtin.target.cpu.arch.endian() != .little) {
         @compileError("The drawData function is only implemented for little-endian targets.");
     }
     if (@typeInfo(@TypeOf(pointer)) != .pointer or @typeInfo(@TypeOf(pointer)).pointer.size != .one) {
@@ -481,12 +481,12 @@ fn drawNumber(ctx: *const Context, number: *const TypeInfo.Number, raw: u128) vo
     var buffer: [string_buffer_size]u8 = undefined;
     const text = switch (number.kind) {
         .unsigned => if (number.is_character and std.ascii.isPrint(@intCast(raw)))
-            std.fmt.bufPrintSentinel(&buffer, "{} (0x{X}) '{c}'", .{ raw, raw, @as(u8, @intCast(raw)) }, 0)
+            std.mem.printSentinel(&buffer, "{} (0x{X}) '{c}'", .{ raw, raw, @as(u8, @intCast(raw)) }, 0)
         else
-            std.fmt.bufPrintSentinel(&buffer, "{} (0x{X})", .{ raw, raw }, 0),
+            std.mem.printSentinel(&buffer, "{} (0x{X})", .{ raw, raw }, 0),
         .signed => block: {
             const value = signExtend(raw, number.bits);
-            break :block std.fmt.bufPrintSentinel(&buffer, "{} (0x{X})", .{ value, value }, 0);
+            break :block std.mem.printSentinel(&buffer, "{} (0x{X})", .{ value, value }, 0);
         },
         .float => printFloat(&buffer, raw, number.bits),
     } catch error_string;
@@ -505,7 +505,7 @@ fn drawNumber(ctx: *const Context, number: *const TypeInfo.Number, raw: u128) vo
 fn drawEnum(ctx: *const Context, @"enum": *const TypeInfo.Enum, address: usize, bit_shift: usize) void {
     const bits = @"enum".tag.kind.number.bits;
     const raw = readBits(address, bit_shift, bits);
-    const index = std.mem.indexOfScalar(u128, @"enum".values, raw) orelse {
+    const index = std.mem.findScalar(u128, @"enum".values, raw) orelse {
         pushErrorStyle();
         defer popErrorStyle();
         drawValue(ctx, @"enum".tag, address, bit_shift);
@@ -526,7 +526,7 @@ fn drawEnum(ctx: *const Context, @"enum": *const TypeInfo.Enum, address: usize, 
 
 fn drawError(ctx: *const Context, err: anyerror) void {
     var buffer: [string_buffer_size]u8 = undefined;
-    const text = std.fmt.bufPrintSentinel(&buffer, "error.{s}", .{@errorName(err)}, 0) catch error_string;
+    const text = std.mem.printSentinel(&buffer, "error.{s}", .{@errorName(err)}, 0) catch error_string;
     drawValueText(ctx, text);
 }
 
@@ -576,7 +576,7 @@ fn drawElements(
 ) void {
     for (0..len) |index| {
         var buffer: [string_buffer_size]u8 = undefined;
-        const label = std.fmt.bufPrintSentinel(&buffer, "{}", .{index}, 0) catch error_string;
+        const label = std.mem.printSentinel(&buffer, "{}", .{index}, 0) catch error_string;
         const element_address = elements_address + (index * element.size);
         const bit_offset = std.mem.byte_size_in_bits * (element_address - offset_base_address);
         drawChild(ctx, label, element, element_address, bit_offset);
@@ -694,11 +694,11 @@ fn signExtend(raw: u128, bits: u16) i128 {
 
 fn printFloat(buffer: []u8, raw: u128, bits: u16) ![:0]u8 {
     return switch (bits) {
-        16 => std.fmt.bufPrintSentinel(buffer, "{}", .{@as(f16, @bitCast(@as(u16, @truncate(raw))))}, 0),
-        32 => std.fmt.bufPrintSentinel(buffer, "{}", .{@as(f32, @bitCast(@as(u32, @truncate(raw))))}, 0),
-        64 => std.fmt.bufPrintSentinel(buffer, "{}", .{@as(f64, @bitCast(@as(u64, @truncate(raw))))}, 0),
-        80 => std.fmt.bufPrintSentinel(buffer, "{}", .{@as(f80, @bitCast(@as(u80, @truncate(raw))))}, 0),
-        128 => std.fmt.bufPrintSentinel(buffer, "{}", .{@as(f128, @bitCast(raw))}, 0),
+        16 => std.mem.printSentinel(buffer, "{}", .{@as(f16, @bitCast(@as(u16, @truncate(raw))))}, 0),
+        32 => std.mem.printSentinel(buffer, "{}", .{@as(f32, @bitCast(@as(u32, @truncate(raw))))}, 0),
+        64 => std.mem.printSentinel(buffer, "{}", .{@as(f64, @bitCast(@as(u64, @truncate(raw))))}, 0),
+        80 => std.mem.printSentinel(buffer, "{}", .{@as(f80, @bitCast(@as(u80, @truncate(raw))))}, 0),
+        128 => std.mem.printSentinel(buffer, "{}", .{@as(f128, @bitCast(raw))}, 0),
         else => error.UnsupportedFloatSize,
     };
 }
@@ -753,7 +753,7 @@ fn drawDefaultMenuItems(ctx: *const Context) void {
     drawSeparator();
     drawMenuText(
         "address",
-        std.fmt.bufPrintSentinel(&buffer, "{} (0x{X})", .{ ctx.address, ctx.address }, 0) catch error_string,
+        std.mem.printSentinel(&buffer, "{} (0x{X})", .{ ctx.address, ctx.address }, 0) catch error_string,
     );
     if (ctx.bit_offset) |offset| {
         drawMenuText("offset", bitsToText(&buffer, offset) catch error_string);
@@ -765,17 +765,17 @@ fn drawNumberMenuItems(raw: u128, bits: u16) void {
     var label_buffer: [string_buffer_size]u8 = undefined;
     var buffer: [string_buffer_size]u8 = undefined;
 
-    const u_label = std.fmt.bufPrintSentinel(&label_buffer, "u{}", .{bits}, 0) catch error_string;
-    const u_text = std.fmt.bufPrintSentinel(&buffer, "{} (0x{X})", .{ raw, raw }, 0) catch error_string;
+    const u_label = std.mem.printSentinel(&label_buffer, "u{}", .{bits}, 0) catch error_string;
+    const u_text = std.mem.printSentinel(&buffer, "{} (0x{X})", .{ raw, raw }, 0) catch error_string;
     drawMenuText(u_label, u_text);
 
     const i_value = signExtend(raw, bits);
-    const i_label = std.fmt.bufPrintSentinel(&label_buffer, "i{}", .{bits}, 0) catch error_string;
-    const i_text = std.fmt.bufPrintSentinel(&buffer, "{} (0x{X})", .{ i_value, i_value }, 0) catch error_string;
+    const i_label = std.mem.printSentinel(&label_buffer, "i{}", .{bits}, 0) catch error_string;
+    const i_text = std.mem.printSentinel(&buffer, "{} (0x{X})", .{ i_value, i_value }, 0) catch error_string;
     drawMenuText(i_label, i_text);
 
     if (printFloat(&buffer, raw, bits)) |f_text| {
-        const f_label = std.fmt.bufPrintSentinel(&label_buffer, "f{}", .{bits}, 0) catch error_string;
+        const f_label = std.mem.printSentinel(&label_buffer, "f{}", .{bits}, 0) catch error_string;
         drawMenuText(f_label, f_text);
     } else |_| {}
 
@@ -783,14 +783,14 @@ fn drawNumberMenuItems(raw: u128, bits: u16) void {
         drawSeparator();
         const character: u8 = @intCast(raw);
         if (std.ascii.isPrint(character)) {
-            const char_text = std.fmt.bufPrintSentinel(&buffer, "{c}", .{character}, 0) catch error_string;
+            const char_text = std.mem.printSentinel(&buffer, "{c}", .{character}, 0) catch error_string;
             drawMenuText("character", char_text);
         } else {
             drawMenuText("character", "not printable");
         }
     }
 
-    const binary_text = std.fmt.bufPrintSentinel(&buffer, "{[0]b:0>[1]}", .{ raw, @as(usize, bits) }, 0) catch error_string;
+    const binary_text = std.mem.printSentinel(&buffer, "{[0]b:0>[1]}", .{ raw, @as(usize, bits) }, 0) catch error_string;
     drawMenuText("binary", binary_text);
 }
 
@@ -798,11 +798,11 @@ fn bitsToText(buffer: []u8, bits_value: usize) ![:0]u8 {
     const bytes = bits_value / std.mem.byte_size_in_bits;
     const bits = bits_value % std.mem.byte_size_in_bits;
     if (bits == 0) {
-        return std.fmt.bufPrintSentinel(buffer, "{} (0x{X}) bytes", .{ bytes, bytes }, 0);
+        return std.mem.printSentinel(buffer, "{} (0x{X}) bytes", .{ bytes, bytes }, 0);
     } else if (bytes == 0) {
-        return std.fmt.bufPrintSentinel(buffer, "{} (0x{X}) bits", .{ bits, bits }, 0);
+        return std.mem.printSentinel(buffer, "{} (0x{X}) bits", .{ bits, bits }, 0);
     } else {
-        return std.fmt.bufPrintSentinel(buffer, "{} (0x{X}) bytes, {} (0x{X}) bits", .{ bytes, bytes, bits, bits }, 0);
+        return std.mem.printSentinel(buffer, "{} (0x{X}) bytes, {} (0x{X}) bits", .{ bytes, bytes, bits, bits }, 0);
     }
 }
 
@@ -826,7 +826,7 @@ fn drawText(label: [:0]const u8, text: [:0]const u8) void {
 
     if (builtin.is_test) {
         var buffer: [string_buffer_size]u8 = undefined;
-        const full_text = std.fmt.bufPrintSentinel(&buffer, "{s}: {s}", .{ label, text }, 0) catch error_string;
+        const full_text = std.mem.printSentinel(&buffer, "{s}: {s}", .{ label, text }, 0) catch error_string;
         imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(label), &rect, null);
         imgui.teItemAdd(imgui.igGetCurrentContext(), imgui.igGetID_Str(full_text), &rect, null);
     }

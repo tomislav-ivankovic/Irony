@@ -163,7 +163,7 @@ test "fromString should error when pattern invalid" {
 
 test "should format correctly" {
     const pattern = Pattern.fromComptime("00 ?? 12 AB Cd eF 3a b4 5C D6");
-    const string = try std.fmt.allocPrint(testing.allocator, "{f}", .{pattern});
+    const string = try testing.allocator.print("{f}", .{pattern});
     defer testing.allocator.free(string);
     try testing.expectEqualStrings("00 ?? 12 AB CD EF 3A B4 5C D6", string);
 }

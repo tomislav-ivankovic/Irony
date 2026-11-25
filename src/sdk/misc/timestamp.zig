@@ -69,7 +69,7 @@ test "fromNano should return correct value" {
 }
 
 test "should format timestamp correctly" {
-    const timestamp_1 = try std.fmt.allocPrint(testing.allocator, "{f}", .{Timestamp{
+    const timestamp_1 = try testing.allocator.print("{f}", .{Timestamp{
         .year = 2020,
         .month = 1,
         .day = 2,
@@ -80,7 +80,7 @@ test "should format timestamp correctly" {
     }});
     defer testing.allocator.free(timestamp_1);
     try testing.expectEqualStrings("2020-01-02T03:04:05.000000006", timestamp_1);
-    const timestamp_2 = try std.fmt.allocPrint(testing.allocator, "{f}", .{Timestamp{
+    const timestamp_2 = try testing.allocator.print("{f}", .{Timestamp{
         .year = 2030,
         .month = 12,
         .day = 31,

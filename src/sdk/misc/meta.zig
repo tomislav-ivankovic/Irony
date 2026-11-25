@@ -56,7 +56,7 @@ pub fn Partial(comptime Struct: type) type {
         else => @compileError("Partial expects a struct type as argument."),
     };
     var partial_field_types: [info.field_names.len]type = undefined;
-    var partial_field_attributes: [info.field_names.len]std.builtin.Type.Struct.FieldAttributes = undefined;
+    var partial_field_attributes: [info.field_names.len]std.lang.Type.Struct.FieldAttributes = undefined;
     for (info.field_types, info.field_attrs, 0..) |field_type, attr, index| {
         partial_field_types[index] = ?field_type;
         partial_field_attributes[index] = .{
