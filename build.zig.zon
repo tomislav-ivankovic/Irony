@@ -95,8 +95,8 @@
         //    .lazy = false,
         //},
         .zigwin32 = .{
-            .url = "https://github.com/marlersoft/zigwin32/archive/ab1c05ff1da857ec500c4da42e190032a8639717.tar.gz",
-            .hash = "win32-25.0.28-preview-mX5pFQ8t5QNuXMsGluHTUtIed00-Mu4MEcV4wHxTJqpg",
+            .url = "https://github.com/marlersoft/zigwin32/archive/e7573f0fe81d730bd54dd29af369fa393b372b76.tar.gz",
+            .hash = "win32-42.0.39-preview-mX5pFbT94wOrQ1prMoIqaoW_wWazM7T14XVLnrvyafKS",
         },
         .win_io = .{
             .url = "https://github.com/tomislav-ivankovic/win-io/archive/ea475b9bcb099ea3963777a7f7fd0818f7cf081d.tar.gz",

@@ -62,7 +62,7 @@ pub const Process = struct {
             misc.error_context.append("GetExitCodeProcess returned 0.", .{});
             return error.OsError;
         }
-        return exit_code == w32.STILL_ACTIVE;
+        return exit_code == @backingInt(w32.STILL_ACTIVE);
     }
 
     pub fn getFilePath(self: *const Self, path_buffer: *[os.max_file_path_length]u8) !usize {
