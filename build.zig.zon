@@ -103,8 +103,8 @@
             .hash = "win_io-0.17.0--A59hvbABgA1iytDowLvPyq91bPcR725FZp7awPkIoH2",
         },
         .minhook = .{
-            .url = "https://github.com/TsudaKageyu/minhook/archive/refs/tags/v1.3.3.tar.gz",
-            .hash = "N-V-__8AAGqvAwA-HO0baM9XpcCBlwOA6ysjcwqzSVNmniXP",
+            .url = "https://github.com/TsudaKageyu/minhook/archive/refs/tags/v1.3.4.tar.gz",
+            .hash = "N-V-__8AADKXBAD5SeIOOMeNn8G9VWn9tyf4G7AObfQZ_BLj",
         },
         .imgui = .{
             .url = "https://github.com/ocornut/imgui/archive/refs/tags/v1.93.0.tar.gz",
