@@ -48,7 +48,9 @@ pub const Shapes = struct {
         };
         pub const SweptCylinder = struct {
             geometry: sdk.math.SweptCylinder,
-            color: sdk.math.Vec4,
+            fill_color: sdk.math.Vec4,
+            outline_color: sdk.math.Vec4,
+            outline_thickness: f32,
         };
     };
 
@@ -140,10 +142,18 @@ pub const Shapes = struct {
         } });
     }
 
-    pub fn addSweptCylinder(self: *Self, swept_cylinder: sdk.math.SweptCylinder, color: sdk.math.Vec4) void {
+    pub fn addSweptCylinder(
+        self: *Self,
+        swept_cylinder: sdk.math.SweptCylinder,
+        fill_color: sdk.math.Vec4,
+        outline_color: sdk.math.Vec4,
+        outline_thickness: f32,
+    ) void {
         self.add(.{ .swept_cylinder = .{
             .geometry = swept_cylinder,
-            .color = color,
+            .fill_color = fill_color,
+            .outline_color = outline_color,
+            .outline_thickness = outline_thickness,
         } });
     }
 
@@ -200,7 +210,14 @@ pub const Shapes = struct {
                     renderBoxOutline(box.geometry, box.outline_color, box.outline_thickness, lines);
                 },
                 .swept_cylinder => |*swept_cylinder| {
-                    renderSweptCylinder(swept_cylinder.geometry, swept_cylinder.color, triangles);
+                    renderSweptCylinderFill(swept_cylinder.geometry, swept_cylinder.fill_color, triangles);
+                    renderSweptCylinderOutline(
+                        swept_cylinder.geometry,
+                        swept_cylinder.outline_color,
+                        swept_cylinder.outline_thickness,
+                        lines,
+                        camera_position,
+                    );
                 },
             }
         }
@@ -512,7 +529,7 @@ pub const Shapes = struct {
         return box.center.add(horizontal.extend(z));
     }
 
-    fn renderSweptCylinder(
+    fn renderSweptCylinderFill(
         swept_cylinder: sdk.math.SweptCylinder,
         color: sdk.math.Vec4,
         triangles: anytype,
@@ -579,6 +596,125 @@ pub const Shapes = struct {
         }
     }
 
+    fn renderSweptCylinderOutline(
+        swept_cylinder: sdk.math.SweptCylinder,
+        color: sdk.math.Vec4,
+        thickness: f32,
+        lines: anytype,
+        camera_position: sdk.math.Vec3,
+    ) void {
+        const ends = [2]sdk.math.Vec3{ swept_cylinder.line.point_1, swept_cylinder.line.point_2 };
+        const radius = swept_cylinder.radius;
+        const half_height = swept_cylinder.half_height;
+        const difference = ends[1].subtract(ends[0]);
+        const top_end = getSweptCylinderTopEnd(difference);
+        const bottom_end = 1 - top_end;
+
+        if (difference.swizzle("xy").isZero(1e-6)) {
+            const bottom = ends[bottom_end].z() - half_height;
+            const top = ends[top_end].z() + half_height;
+            const cylinder = sdk.math.Cylinder{
+                .center = ends[0].swizzle("xy").extend(0.5 * (bottom + top)),
+                .radius = radius,
+                .half_height = 0.5 * (top - bottom),
+            };
+            renderCylinderOutline(cylinder, color, thickness, lines, camera_position);
+            return;
+        }
+
+        const is_same_height = @abs(difference.z()) < 1e-4;
+
+        for (0..circle_segments) |segment_index| {
+            const next_segment_index = (segment_index + 1) % circle_segments;
+            const end = getSweptCylinderFaceEnd(segment_index, difference);
+            const next_end = getSweptCylinderFaceEnd(next_segment_index, difference);
+
+            for ([2]bool{ false, true }) |is_top| {
+                lines.add(.{
+                    .point_1 = getSweptCylinderPoint(swept_cylinder, segment_index, end, is_top),
+                    .point_2 = getSweptCylinderPoint(swept_cylinder, next_segment_index, end, is_top),
+                }, color, thickness, 1);
+            }
+
+            if (next_end != end) {
+                for ([2]bool{ false, true }) |is_top| {
+                    lines.add(.{
+                        .point_1 = getSweptCylinderPoint(swept_cylinder, next_segment_index, 0, is_top),
+                        .point_2 = getSweptCylinderPoint(swept_cylinder, next_segment_index, 1, is_top),
+                    }, color, thickness, 1);
+                }
+            }
+
+            if (!is_same_height) {
+                const inner_end = 1 - end;
+                const is_top = inner_end == top_end;
+                lines.add(.{
+                    .point_1 = getSweptCylinderPoint(swept_cylinder, segment_index, inner_end, is_top),
+                    .point_2 = getSweptCylinderPoint(swept_cylinder, next_segment_index, inner_end, is_top),
+                }, color, thickness, 1);
+            }
+        }
+
+        const camera_xy = camera_position.swizzle("xy");
+        for (ends, 0..) |center, end| {
+            const camera_offset = camera_xy.subtract(center.swizzle("xy"));
+            const directions = findUnitVectorsWithDot(camera_offset, radius) orelse continue;
+            for (directions) |direction| {
+                if (getSweptCylinderNormalEnd(direction, difference) != end) {
+                    continue;
+                }
+                const edge = center.add(direction.scale(radius).extend(0));
+                lines.add(.{
+                    .point_1 = edge.add(.fromArray(.{ 0, 0, half_height })),
+                    .point_2 = edge.add(.fromArray(.{ 0, 0, -half_height })),
+                }, color, thickness, 1);
+            }
+        }
+
+        if (is_same_height) {
+            return;
+        }
+
+        const bottom_to_top = ends[top_end].subtract(ends[bottom_end]);
+        for ([2]bool{ false, true }) |is_top| {
+            const z = switch (is_top) {
+                true => half_height,
+                false => -half_height,
+            };
+            const strip_end = switch (is_top) {
+                true => bottom_end,
+                false => top_end,
+            };
+            const base = ends[bottom_end].add(.fromArray(.{ 0, 0, z }));
+            const base_offset = base.subtract(camera_position);
+            const vector = base_offset.swizzle("xy").scale(bottom_to_top.z())
+                .subtract(bottom_to_top.swizzle("xy").scale(base_offset.z()));
+            const directions = findUnitVectorsWithDot(vector, -radius * bottom_to_top.z()) orelse continue;
+            for (directions) |direction| {
+                if (getSweptCylinderNormalEnd(direction, difference) != strip_end) {
+                    continue;
+                }
+                const edge = base.add(direction.scale(radius).extend(0));
+                lines.add(.{ .point_1 = edge, .point_2 = edge.add(bottom_to_top) }, color, thickness, 1);
+            }
+        }
+    }
+
+    fn findUnitVectorsWithDot(vector: sdk.math.Vec2, dot: f32) ?[2]sdk.math.Vec2 {
+        const length = vector.length();
+        if (length <= @abs(dot)) {
+            return null;
+        }
+        const forward = vector.scaleDown(length);
+        const right = sdk.math.Vec2.fromArray(.{ -forward.y(), forward.x() });
+        const along = dot / length;
+        const across = std.math.sqrt(1 - (along * along));
+        return .{
+            forward.scale(along).add(right.scale(across)),
+            forward.scale(along).subtract(right.scale(across)),
+        };
+    }
+
     fn getSweptCylinderPoint(
         swept_cylinder: sdk.math.SweptCylinder,
         segment_index: usize,
@@ -587,7 +723,8 @@ pub const Shapes = struct {
     ) sdk.math.Vec3 {
         const i: f32 = @floatFromInt(segment_index);
         const n: f32 = @floatFromInt(circle_segments);
-        const angle = 2 * std.math.pi * i / n;
+        const difference = swept_cylinder.line.point_2.subtract(swept_cylinder.line.point_1);
+        const angle = getSweptCylinderRotation(difference) + (2 * std.math.pi * i / n);
         const radius = swept_cylinder.radius;
         const center = switch (end) {
             0 => swept_cylinder.line.point_1,
@@ -600,15 +737,26 @@ pub const Shapes = struct {
         return center.add(.fromArray(.{ radius * std.math.cos(angle), radius * std.math.sin(angle), z }));
     }
 
-    fn getSweptCylinderFaceNormal(segment_index: usize) sdk.math.Vec2 {
+    fn getSweptCylinderRotation(difference: sdk.math.Vec3) f32 {
+        const horizontal = difference.swizzle("xy");
+        return switch (horizontal.isZero(1e-6)) {
+            true => 0,
+            false => std.math.atan2(horizontal.y(), horizontal.x()),
+        };
+    }
+
+    fn getSweptCylinderFaceNormal(segment_index: usize, difference: sdk.math.Vec3) sdk.math.Vec2 {
         const i: f32 = @floatFromInt(segment_index);
         const n: f32 = @floatFromInt(circle_segments);
-        const angle = 2 * std.math.pi * (i + 0.5) / n;
+        const angle = getSweptCylinderRotation(difference) + (2 * std.math.pi * (i + 0.5) / n);
         return .fromArray(.{ std.math.cos(angle), std.math.sin(angle) });
     }
 
     fn getSweptCylinderFaceEnd(segment_index: usize, difference: sdk.math.Vec3) usize {
-        const normal = getSweptCylinderFaceNormal(segment_index);
+        return getSweptCylinderNormalEnd(getSweptCylinderFaceNormal(segment_index, difference), difference);
+    }
+
+    fn getSweptCylinderNormalEnd(normal: sdk.math.Vec2, difference: sdk.math.Vec3) usize {
         return switch (normal.dot(difference.swizzle("xy")) > 0) {
             true => 1,
             false => 0,
@@ -1041,6 +1189,8 @@ test "should render swept cylinder correctly" {
         shapes.addSweptCylinder(
             .{ .line = case.line, .radius = 1, .half_height = 0.5 },
             .fromArray(.{ 0.1, 0.2, 0.3, 0.4 }),
+            .fromArray(.{ 0.5, 0.6, 0.7, 0.8 }),
+            10,
         );
         shapes.render(&triangles, &lines, .fromArray(.{ 3, 20, 4 }));
 
@@ -1048,10 +1198,199 @@ test "should render swept cylinder correctly" {
         for (triangles.vertices.items) |*vertex| {
             try testing.expectEqual(sdk.math.Vec4.fromArray(.{ 0.1, 0.2, 0.3, 0.4 }), vertex.color);
         }
-        try testing.expectEqual(0, lines.list.items.len);
         const areas = findProjectedAreas(&triangles);
         try testing.expectApproxEqAbs(2 * case.shadow_areas.x(), areas.x(), 0.0001);
         try testing.expectApproxEqAbs(2 * case.shadow_areas.y(), areas.y(), 0.0001);
         try testing.expectApproxEqAbs(2 * case.shadow_areas.z(), areas.z(), 0.0001);
+    }
+}
+
+test "should render swept cylinder outline correctly" {
+    // Plane going through the camera and a silhouette line touches the shape without cutting through it.
+    const expectSilhouette = struct {
+        fn call(line: sdk.math.LineSegment3, camera: sdk.math.Vec3, triangles: *const MockTriangles) !void {
+            const normal = line.point_1.subtract(camera).cross(line.point_2.subtract(camera)).normalize();
+            var min = std.math.inf(f32);
+            var max = -std.math.inf(f32);
+            for (triangles.vertices.items) |*vertex| {
+                const distance = normal.dot(vertex.position.subtract(camera));
+                min = @min(min, distance);
+                max = @max(max, distance);
+            }
+            try testing.expect(min >= -0.0001 or max <= 0.0001);
+            try testing.expectApproxEqAbs(0, @min(@abs(min), @abs(max)), 0.01);
+        }
+    }.call;
+    const n: f32 = @floatFromInt(Shapes.circle_segments);
+    const polygon_perimeter = 2 * n * std.math.sin(std.math.pi / n);
+    const Case = struct {
+        line: sdk.math.LineSegment3,
+        camera: sdk.math.Vec3,
+        crease_count: usize,
+        crease_length: f32,
+        silhouette_count: usize,
+    };
+    const same_height = sdk.math.LineSegment3{ .point_1 = .fromArray(.{ 0, 0, 0 }), .point_2 = .fromArray(.{ 4, 0, 0 }) };
+    const different_height = sdk.math.LineSegment3{ .point_1 = .fromArray(.{ 0, 0, 0 }), .point_2 = .fromArray(.{ 4, 0, 2 }) };
+    const reversed = sdk.math.LineSegment3{ .point_1 = .fromArray(.{ 4, 0, 2 }), .point_2 = .fromArray(.{ 0, 0, 0 }) };
+    const cases = [_]Case{
+        .{
+            .line = same_height,
+            .camera = .fromArray(.{ 2, 0, 20 }),
+            .crease_count = 2 * Shapes.circle_segments + 4,
+            .crease_length = (2 * polygon_perimeter) + (4 * 4),
+            .silhouette_count = 0,
+        },
+        .{
+            .line = same_height,
+            .camera = .fromArray(.{ 2, 20, 0 }),
+            .crease_count = 2 * Shapes.circle_segments + 4,
+            .crease_length = (2 * polygon_perimeter) + (4 * 4),
+            .silhouette_count = 2,
+        },
+        .{
+            .line = different_height,
+            .camera = .fromArray(.{ 2, 0, 100 }),
+            .crease_count = 3 * Shapes.circle_segments + 4,
+            .crease_length = (3 * polygon_perimeter) + (4 * std.math.sqrt(20.0)),
+            .silhouette_count = 2,
+        },
+        .{
+            .line = different_height,
+            .camera = .fromArray(.{ 2, 0, -100 }),
+            .crease_count = 3 * Shapes.circle_segments + 4,
+            .crease_length = (3 * polygon_perimeter) + (4 * std.math.sqrt(20.0)),
+            .silhouette_count = 2,
+        },
+        .{
+            .line = different_height,
+            .camera = .fromArray(.{ 2, 20, 1 }),
+            .crease_count = 3 * Shapes.circle_segments + 4,
+            .crease_length = (3 * polygon_perimeter) + (4 * std.math.sqrt(20.0)),
+            .silhouette_count = 4,
+        },
+        .{
+            .line = reversed,
+            .camera = .fromArray(.{ 2, 20, 1 }),
+            .crease_count = 3 * Shapes.circle_segments + 4,
+            .crease_length = (3 * polygon_perimeter) + (4 * std.math.sqrt(20.0)),
+            .silhouette_count = 4,
+        },
+        .{
+            .line = different_height,
+            .camera = .fromArray(.{ 2, 0, 1 }),
+            .crease_count = 3 * Shapes.circle_segments + 4,
+            .crease_length = (3 * polygon_perimeter) + (4 * std.math.sqrt(20.0)),
+            .silhouette_count = 0,
+        },
+    };
+    for (cases) |case| {
+        var triangles = MockTriangles.init(testing.allocator);
+        defer triangles.deinit();
+        var lines = MockLines.init(testing.allocator);
+        defer lines.deinit();
+        var shapes = Shapes.init(testing.allocator);
+        defer shapes.deinit();
+
+        shapes.addSweptCylinder(
+            .{ .line = case.line, .radius = 1, .half_height = 0.5 },
+            .fromArray(.{ 0.1, 0.2, 0.3, 0.4 }),
+            .fromArray(.{ 0.5, 0.6, 0.7, 0.8 }),
+            10,
+        );
+        shapes.render(&triangles, &lines, case.camera);
+
+        try testing.expectEqual(case.crease_count + case.silhouette_count, lines.list.items.len);
+        for (lines.list.items) |*line| {
+            try testing.expectEqual(sdk.math.Vec4.fromArray(.{ 0.5, 0.6, 0.7, 0.8 }), line.color);
+            try testing.expectEqual(10, line.thickness);
+            try testing.expectEqual(1, line.depth_factor);
+        }
+        var crease_length: f32 = 0;
+        for (lines.list.items[0..case.crease_count]) |*line| {
+            crease_length += line.geometry.point_1.distanceTo(line.geometry.point_2);
+        }
+        try testing.expectApproxEqAbs(case.crease_length, crease_length, 0.001);
+        for (lines.list.items[case.crease_count..]) |*line| {
+            try expectSilhouette(line.geometry, case.camera, &triangles);
+        }
+    }
+}
+
+test "should render swept cylinder outline as cylinder outline when ends are stacked vertically" {
+    var triangles = MockTriangles.init(testing.allocator);
+    defer triangles.deinit();
+    var lines = MockLines.init(testing.allocator);
+    defer lines.deinit();
+    var shapes = Shapes.init(testing.allocator);
+    defer shapes.deinit();
+
+    shapes.addSweptCylinder(
+        .{
+            .line = .{ .point_1 = .fromArray(.{ 1, 2, 6 }), .point_2 = .fromArray(.{ 1, 2, 3 }) },
+            .radius = 2,
+            .half_height = 0.5,
+        },
+        .fromArray(.{ 0.1, 0.2, 0.3, 0.4 }),
+        .fromArray(.{ 0.5, 0.6, 0.7, 0.8 }),
+        10,
+    );
+    shapes.render(&triangles, &lines, .fromArray(.{ 3, 4, 3 }));
+
+    try testing.expectEqual(2 * Shapes.circle_segments + 2, lines.list.items.len);
+    for (lines.list.items[0..2]) |*line| {
+        try testing.expectApproxEqAbs(2, line.geometry.point_1.distanceTo(.fromArray(.{ 1, 2, 6.5 })), 0.0001);
+        try testing.expectApproxEqAbs(2, line.geometry.point_2.distanceTo(.fromArray(.{ 1, 2, 2.5 })), 0.0001);
+        try testing.expectApproxEqAbs(2, line.geometry.point_1.distanceTo(.fromArray(.{ 3, 4, 6.5 })), 0.0001);
+        try testing.expectApproxEqAbs(2, line.geometry.point_2.distanceTo(.fromArray(.{ 3, 4, 2.5 })), 0.0001);
+    }
+    for (lines.list.items[2..]) |*line| {
+        try testing.expectApproxEqAbs(2, @min(
+            line.geometry.point_1.distanceTo(.fromArray(.{ 1, 2, 6.5 })),
+            line.geometry.point_1.distanceTo(.fromArray(.{ 1, 2, 2.5 })),
+        ), 0.0001);
+        try testing.expectApproxEqAbs(2, @min(
+            line.geometry.point_2.distanceTo(.fromArray(.{ 1, 2, 6.5 })),
+            line.geometry.point_2.distanceTo(.fromArray(.{ 1, 2, 2.5 })),
+        ), 0.0001);
+    }
+}
+
+test "should render swept cylinder walls tangent to both ends" {
+    const lines_to_test = [_]sdk.math.LineSegment3{
+        .{ .point_1 = .fromArray(.{ 1, 2, 3 }), .point_2 = .fromArray(.{ 4, 6, 3 }) },
+        .{ .point_1 = .fromArray(.{ 1, 2, 3 }), .point_2 = .fromArray(.{ -2, 6, 5 }) },
+    };
+    for (lines_to_test) |line| {
+        var triangles = MockTriangles.init(testing.allocator);
+        defer triangles.deinit();
+        var lines = MockLines.init(testing.allocator);
+        defer lines.deinit();
+        var shapes = Shapes.init(testing.allocator);
+        defer shapes.deinit();
+
+        shapes.addSweptCylinder(
+            .{ .line = line, .radius = 1, .half_height = 0.5 },
+            .fromArray(.{ 0.1, 0.2, 0.3, 0.4 }),
+            .fromArray(.{ 0.5, 0.6, 0.7, 0.8 }),
+            10,
+        );
+        // Camera inside the shape produces no silhouettes, which would also be parallel to the line.
+        const camera = line.point_1.add(line.point_2).scale(0.5);
+        shapes.render(&triangles, &lines, camera);
+
+        const direction = line.point_2.subtract(line.point_1).swizzle("xy").normalize();
+        var wall_count: usize = 0;
+        for (lines.list.items) |*item| {
+            const offset_1 = item.geometry.point_1.subtract(line.point_1);
+            const offset_2 = item.geometry.point_2.subtract(line.point_2);
+            if (!offset_1.equals(offset_2, 0.0001)) {
+                continue;
+            }
+            wall_count += 1;
+            try testing.expectApproxEqAbs(0, offset_1.swizzle("xy").dot(direction), 0.0001);
+            try testing.expectApproxEqAbs(1, offset_1.swizzle("xy").length(), 0.0001);
+        }
+        try testing.expectEqual(4, wall_count);
     }
 }

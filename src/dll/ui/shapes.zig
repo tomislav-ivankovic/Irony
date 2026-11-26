@@ -467,7 +467,7 @@ pub const Shapes3D = struct {
         var fill_color = color;
         fill_color.asColor().a *= self.fill_alpha;
         const scaled_thickness = self.thickness_scale * thickness;
-        self.renderer.addSweptCylinder(swept_cylinder, fill_color);
+        self.renderer.addSweptCylinder(swept_cylinder, fill_color, color, scaled_thickness);
         if (builtin.is_test) {
             testing_shapes.append(.{ .swept_cylinder = .{
                 .world_swept_cylinder = swept_cylinder,
