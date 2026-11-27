@@ -109,7 +109,7 @@ pub const HitDetector = struct {
             .mid => c.invincibility,
             .low => c.invincibility or c.low_crushing,
             .special_low => c.invincibility or c.low_crushing,
-            .unblockable_high => c.invincibility or c.high_crushing,
+            .unblockable_high => c.invincibility or c.unblockable_high_crushing,
             .unblockable_mid => c.invincibility,
             .unblockable_low => c.invincibility or c.low_crushing,
             .throw => false,
@@ -296,6 +296,112 @@ test "should detect a high crush correctly" {
         try testing.expectEqual(model.HurtCylinderFlags{
             .is_intersecting = index >= 7,
             .is_crushing = true,
+        }, cylinder.flags);
+    }
+}
+
+test "should detect an unblockable high crush correctly" {
+    const whiffed_line = sdk.math.LineSegment3{
+        .point_1 = .fromArray(.{ -2, 0, 0 }),
+        .point_2 = .fromArray(.{ -1, 0, 0 }),
+    };
+    const connected_line = sdk.math.LineSegment3{
+        .point_1 = .fromArray(.{ -1, 0, 0 }),
+        .point_2 = .fromArray(.{ 0, 0, 0 }),
+    };
+    const whiffed_cylinder = sdk.math.Cylinder{
+        .center = .fromArray(.{ 1, 0, 0 }),
+        .radius = 0.5,
+        .half_height = 0.5,
+    };
+    const connected_cylinder = sdk.math.Cylinder{
+        .center = .fromArray(.{ 0, 0, 0 }),
+        .radius = 0.5,
+        .half_height = 0.5,
+    };
+    var frame = model.Frame{ .players = .{
+        .{
+            .attack_type = .unblockable_high,
+            .hit_lines = hitLines(.{ whiffed_line, connected_line }),
+        },
+        .{
+            .crushing = .{ .unblockable_high_crushing = true },
+            .hit_outcome = .none,
+            .hurt_cylinders = hurtCylinders(@as([7]sdk.math.Cylinder, @splat(whiffed_cylinder)) ++
+                @as([7]sdk.math.Cylinder, @splat(connected_cylinder))),
+        },
+    } };
+    var hit_detector = HitDetector{};
+    hit_detector.detect(&frame);
+
+    try testing.expectEqual(2, frame.players[0].hit_lines.asSlice().len);
+    try testing.expectEqual(model.HitLineFlags{
+        .is_intersecting = false,
+        .is_crushed = true,
+    }, frame.players[0].hit_lines.asSlice()[0].flags);
+    try testing.expectEqual(model.HitLineFlags{
+        .is_intersecting = true,
+        .is_crushed = true,
+    }, frame.players[0].hit_lines.asSlice()[1].flags);
+
+    try testing.expect(frame.players[1].hurt_cylinders != null);
+    for (&frame.players[1].hurt_cylinders.?.values, 0..) |*cylinder, index| {
+        try testing.expectEqual(model.HurtCylinderFlags{
+            .is_intersecting = index >= 7,
+            .is_crushing = true,
+        }, cylinder.flags);
+    }
+}
+
+test "should not crush unblockable highs with high crushing alone" {
+    const whiffed_line = sdk.math.LineSegment3{
+        .point_1 = .fromArray(.{ -2, 0, 0 }),
+        .point_2 = .fromArray(.{ -1, 0, 0 }),
+    };
+    const connected_line = sdk.math.LineSegment3{
+        .point_1 = .fromArray(.{ -1, 0, 0 }),
+        .point_2 = .fromArray(.{ 0, 0, 0 }),
+    };
+    const whiffed_cylinder = sdk.math.Cylinder{
+        .center = .fromArray(.{ 1, 0, 0 }),
+        .radius = 0.5,
+        .half_height = 0.5,
+    };
+    const connected_cylinder = sdk.math.Cylinder{
+        .center = .fromArray(.{ 0, 0, 0 }),
+        .radius = 0.5,
+        .half_height = 0.5,
+    };
+    var frame = model.Frame{ .players = .{
+        .{
+            .attack_type = .unblockable_high,
+            .hit_lines = hitLines(.{ whiffed_line, connected_line }),
+        },
+        .{
+            .crushing = .{ .high_crushing = true },
+            .hit_outcome = .none,
+            .hurt_cylinders = hurtCylinders(@as([7]sdk.math.Cylinder, @splat(whiffed_cylinder)) ++
+                @as([7]sdk.math.Cylinder, @splat(connected_cylinder))),
+        },
+    } };
+    var hit_detector = HitDetector{};
+    hit_detector.detect(&frame);
+
+    try testing.expectEqual(2, frame.players[0].hit_lines.asSlice().len);
+    try testing.expectEqual(model.HitLineFlags{
+        .is_intersecting = false,
+        .is_connected = false,
+    }, frame.players[0].hit_lines.asSlice()[0].flags);
+    try testing.expectEqual(model.HitLineFlags{
+        .is_intersecting = true,
+        .is_connected = true,
+    }, frame.players[0].hit_lines.asSlice()[1].flags);
+
+    try testing.expect(frame.players[1].hurt_cylinders != null);
+    for (&frame.players[1].hurt_cylinders.?.values, 0..) |*cylinder, index| {
+        try testing.expectEqual(model.HurtCylinderFlags{
+            .is_intersecting = index >= 7,
+            .is_connected = index >= 7,
         }, cylinder.flags);
     }
 }

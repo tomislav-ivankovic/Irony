@@ -370,8 +370,9 @@ pub const Details = struct {
         "Crushing",
         \\Zero, one or more of the following:
         \\Everything - Every attack is guaranteed to whiff. Player is invincible.
-        \\Highs - High and unblockable high attacks are guaranteed to whiff.
-        \\Lows - Low and unblockable low and special low attacks are guaranteed to whiff.
+        \\Highs - High attacks are guaranteed to whiff.
+        \\UB Highs - Unblockable high attacks are guaranteed to whiff.
+        \\Lows - Low, unblockable low and special low attacks are guaranteed to whiff.
         \\Anti-Airs - Anti-air attacks are guaranteed to whiff.
         \\Power-Crushing - Absorbs non low and non throw attacks.
     ,
@@ -1172,6 +1173,13 @@ fn drawCrushing(value: model.Crushing, alpha: f32) void {
                 writer.writeAll(", ") catch {};
             }
             writer.writeAll("Highs") catch {};
+            is_first = false;
+        }
+        if (value.unblockable_high_crushing) {
+            if (!is_first) {
+                writer.writeAll(", ") catch {};
+            }
+            writer.writeAll("UB Highs") catch {};
             is_first = false;
         }
         if (value.low_crushing) {
@@ -3036,6 +3044,14 @@ test "should draw crushing correctly" {
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Highs");
             try ctx.expectItemExists("cell_2/Highs, Lows");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .crushing = .{ .unblockable_high_crushing = true } },
+                .{ .crushing = .{ .high_crushing = true, .unblockable_high_crushing = true, .low_crushing = true } },
+            } });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/UB Highs");
+            try ctx.expectItemExists("cell_2/Highs, UB Highs, Lows");
 
             details.processFrame(&settings, &.{ .players = .{
                 .{ .crushing = .{ .anti_air_only_crushing = true } },

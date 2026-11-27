@@ -497,6 +497,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 .anti_air_only_crushing = !hit_flags.floatable and !state_flags.being_juggled,
                 .power_crushing = power_crushing,
                 .invincibility = simple_state == .invincible,
+                .unblockable_high_crushing = !state_flags.standing_or_airborne and !state_flags.being_juggled_or_downed,
             };
         }
 
@@ -2413,7 +2414,7 @@ test "should capture crushing correctly" {
     const frame_3 = capturer.captureFrame(&gm(.{
         .player_1 = &.{
             .animation_frame = 1,
-            .state_flags = .{ .downed = true, .face_down = false },
+            .state_flags = .{ .being_juggled_or_downed = true, .downed = true, .face_down = false },
             .simple_state = .ground_face_up,
             .power_crushing = .false,
             .animation = .fromPointer(&.{
@@ -2423,7 +2424,7 @@ test "should capture crushing correctly" {
         },
         .player_2 = &.{
             .animation_frame = 1,
-            .state_flags = .{ .downed = true, .face_down = true },
+            .state_flags = .{ .being_juggled_or_downed = true, .downed = true, .face_down = true },
             .simple_state = .ground_face_down,
             .power_crushing = .false,
             .animation = .fromPointer(&.{
@@ -2565,7 +2566,7 @@ test "should capture crushing correctly" {
         frame_3.getPlayerById(.player_2).crushing,
     );
     try testing.expectEqual(
-        model.Crushing{ .anti_air_only_crushing = true, .high_crushing = true },
+        model.Crushing{ .anti_air_only_crushing = true, .high_crushing = true, .unblockable_high_crushing = true },
         frame_4.getPlayerById(.player_1).crushing,
     );
     try testing.expectEqual(null, frame_4.getPlayerById(.player_2).crushing);
@@ -2582,7 +2583,10 @@ test "should capture crushing correctly" {
     try testing.expectEqual(model.Crushing{ .low_crushing = true }, frame_7.getPlayerById(.player_1).crushing);
     try testing.expectEqual(model.Crushing{ .low_crushing = true }, frame_7.getPlayerById(.player_2).crushing);
     try testing.expectEqual(model.Crushing{}, frame_8.getPlayerById(.player_1).crushing);
-    try testing.expectEqual(model.Crushing{ .high_crushing = true }, frame_9.getPlayerById(.player_1).crushing);
+    try testing.expectEqual(
+        model.Crushing{ .high_crushing = true, .unblockable_high_crushing = true },
+        frame_9.getPlayerById(.player_1).crushing,
+    );
     try testing.expectEqual(model.Crushing{}, frame_9.getPlayerById(.player_2).crushing);
 }
 
