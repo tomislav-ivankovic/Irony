@@ -347,7 +347,7 @@ pub const Details = struct {
         \\Crouching - Can block low attacks. Gets hit by mid attacks. Crushes high attacks.
         \\Downed Face Up - Gets hit by mid and low attacks. Crushes high attacks.
         \\Downed Face Down - Gets hit by mid and low attacks. Crushes high attacks.
-        \\Airborne - Getting hit results in getting floated. Does not necessarily crush low attacks.
+        \\Airborne - Getting hit results in getting floated. May or may not crush low or high attacks.
     ,
         model.Posture,
         null,

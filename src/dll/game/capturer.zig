@@ -438,17 +438,20 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
             const airborne_start: u32 = animation.airborne_start;
             const airborne_end: u32 = animation.airborne_end;
             const is_airborne = (animation_frame >= airborne_start and animation_frame <= airborne_end) or
-                (state_flags.force_airborne_no_low_crushing and simple_state != .invincible);
-            if (state_flags.crouching) {
-                return .crouching;
+                switch (simple_state) {
+                    .juggled, .knockdown, .airborne_16, .airborne_17, .airborne_23, .airborne_24 => true,
+                    else => false,
+                };
+            if (is_airborne) {
+                return .airborne;
             } else if (state_flags.downed) {
                 if (state_flags.face_down) {
                     return .downed_face_down;
                 } else {
                     return .downed_face_up;
                 }
-            } else if (is_airborne) {
-                return .airborne;
+            } else if (state_flags.crouching) {
+                return .crouching;
             } else {
                 return .standing;
             }
@@ -476,22 +479,22 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
 
         fn captureCrushing(player_maybe: ?*const GamePlayer) ?model.Crushing {
             const player = player_maybe orelse return null;
-            const posture = capturePosture(player) orelse return null;
             const animation = player.animation.toConstPointer() orelse return null;
             const state_flags: game.StateFlags = player.state_flags;
+            const hit_flags: game.HitFlags(game_id) = player.hit_flags;
             const simple_state: game.SimpleState = player.simple_state;
             const power_crushing: bool = player.power_crushing.toBool() orelse return null;
             const animation_frame: u32 = player.animation_frame;
             const airborne_start: u32 = animation.airborne_start;
             const airborne_end: u32 = animation.airborne_end;
             return .{
-                .high_crushing = posture == .crouching or posture == .downed_face_down or posture == .downed_face_up,
-                .low_crushing = posture == .airborne and
-                    state_flags.low_crushing_move and
-                    !state_flags.force_airborne_no_low_crushing and
-                    animation_frame >= airborne_start and
-                    animation_frame <= airborne_end -| 3,
-                .anti_air_only_crushing = posture != .airborne,
+                .high_crushing = !state_flags.standing_or_airborne,
+                .low_crushing = switch (simple_state) {
+                    .airborne, .airborne_27 => animation_frame >= airborne_start and animation_frame +| 3 <= airborne_end,
+                    .airborne_26, .airborne_28 => hit_flags.floatable,
+                    else => false,
+                },
+                .anti_air_only_crushing = !hit_flags.floatable and !state_flags.being_juggled,
                 .power_crushing = power_crushing,
                 .invincibility = simple_state == .invincible,
             };
@@ -2282,12 +2285,56 @@ test "should capture posture correctly" {
         },
         .player_2 = null,
     }));
+    const frame_4 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_frame = 1,
+            .state_flags = .{},
+            .simple_state = .juggled,
+            .animation = .fromPointer(&.{
+                .airborne_start = 0,
+                .airborne_end = 0,
+            }),
+        },
+        .player_2 = &.{
+            .animation_frame = 1,
+            .state_flags = .{},
+            .simple_state = .airborne_24,
+            .animation = .fromPointer(&.{
+                .airborne_start = 0,
+                .airborne_end = 0,
+            }),
+        },
+    }));
+    const frame_5 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_frame = 14,
+            .state_flags = .{ .crouching = true },
+            .simple_state = .crouch_forward,
+            .animation = .fromPointer(&.{
+                .airborne_start = 14,
+                .airborne_end = 39,
+            }),
+        },
+        .player_2 = &.{
+            .animation_frame = 3,
+            .state_flags = .{ .downed = true, .face_down = true },
+            .simple_state = .ground_face_down,
+            .animation = .fromPointer(&.{
+                .airborne_start = 2,
+                .airborne_end = 5,
+            }),
+        },
+    }));
     try testing.expectEqual(.standing, frame_1.getPlayerById(.player_1).posture);
     try testing.expectEqual(.airborne, frame_1.getPlayerById(.player_2).posture);
     try testing.expectEqual(.downed_face_up, frame_2.getPlayerById(.player_1).posture);
     try testing.expectEqual(.downed_face_down, frame_2.getPlayerById(.player_2).posture);
     try testing.expectEqual(.crouching, frame_3.getPlayerById(.player_1).posture);
     try testing.expectEqual(null, frame_3.getPlayerById(.player_2).posture);
+    try testing.expectEqual(.airborne, frame_4.getPlayerById(.player_1).posture);
+    try testing.expectEqual(.airborne, frame_4.getPlayerById(.player_2).posture);
+    try testing.expectEqual(.airborne, frame_5.getPlayerById(.player_1).posture);
+    try testing.expectEqual(.airborne, frame_5.getPlayerById(.player_2).posture);
 }
 
 test "should capture blocking correctly" {
@@ -2319,7 +2366,7 @@ test "should capture crushing correctly" {
     const frame_1 = capturer.captureFrame(&gm(.{
         .player_1 = &.{
             .animation_frame = 4,
-            .state_flags = .{ .low_crushing_move = true },
+            .state_flags = .{ .standing_or_airborne = true },
             .simple_state = .airborne,
             .power_crushing = .false,
             .animation = .fromPointer(&.{
@@ -2329,7 +2376,8 @@ test "should capture crushing correctly" {
         },
         .player_2 = &.{
             .animation_frame = 5,
-            .state_flags = .{ .low_crushing_move = true },
+            .state_flags = .{ .standing_or_airborne = true },
+            .hit_flags = .{ .floatable = true },
             .simple_state = .airborne,
             .power_crushing = .false,
             .animation = .fromPointer(&.{
@@ -2341,7 +2389,8 @@ test "should capture crushing correctly" {
     const frame_2 = capturer.captureFrame(&gm(.{
         .player_1 = &.{
             .animation_frame = 7,
-            .state_flags = .{ .low_crushing_move = true },
+            .state_flags = .{ .standing_or_airborne = true },
+            .hit_flags = .{ .floatable = true },
             .simple_state = .airborne,
             .power_crushing = .false,
             .animation = .fromPointer(&.{
@@ -2351,7 +2400,8 @@ test "should capture crushing correctly" {
         },
         .player_2 = &.{
             .animation_frame = 8,
-            .state_flags = .{ .low_crushing_move = true },
+            .state_flags = .{ .standing_or_airborne = true },
+            .hit_flags = .{ .floatable = true },
             .simple_state = .airborne,
             .power_crushing = .false,
             .animation = .fromPointer(&.{
@@ -2397,7 +2447,7 @@ test "should capture crushing correctly" {
     const frame_5 = capturer.captureFrame(&gm(.{
         .player_1 = &.{
             .animation_frame = 1,
-            .state_flags = .{},
+            .state_flags = .{ .standing_or_airborne = true },
             .simple_state = .standing,
             .power_crushing = .true,
             .animation = .fromPointer(&.{
@@ -2407,12 +2457,98 @@ test "should capture crushing correctly" {
         },
         .player_2 = &.{
             .animation_frame = 1,
-            .state_flags = .{},
+            .state_flags = .{ .standing_or_airborne = true },
             .simple_state = .invincible,
             .power_crushing = .false,
             .animation = .fromPointer(&.{
                 .airborne_start = 0,
                 .airborne_end = 0,
+            }),
+        },
+    }));
+    const frame_6 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_frame = 10,
+            .state_flags = .{ .standing_or_airborne = true },
+            .hit_flags = .{ .floatable = true },
+            .simple_state = .airborne_26,
+            .power_crushing = .false,
+            .animation = .fromPointer(&.{
+                .airborne_start = 5,
+                .airborne_end = 10,
+            }),
+        },
+        .player_2 = &.{
+            .animation_frame = 3,
+            .state_flags = .{ .standing_or_airborne = true },
+            .hit_flags = .{ .floatable = false },
+            .simple_state = .airborne_26,
+            .power_crushing = .false,
+            .animation = .fromPointer(&.{
+                .airborne_start = 5,
+                .airborne_end = 10,
+            }),
+        },
+    }));
+    const frame_7 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_frame = 7,
+            .state_flags = .{ .standing_or_airborne = true },
+            .hit_flags = .{ .floatable = true },
+            .simple_state = .airborne_27,
+            .power_crushing = .false,
+            .animation = .fromPointer(&.{
+                .airborne_start = 5,
+                .airborne_end = 10,
+            }),
+        },
+        .player_2 = &.{
+            .animation_frame = 6,
+            .state_flags = .{ .standing_or_airborne = true },
+            .hit_flags = .{ .floatable = true },
+            .simple_state = .airborne_28,
+            .power_crushing = .false,
+            .animation = .fromPointer(&.{
+                .airborne_start = 5,
+                .airborne_end = 10,
+            }),
+        },
+    }));
+    const frame_8 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_frame = 0,
+            .state_flags = .{ .standing_or_airborne = true },
+            .hit_flags = .{ .floatable = true },
+            .simple_state = .airborne,
+            .power_crushing = .false,
+            .animation = .fromPointer(&.{
+                .airborne_start = 0,
+                .airborne_end = 2,
+            }),
+        },
+        .player_2 = null,
+    }));
+    const frame_9 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_frame = 14,
+            .state_flags = .{ .crouching = true },
+            .hit_flags = .{ .floatable = true },
+            .simple_state = .crouch_forward,
+            .power_crushing = .false,
+            .animation = .fromPointer(&.{
+                .airborne_start = 14,
+                .airborne_end = 39,
+            }),
+        },
+        .player_2 = &.{
+            .animation_frame = 1,
+            .state_flags = .{ .standing_or_airborne = true, .being_juggled = true },
+            .hit_flags = .{ .floatable = false },
+            .simple_state = .juggled,
+            .power_crushing = .false,
+            .animation = .fromPointer(&.{
+                .airborne_start = 18,
+                .airborne_end = 35,
             }),
         },
     }));
@@ -2441,6 +2577,13 @@ test "should capture crushing correctly" {
         model.Crushing{ .anti_air_only_crushing = true, .invincibility = true },
         frame_5.getPlayerById(.player_2).crushing,
     );
+    try testing.expectEqual(model.Crushing{ .low_crushing = true }, frame_6.getPlayerById(.player_1).crushing);
+    try testing.expectEqual(model.Crushing{ .anti_air_only_crushing = true }, frame_6.getPlayerById(.player_2).crushing);
+    try testing.expectEqual(model.Crushing{ .low_crushing = true }, frame_7.getPlayerById(.player_1).crushing);
+    try testing.expectEqual(model.Crushing{ .low_crushing = true }, frame_7.getPlayerById(.player_2).crushing);
+    try testing.expectEqual(model.Crushing{}, frame_8.getPlayerById(.player_1).crushing);
+    try testing.expectEqual(model.Crushing{ .high_crushing = true }, frame_9.getPlayerById(.player_1).crushing);
+    try testing.expectEqual(model.Crushing{}, frame_9.getPlayerById(.player_2).crushing);
 }
 
 test "should capture can interact correctly" {

@@ -63,7 +63,7 @@ pub const StateFlags = sdk.memory.Bitfield(u32, &.{
     .{ .name = "being_juggled", .backing_value = 1024 },
     .{ .name = "not_blocking_or_neutral_blocking", .backing_value = 2048 },
     .{ .name = "blocking", .backing_value = 4096 },
-    .{ .name = "force_airborne_no_low_crushing", .backing_value = 8192 },
+    .{ .name = "juggled_downed_or_invincible", .backing_value = 8192 },
     .{ .name = "airborne_move_or_downed", .backing_value = 16384 },
     .{ .name = "low_crushing_move", .backing_value = 32768 },
     .{ .name = "forward_move_modifier", .backing_value = 65536 },
@@ -172,16 +172,31 @@ pub const SimpleState = enum(u32) {
     ground_face_down = 13,
     juggled = 14,
     knockdown = 15,
+    airborne_16 = 16,
+    airborne_17 = 17,
     off_axis_getup = 8,
     wall_splat_18 = 18,
     wall_splat_19 = 19,
     invincible = 20,
+    airborne_23 = 23,
     airborne_24 = 24,
     airborne = 25,
     airborne_26 = 26,
-    fly = 27,
+    airborne_27 = 27,
+    airborne_28 = 28,
     _,
 };
+
+pub fn HitFlags(comptime game_id: build_info.Game) type {
+    return switch (game_id) {
+        .t7 => sdk.memory.Bitfield(u32, &.{
+            .{ .name = "floatable", .backing_value = 262144 },
+        }),
+        .t8 => sdk.memory.Bitfield(u32, &.{
+            .{ .name = "floatable", .backing_value = 2097152 },
+        }),
+    };
+}
 
 pub fn AttackInput(comptime game_id: build_info.Game) type {
     return packed struct(u32) {
@@ -571,7 +586,7 @@ pub const Health = extern struct {
 };
 
 pub fn Player(comptime game_id: build_info.Game) type {
-    @setEvalBranchQuota(4000);
+    @setEvalBranchQuota(5000);
     const Transform = Converted(sdk.math.Mat4, sdk.math.Mat4, game.matrixToUnrealSpace, game.matrixFromUnrealSpace);
     const FloorZ = Converted(f32, f32, game.scaleToUnrealSpace, game.scaleFromUnrealSpace);
     const Rotation = Converted(u16, f32, game.u16ToRadians, game.u16FromRadians);
@@ -597,6 +612,7 @@ pub fn Player(comptime game_id: build_info.Game) type {
             field(0x0450, "correct_throw_escape_input", ThrowEscapeInput, &.none),
             field(0x049C, "throw_escape_flags", ThrowEscapeFlags, &.{}),
             field(0x06C0, "power_crushing", Bool, &.false),
+            field(0x0754, "hit_flags", HitFlags(.t7), &.{}),
             field(0x0788, "hit_line_count", u8, &0),
             field(0x078A, "cancel_flags", CancelFlags, &.{}),
             field(0x08B4, "in_special_style", Bool, &.false),
@@ -634,6 +650,7 @@ pub fn Player(comptime game_id: build_info.Game) type {
             field(0x06B0, "correct_throw_escape_input", ThrowEscapeInput, &.none),
             field(0x0710, "throw_escape_flags", ThrowEscapeFlags, &.{}),
             field(0x0C41, "power_crushing", Bool, &.false),
+            field(0x0FDC, "hit_flags", HitFlags(.t8), &.{}),
             field(0x1011, "in_rage", Bool, &.false),
             field(0x1018, "hit_line_count", u8, &0),
             field(0x101A, "cancel_flags", CancelFlags, &.{}),

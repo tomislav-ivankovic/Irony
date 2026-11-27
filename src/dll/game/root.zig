@@ -45,6 +45,7 @@ pub const EncryptedAttackType = @import("types.zig").EncryptedAttackType;
 pub const AttackType = @import("types.zig").AttackType;
 pub const HitOutcome = @import("types.zig").HitOutcome;
 pub const SimpleState = @import("types.zig").SimpleState;
+pub const HitFlags = @import("types.zig").HitFlags;
 pub const AttackInput = @import("types.zig").AttackInput;
 pub const DirectionalInput = @import("types.zig").DirectionalInput;
 pub const Input = @import("types.zig").Input;
