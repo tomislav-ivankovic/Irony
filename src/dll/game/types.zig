@@ -579,6 +579,64 @@ pub const PlayerColliders = extern struct {
     }
 };
 
+pub const WallColliderCenter = extern struct {
+    center: sdk.math.Vec3 = .zero,
+    _padding: f32 = 0,
+
+    comptime {
+        std.debug.assert(@sizeOf(@This()) == 16);
+    }
+};
+
+pub const WallColliderCenters = extern struct {
+    lower_torso: Element = .fromRaw(.{}),
+    left_ankle: Element = .fromRaw(.{}),
+    right_ankle: Element = .fromRaw(.{}),
+    left_hand: Element = .fromRaw(.{}),
+    right_hand: Element = .fromRaw(.{}),
+    neck: Element = .fromRaw(.{}),
+
+    const Self = @This();
+    pub const Element = Converted(
+        WallColliderCenter,
+        WallColliderCenter,
+        game.wallColliderCenterToUnrealSpace,
+        game.wallColliderCenterFromUnrealSpace,
+    );
+
+    pub const len = @typeInfo(Self).@"struct".fields.len;
+
+    pub fn asArray(self: anytype) sdk.misc.SelfBasedPointer(@TypeOf(self), Self, [len]Element) {
+        return @ptrCast(self);
+    }
+
+    comptime {
+        std.debug.assert(@sizeOf(Self) == 96);
+    }
+};
+
+pub const WallColliderRadii = extern struct {
+    lower_torso: Element = .fromRaw(0),
+    left_ankle: Element = .fromRaw(0),
+    right_ankle: Element = .fromRaw(0),
+    left_hand: Element = .fromRaw(0),
+    right_hand: Element = .fromRaw(0),
+    neck: Element = .fromRaw(0),
+
+    const Self = @This();
+    pub const Element = Converted(f32, f32, game.scaleToUnrealSpace, game.scaleFromUnrealSpace);
+
+    pub const len = @typeInfo(Self).@"struct".fields.len;
+
+    pub fn asArray(self: anytype) sdk.misc.SelfBasedPointer(@TypeOf(self), Self, [len]Element) {
+        return @ptrCast(self);
+    }
+
+    comptime {
+        std.debug.assert(@sizeOf(Self) == 24);
+    }
+};
+
 pub const Health = extern struct {
     value: u32 = 0,
     _padding: u32 = 0,
@@ -626,6 +684,7 @@ pub fn Player(comptime game_id: build_info.Game) type {
             field(0x0E50, "hit_lines", HitLines(.t7), &@splat(.fromRaw(.{}))),
             field(0x0F10, "hurt_cylinders", HurtCylinders(.t7), &.{}),
             field(0x10D0, "player_colliders", PlayerColliders, &.{}),
+            field(0x1310, "wall_collider_centers", WallColliderCenters, &.{}),
             field(0x1400, "line_projectiles", Pointer(LineProjectiles(.t7)), &.fromPointer(null)),
             field(0x14D8, "team", u32, &0),
             field(0x14E8, "health", HealthValue, &.fromRaw(.{})),
@@ -668,6 +727,7 @@ pub fn Player(comptime game_id: build_info.Game) type {
             field(0x29D0, "hit_lines", HitLines(.t8), &@splat(.fromRaw(.{}))),
             field(0x2DD0, "hurt_cylinders", HurtCylinders(.t8), &.{}),
             field(0x3290, "player_colliders", PlayerColliders, &.{}),
+            field(0x3750, "wall_collider_centers", WallColliderCenters, &.{}),
             field(0x3870, "line_projectiles", Pointer(LineProjectiles(.t8)), &.fromPointer(null)),
             field(0x3AC4, "team", u8, &0),
             field(0x3AD0, "health", HealthValue, &.fromRaw(.{})),
@@ -1273,6 +1333,9 @@ pub const SetRenderTargetsFunction = fn (this: usize, param_1: usize, param_2: u
 
 // T8
 pub const GetGlobalsMapFunction = fn () callconv(.c) *GlobalsMap;
+
+// T8
+pub const GetWallColliderRadiusFunction = fn (player: Pointer(Player(.t8)), index: i32) callconv(.c) f32;
 
 // UE: TMap::Find
 pub const FindGlobalAddressFunction = fn (map: *const GlobalsMap, key: *const GlobalKey) callconv(.c) usize;

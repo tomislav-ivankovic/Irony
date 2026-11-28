@@ -230,6 +230,18 @@ pub fn playerColliderFromUnrealSpace(value: game.PlayerCollider) game.PlayerColl
     return converted;
 }
 
+pub fn wallColliderCenterToUnrealSpace(value: game.WallColliderCenter) game.WallColliderCenter {
+    var converted = value;
+    converted.center = pointToUnrealSpace(value.center);
+    return converted;
+}
+
+pub fn wallColliderCenterFromUnrealSpace(value: game.WallColliderCenter) game.WallColliderCenter {
+    var converted = value;
+    converted.center = pointFromUnrealSpace(value.center);
+    return converted;
+}
+
 const max_int_heat_gauge = 23039456;
 
 pub fn decryptHeatGauge(value: u32) f32 {
@@ -632,6 +644,15 @@ test "playerColliderToUnrealSpace and playerColliderFromUnrealSpace should cance
     };
     try testing.expectEqual(value, playerColliderToUnrealSpace(playerColliderFromUnrealSpace(value)));
     try testing.expectEqual(value, playerColliderFromUnrealSpace(playerColliderToUnrealSpace(value)));
+}
+
+test "wallColliderCenterToUnrealSpace and wallColliderCenterFromUnrealSpace should cancel out" {
+    const value = game.WallColliderCenter{
+        .center = .fromArray(.{ 1, 2, 3 }),
+        ._padding = undefined,
+    };
+    try testing.expectEqual(value, wallColliderCenterToUnrealSpace(wallColliderCenterFromUnrealSpace(value)));
+    try testing.expectEqual(value, wallColliderCenterFromUnrealSpace(wallColliderCenterToUnrealSpace(value)));
 }
 
 test "decryptHeatGauge and encryptHeatGauge should cancel out" {

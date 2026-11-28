@@ -21,6 +21,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
         depth_buffer: Proxy(game.DepthBuffer(game_id)),
         original_view_info: Pointer(game.ViewInfo(game_id)),
         overridden_view_info: Pointer(game.ViewInfo(game_id)),
+        wall_collider_radii: Pointer(game.WallColliderRadii),
         walls: Array(max_walls, Pointer(game.Wall(game_id)), .fromPointer(null), false) = .empty,
         floors: Array(max_floors, Pointer(game.Floor(game_id)), .fromPointer(null), false) = .empty,
         player_starts: Array(max_player_starts, Pointer(game.PlayerStart(game_id)), .fromPointer(null), false) = .empty,
@@ -51,6 +52,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 setRenderTargets: ?*const game.SetRenderTargetsFunction = null,
                 getGlobalsMap: ?*const game.GetGlobalsMapFunction = null,
                 findGlobalAddress: ?*const game.FindGlobalAddressFunction = null,
+                getWallColliderRadius: ?*const game.GetWallColliderRadiusFunction = null,
                 isReplay: ?*const game.IsReplayFunction = null,
                 getViewPoint: ?*const game.GetViewPointFunction(.t8) = null,
             },
@@ -169,6 +171,11 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     "overridden_view_info",
                     game.ViewInfo(game_id),
                     @intFromPtr(&game_hooks.last_overridden_view_info),
+                ),
+                .wall_collider_radii = pointer(
+                    "wall_collider_radii",
+                    game.WallColliderRadii,
+                    relativeOffset(i32, add(0x3, pattern(cache, "4C 8D 35 ?? ?? ?? ?? 44 89 A9"))),
                 ),
                 .functions = .{
                     .tick = functionPointer(
@@ -295,6 +302,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     game.ViewInfo(game_id),
                     @intFromPtr(&game_hooks.last_overridden_view_info),
                 ),
+                .wall_collider_radii = .fromPointer(null), // Never set. Use getWallColliderRadius instead.
                 .functions = .{
                     .tick = functionPointer(
                         "tick",
@@ -347,6 +355,11 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                             "E8 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 48 8B C8 E8 ?? ?? ?? ?? 48 0F BE CB 48 83 C0 40",
                         ))),
                     ),
+                    .getWallColliderRadius = functionPointer(
+                        "getWallColliderRadius",
+                        game.GetWallColliderRadiusFunction,
+                        pattern(cache, "48 89 5C 24 08 57 48 83 EC 30 48 63 DA 48 8B F9 48"),
+                    ),
                     .isReplay = functionPointer(
                         "isReplay",
                         game.IsReplayFunction,
@@ -377,6 +390,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             depth_buffer: ?*const game.DepthBuffer(game_id) = null,
             original_view_info: ?*const game.ViewInfo(game_id) = null,
             overridden_view_info: ?*const game.ViewInfo(game_id) = null,
+            wall_collider_radii: ?*const game.WallColliderRadii = null,
             walls: []const game.Wall(game_id) = &.{},
             floors: []const game.Floor(game_id) = &.{},
             player_starts: []const game.PlayerStart(game_id) = &.{},
@@ -415,6 +429,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 .depth_buffer = .fromPointer(params.depth_buffer),
                 .original_view_info = .fromPointer(params.original_view_info),
                 .overridden_view_info = .fromPointer(params.overridden_view_info),
+                .wall_collider_radii = .fromPointer(params.wall_collider_radii),
                 .walls = makePointerArray(game.Wall(game_id), max_walls, params.walls),
                 .floors = makePointerArray(game.Floor(game_id), max_floors, params.floors),
                 .player_starts = makePointerArray(game.PlayerStart(game_id), max_player_starts, params.player_starts),
