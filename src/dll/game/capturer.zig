@@ -57,14 +57,32 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
             };
             const match_player_1 = if (match) |m| &m.players[0] else null;
             const match_player_2 = if (match) |m| &m.players[1] else null;
+            const wall_collider_radii = game_memory.wall_collider_radii.toConstPointer();
+            const functions = &game_memory.functions;
             const players = [2]model.Player{
-                capturePlayer(&self.player_1_state, player_1, player_1_info, match_player_1, cancel_requirements),
-                capturePlayer(&self.player_2_state, player_2, player_2_info, match_player_2, cancel_requirements),
+                capturePlayer(
+                    &self.player_1_state,
+                    player_1,
+                    player_1_info,
+                    match_player_1,
+                    cancel_requirements,
+                    wall_collider_radii,
+                    functions,
+                ),
+                capturePlayer(
+                    &self.player_2_state,
+                    player_2,
+                    player_2_info,
+                    match_player_2,
+                    cancel_requirements,
+                    wall_collider_radii,
+                    functions,
+                ),
             };
             const camera_manager = game_memory.camera_manager.toConstPointer();
             const cinematic_controller = game_memory.cinematic_controller.toConstPointer();
             const original_view_info = game_memory.original_view_info.toConstPointer();
-            const source = captureSource(player_1, player_2, match, replay_mode, &game_memory.functions);
+            const source = captureSource(player_1, player_2, match, replay_mode, functions);
             const camera = captureCamera(source, camera_manager, cinematic_controller, original_view_info);
             const floor_number = captureFloorNumber(player_1, player_2);
             const set_number = captureStageSetNumber(player_1, player_2);
@@ -326,6 +344,8 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
             info: ?*const game.PlayerInfo(game_id),
             match: ?*const game.MatchPlayer(game_id),
             cancel_requirements: ?*const game.CancelRequirements,
+            wall_collider_radii: ?*const game.WallColliderRadii,
+            functions: *const game.Memory(game_id).Functions,
         ) model.Player {
             updateRageState(state, player);
             const captured_player = model.Player{
@@ -362,6 +382,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 .rotation = if (player) |p| p.rotation.convert() else null,
                 .hurt_cylinders = captureHurtCylinders(player),
                 .player_colliders = capturePlayerColliders(player),
+                .wall_colliders = captureWallColliders(player, wall_collider_radii, functions),
                 .hit_lines = captureHitLines(player),
                 .projectiles = captureProjectiles(&state.projectile_state, player),
             };
@@ -772,6 +793,61 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 .left_ankle = convert(&colliders.left_ankle),
                 .right_ankle = convert(&colliders.right_ankle),
             });
+        }
+
+        fn captureWallColliders(
+            player_maybe: ?*const GamePlayer,
+            radii_maybe: ?*const game.WallColliderRadii,
+            functions: *const game.Memory(game_id).Functions,
+        ) ?model.WallColliders {
+            const player = player_maybe orelse return null;
+            const radii = captureWallColliderRadii(player, radii_maybe, functions) orelse return null;
+            const centers: *const game.WallColliderCenters = &player.wall_collider_centers;
+            const convert = struct {
+                fn call(center: *const game.WallColliderCenters.Element, radius: f32) model.WallCollider {
+                    return .{ .center = center.convert().center, .radius = radius };
+                }
+            }.call;
+            return .init(.{
+                .lower_torso = convert(&centers.lower_torso, radii.get(.lower_torso)),
+                .left_ankle = convert(&centers.left_ankle, radii.get(.left_ankle)),
+                .right_ankle = convert(&centers.right_ankle, radii.get(.right_ankle)),
+                .left_hand = convert(&centers.left_hand, radii.get(.left_hand)),
+                .right_hand = convert(&centers.right_hand, radii.get(.right_hand)),
+                .neck = convert(&centers.neck, radii.get(.neck)),
+            });
+        }
+
+        fn captureWallColliderRadii(
+            player: *const GamePlayer,
+            radii_maybe: ?*const game.WallColliderRadii,
+            functions: *const game.Memory(game_id).Functions,
+        ) ?std.EnumArray(model.WallColliderId, f32) {
+            switch (game_id) {
+                .t7 => {
+                    const radii = radii_maybe orelse return null;
+                    return .init(.{
+                        .lower_torso = radii.lower_torso.convert(),
+                        .left_ankle = radii.left_ankle.convert(),
+                        .right_ankle = radii.right_ankle.convert(),
+                        .left_hand = radii.left_hand.convert(),
+                        .right_hand = radii.right_hand.convert(),
+                        .neck = radii.neck.convert(),
+                    });
+                },
+                .t8 => {
+                    const getRadius = functions.getWallColliderRadius orelse return null;
+                    const pointer = sdk.memory.Pointer(GamePlayer).fromPointer(player);
+                    return .init(.{
+                        .lower_torso = game.scaleToUnrealSpace(getRadius(pointer, 0)),
+                        .left_ankle = game.scaleToUnrealSpace(getRadius(pointer, 1)),
+                        .right_ankle = game.scaleToUnrealSpace(getRadius(pointer, 2)),
+                        .left_hand = game.scaleToUnrealSpace(getRadius(pointer, 3)),
+                        .right_hand = game.scaleToUnrealSpace(getRadius(pointer, 4)),
+                        .neck = game.scaleToUnrealSpace(getRadius(pointer, 5)),
+                    });
+                },
+            }
         }
 
         fn captureHitLines(player_maybe: ?*const GamePlayer) model.HitLines {
@@ -3332,6 +3408,107 @@ test "should capture player colliders correctly" {
     try testing.expectEqual(sphere(21, 22, 23, 24), colliders.get(.right_knee));
     try testing.expectEqual(sphere(25, 26, 27, 28), colliders.get(.left_ankle));
     try testing.expectEqual(sphere(29, 30, 31, 32), colliders.get(.right_ankle));
+}
+
+test "should capture wall colliders correctly in T7" {
+    const center = struct {
+        fn call(x: f32, y: f32, z: f32) game.WallColliderCenters.Element {
+            return .fromConverted(.{ .center = .fromArray(.{ x, y, z }), ._padding = undefined });
+        }
+    }.call;
+    const wallCollider = struct {
+        fn call(x: f32, y: f32, z: f32, r: f32) model.WallCollider {
+            return .{ .center = .fromArray(.{ x, y, z }), .radius = r };
+        }
+    }.call;
+    const gm = game.Memory(.t7).testingInit;
+    var capturer = Capturer(.t7){};
+    const frame = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .wall_collider_centers = .{
+                .lower_torso = center(1, 2, 3),
+                .left_ankle = center(4, 5, 6),
+                .right_ankle = center(7, 8, 9),
+                .left_hand = center(10, 11, 12),
+                .right_hand = center(13, 14, 15),
+                .neck = center(16, 17, 18),
+            },
+        },
+        .player_2 = null,
+        .wall_collider_radii = &.{
+            .lower_torso = .fromConverted(19),
+            .left_ankle = .fromConverted(20),
+            .right_ankle = .fromConverted(21),
+            .left_hand = .fromConverted(22),
+            .right_hand = .fromConverted(23),
+            .neck = .fromConverted(24),
+        },
+    }));
+
+    try testing.expect(frame.getPlayerById(.player_1).wall_colliders != null);
+    try testing.expectEqual(null, frame.getPlayerById(.player_2).wall_colliders);
+    const colliders = &frame.getPlayerById(.player_1).wall_colliders.?;
+
+    try testing.expectEqual(wallCollider(1, 2, 3, 19), colliders.get(.lower_torso));
+    try testing.expectEqual(wallCollider(4, 5, 6, 20), colliders.get(.left_ankle));
+    try testing.expectEqual(wallCollider(7, 8, 9, 21), colliders.get(.right_ankle));
+    try testing.expectEqual(wallCollider(10, 11, 12, 22), colliders.get(.left_hand));
+    try testing.expectEqual(wallCollider(13, 14, 15, 23), colliders.get(.right_hand));
+    try testing.expectEqual(wallCollider(16, 17, 18, 24), colliders.get(.neck));
+}
+
+test "should capture wall colliders correctly in T8" {
+    const center = struct {
+        fn call(x: f32, y: f32, z: f32) game.WallColliderCenters.Element {
+            return .fromConverted(.{ .center = .fromArray(.{ x, y, z }), ._padding = undefined });
+        }
+    }.call;
+    const wallCollider = struct {
+        fn call(x: f32, y: f32, z: f32, r: f32) model.WallCollider {
+            return .{ .center = .fromArray(.{ x, y, z }), .radius = r };
+        }
+    }.call;
+    const getWallColliderRadius = struct {
+        fn call(_: sdk.memory.Pointer(game.Player(.t8)), index: i32) callconv(.c) f32 {
+            const radius: f32 = switch (index) {
+                0 => 19,
+                1 => 20,
+                2 => 21,
+                3 => 22,
+                4 => 23,
+                5 => 24,
+                else => -1,
+            };
+            return game.scaleFromUnrealSpace(radius);
+        }
+    }.call;
+    const gm = game.Memory(.t8).testingInit;
+    var capturer = Capturer(.t8){};
+    const frame = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .wall_collider_centers = .{
+                .lower_torso = center(1, 2, 3),
+                .left_ankle = center(4, 5, 6),
+                .right_ankle = center(7, 8, 9),
+                .left_hand = center(10, 11, 12),
+                .right_hand = center(13, 14, 15),
+                .neck = center(16, 17, 18),
+            },
+        },
+        .player_2 = null,
+        .functions = .{ .getWallColliderRadius = &getWallColliderRadius },
+    }));
+
+    try testing.expect(frame.getPlayerById(.player_1).wall_colliders != null);
+    try testing.expectEqual(null, frame.getPlayerById(.player_2).wall_colliders);
+    const colliders = &frame.getPlayerById(.player_1).wall_colliders.?;
+
+    try testing.expectEqual(wallCollider(1, 2, 3, 19), colliders.get(.lower_torso));
+    try testing.expectEqual(wallCollider(4, 5, 6, 20), colliders.get(.left_ankle));
+    try testing.expectEqual(wallCollider(7, 8, 9, 21), colliders.get(.right_ankle));
+    try testing.expectEqual(wallCollider(10, 11, 12, 22), colliders.get(.left_hand));
+    try testing.expectEqual(wallCollider(13, 14, 15, 23), colliders.get(.right_hand));
+    try testing.expectEqual(wallCollider(16, 17, 18, 24), colliders.get(.neck));
 }
 
 test "should capture hit lines correctly in T7" {

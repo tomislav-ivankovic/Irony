@@ -86,6 +86,7 @@ pub const Player = struct {
     rotation: ?f32 = null,
     hurt_cylinders: ?model.HurtCylinders = null,
     player_colliders: ?model.PlayerColliders = null,
+    wall_colliders: ?model.WallColliders = null,
     hit_lines: model.HitLines = .empty,
     projectiles: model.Projectiles = .empty,
 
