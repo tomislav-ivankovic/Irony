@@ -129,6 +129,7 @@ test {
 
     _ = @import("dll/ui/about_window.zig");
     _ = @import("dll/ui/camera_menu.zig");
+    _ = @import("dll/ui/colliders.zig");
     _ = @import("dll/ui/confirm_dialog.zig");
     _ = @import("dll/ui/control_hints.zig");
     _ = @import("dll/ui/controls.zig");
@@ -149,7 +150,6 @@ test {
     _ = @import("dll/ui/memory_usage.zig");
     _ = @import("dll/ui/message_window.zig");
     _ = @import("dll/ui/navigation_layout.zig");
-    _ = @import("dll/ui/player_colliders.zig");
     _ = @import("dll/ui/projectiles.zig");
     _ = @import("dll/ui/quadrant_layout.zig");
     _ = @import("dll/ui/settings_window.zig");
@@ -164,7 +164,6 @@ test {
     _ = @import("dll/ui/version_info.zig");
     _ = @import("dll/ui/view.zig");
     _ = @import("dll/ui/view_camera.zig");
-    _ = @import("dll/ui/wall_colliders.zig");
 
     _ = struct {
         test "should have no memory leaks after de-initializing UI testing context" {

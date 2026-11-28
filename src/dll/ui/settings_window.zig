@@ -113,27 +113,14 @@ pub const SettingsWindow = struct {
                 }.call,
             },
             .{
-                .name = "Player Colliders",
+                .name = "Colliders",
                 .content = struct {
                     fn call(c: *const Context) void {
                         drawPlayerSettings(
-                            model.PlayerCollidersSettings,
-                            &c.settings.player_colliders,
-                            &default_settings.player_colliders,
-                            drawPlayerCollidersSettings,
-                        );
-                    }
-                }.call,
-            },
-            .{
-                .name = "Wall Colliders",
-                .content = struct {
-                    fn call(c: *const Context) void {
-                        drawPlayerSettings(
-                            model.WallCollidersSettings,
-                            &c.settings.wall_colliders,
-                            &default_settings.wall_colliders,
-                            drawWallCollidersSettings,
+                            model.CollidersSettings,
+                            &c.settings.colliders,
+                            &default_settings.colliders,
+                            drawCollidersSettings,
                         );
                     }
                 }.call,
@@ -752,22 +739,32 @@ fn drawHurtCylindersSettings(value: *model.HurtCylindersSettings, default: *cons
     drawColorThicknessAndDuration("Lingering Hurt Cylinders", &value.lingering, &default.lingering);
 }
 
-fn drawPlayerCollidersSettings(value: *model.PlayerCollidersSettings, default: *const model.PlayerCollidersSettings) void {
+fn drawCollidersSettings(value: *model.CollidersSettings, default: *const model.CollidersSettings) void {
+    const drawColorAndThickness = struct {
+        fn call(
+            label: [:0]const u8,
+            v: *model.CollidersSettings.ColorAndThickness,
+            d: *const model.CollidersSettings.ColorAndThickness,
+        ) void {
+            imgui.igText("%s", label.ptr);
+            imgui.igPushID_Str(label);
+            defer imgui.igPopID();
+            imgui.igIndent(0);
+            defer imgui.igUnindent(0);
+            drawBool("Enabled", &v.enabled, &d.enabled);
+            imgui.igBeginDisabled(!v.enabled);
+            defer imgui.igEndDisabled();
+            drawColor("Color", &v.color, &d.color);
+            drawThickness("Thickness", &v.thickness, &d.thickness);
+        }
+    }.call;
+
     drawBool("Enabled", &value.enabled, &default.enabled);
     imgui.igBeginDisabled(!value.enabled);
     defer imgui.igEndDisabled();
 
-    drawColor("Color", &value.color, &default.color);
-    drawThickness("Thickness", &value.thickness, &default.thickness);
-}
-
-fn drawWallCollidersSettings(value: *model.WallCollidersSettings, default: *const model.WallCollidersSettings) void {
-    drawBool("Enabled", &value.enabled, &default.enabled);
-    imgui.igBeginDisabled(!value.enabled);
-    defer imgui.igEndDisabled();
-
-    drawColor("Color", &value.color, &default.color);
-    drawThickness("Thickness", &value.thickness, &default.thickness);
+    drawColorAndThickness("Player Colliders", &value.player_colliders, &default.player_colliders);
+    drawColorAndThickness("Wall Colliders", &value.wall_colliders, &default.wall_colliders);
 }
 
 fn drawSkeletonSettings(value: *model.SkeletonSettings, default: *const model.SkeletonSettings) void {
@@ -1764,7 +1761,7 @@ test "hurt cylinders settings should function correctly" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
-test "player colliders settings should function correctly" {
+test "colliders settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
@@ -1775,76 +1772,55 @@ test "player colliders settings should function correctly" {
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            const current = &settings.player_colliders.players[0];
-            const default = &default_settings.player_colliders.players[0];
+            const current = &settings.colliders.players[0];
+            const default = &default_settings.colliders.players[0];
 
             ctx.setRef(SettingsWindow.name);
-            ctx.itemClick("**/Player Colliders", imgui.ImGuiMouseButton_Left, 0);
+            ctx.itemClick("**/Colliders", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
             ctx.itemClick("Player Separation", imgui.ImGuiMouseButton_Left, 0);
             ctx.itemClick("//$FOCUSED/Same Settings", imgui.ImGuiMouseButton_Left, 0);
 
-            ctx.itemUncheck("Enabled", 0);
-            try testing.expectEqual(false, current.enabled);
+            ctx.itemCheck("Enabled", 0);
+            try testing.expectEqual(true, current.enabled);
             ctx.itemClick("Enabled/###default", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(default.enabled, current.enabled);
             ctx.itemCheck("Enabled", 0);
             try testing.expectEqual(true, current.enabled);
 
-            ctx.itemInputValueFloat("Color/##X", 153);
-            try testing.expectEqual(0.6, current.color.x());
-            ctx.itemClick("Color/###default", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(default.color, current.color);
+            ctx.itemUncheck("Player Colliders/Enabled", 0);
+            try testing.expectEqual(false, current.player_colliders.enabled);
+            ctx.itemClick("Player Colliders/Enabled/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.player_colliders.enabled, current.player_colliders.enabled);
+            ctx.itemCheck("Player Colliders/Enabled", 0);
+            try testing.expectEqual(true, current.player_colliders.enabled);
 
-            ctx.itemInputValueFloat("Thickness", 123);
-            try testing.expectEqual(123, current.thickness);
-            ctx.itemClick("Thickness/###default", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(default.thickness, current.thickness);
-        }
-    };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
-    const context = try sdk.ui.getTestingContext();
-    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
-}
+            ctx.itemInputValueFloat("Player Colliders/Color/##X", 153);
+            try testing.expectEqual(0.6, current.player_colliders.color.x());
+            ctx.itemClick("Player Colliders/Color/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.player_colliders.color, current.player_colliders.color);
 
-test "wall colliders settings should function correctly" {
-    const Test = struct {
-        const default_settings = model.Settings{};
-        var settings = default_settings;
-        var window: SettingsWindow = undefined;
+            ctx.itemInputValueFloat("Player Colliders/Thickness", 123);
+            try testing.expectEqual(123, current.player_colliders.thickness);
+            ctx.itemClick("Player Colliders/Thickness/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.player_colliders.thickness, current.player_colliders.thickness);
 
-        fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
-        }
+            ctx.itemUncheck("Wall Colliders/Enabled", 0);
+            try testing.expectEqual(false, current.wall_colliders.enabled);
+            ctx.itemClick("Wall Colliders/Enabled/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.wall_colliders.enabled, current.wall_colliders.enabled);
+            ctx.itemCheck("Wall Colliders/Enabled", 0);
+            try testing.expectEqual(true, current.wall_colliders.enabled);
 
-        fn testFunction(ctx: sdk.ui.TestContext) !void {
-            const current = &settings.wall_colliders.players[0];
-            const default = &default_settings.wall_colliders.players[0];
+            ctx.itemInputValueFloat("Wall Colliders/Color/##X", 153);
+            try testing.expectEqual(0.6, current.wall_colliders.color.x());
+            ctx.itemClick("Wall Colliders/Color/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.wall_colliders.color, current.wall_colliders.color);
 
-            ctx.setRef(SettingsWindow.name);
-            ctx.itemClick("**/Wall Colliders", imgui.ImGuiMouseButton_Left, 0);
-            ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
-            ctx.itemClick("Player Separation", imgui.ImGuiMouseButton_Left, 0);
-            ctx.itemClick("//$FOCUSED/Same Settings", imgui.ImGuiMouseButton_Left, 0);
-
-            ctx.itemUncheck("Enabled", 0);
-            try testing.expectEqual(false, current.enabled);
-            ctx.itemClick("Enabled/###default", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(default.enabled, current.enabled);
-            ctx.itemCheck("Enabled", 0);
-            try testing.expectEqual(true, current.enabled);
-
-            ctx.itemInputValueFloat("Color/##X", 153);
-            try testing.expectEqual(0.6, current.color.x());
-            ctx.itemClick("Color/###default", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(default.color, current.color);
-
-            ctx.itemInputValueFloat("Thickness", 123);
-            try testing.expectEqual(123, current.thickness);
-            ctx.itemClick("Thickness/###default", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(default.thickness, current.thickness);
+            ctx.itemInputValueFloat("Wall Colliders/Thickness", 123);
+            try testing.expectEqual(123, current.wall_colliders.thickness);
+            ctx.itemClick("Wall Colliders/Thickness/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.wall_colliders.thickness, current.wall_colliders.thickness);
         }
     };
     Test.window = .init(testing.allocator);

@@ -58,8 +58,7 @@ pub const View = struct {
 
         const display_size = sdk.math.Vec2.fromImVec(imgui.igGetIO_Nil().*.DisplaySize);
         ui.drawIngameCamera(&shapes, &settings.ingame_camera, frame, display_size);
-        ui.drawPlayerColliders(&shapes, &settings.player_colliders, frame);
-        ui.drawWallColliders(&shapes, &settings.wall_colliders, frame);
+        ui.drawColliders(&shapes, &settings.colliders, frame);
         self.hurt_cylinders.draw(&shapes, &settings.hurt_cylinders, frame);
         ui.drawStage(&shapes_2d, &settings.stage, frame);
         ui.drawForwardDirections(&shapes, &settings.forward_directions, frame);
@@ -83,8 +82,7 @@ pub const View = struct {
         } };
         const display_size = sdk.math.Vec2.fromImVec(imgui.igGetIO_Nil().*.DisplaySize);
         ui.drawIngameCamera(&shapes, &settings.ingame_camera, frame, display_size);
-        ui.drawPlayerColliders(&shapes, &settings.player_colliders, frame);
-        ui.drawWallColliders(&shapes, &settings.wall_colliders, frame);
+        ui.drawColliders(&shapes, &settings.colliders, frame);
         self.hurt_cylinders.draw(&shapes, &settings.hurt_cylinders, frame);
         ui.drawForwardDirections(&shapes, &settings.forward_directions, frame);
         ui.drawSkeletons(&shapes, &settings.skeletons, frame);
