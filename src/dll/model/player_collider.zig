@@ -1,7 +1,7 @@
 const std = @import("std");
 const sdk = @import("../../sdk/root.zig");
 
-pub const CollisionSphereId = enum {
+pub const PlayerColliderId = enum {
     neck,
     left_elbow,
     right_elbow,
@@ -12,6 +12,6 @@ pub const CollisionSphereId = enum {
     right_ankle,
 };
 
-pub const CollisionSphere = sdk.math.Sphere;
+pub const PlayerCollider = sdk.math.Sphere;
 
-pub const CollisionSpheres = std.EnumArray(CollisionSphereId, CollisionSphere);
+pub const PlayerColliders = std.EnumArray(PlayerColliderId, PlayerCollider);

@@ -90,7 +90,7 @@ test "should draw lines correctly" {
     };
     const frame = model.Frame{ .players = .{
         .{
-            .collision_spheres = .init(.{
+            .player_colliders = .init(.{
                 .neck = .{ .center = .fill(2), .radius = 0 },
                 .left_elbow = .{ .center = .fill(3.12), .radius = 0 },
                 .right_elbow = .{ .center = .fill(3.22), .radius = 0 },
@@ -118,7 +118,7 @@ test "should draw lines correctly" {
             }),
         },
         .{
-            .collision_spheres = .init(.{
+            .player_colliders = .init(.{
                 .neck = .{ .center = .fill(-2), .radius = 0 },
                 .left_elbow = .{ .center = .fill(-3.12), .radius = 0 },
                 .right_elbow = .{ .center = .fill(-3.22), .radius = 0 },
@@ -204,7 +204,7 @@ test "should not draw lines for the player disabled in settings" {
     };
     const frame = model.Frame{ .players = .{
         .{
-            .collision_spheres = .init(.{
+            .player_colliders = .init(.{
                 .neck = .{ .center = .fill(2), .radius = 0 },
                 .left_elbow = .{ .center = .fill(3.12), .radius = 0 },
                 .right_elbow = .{ .center = .fill(3.22), .radius = 0 },
@@ -232,7 +232,7 @@ test "should not draw lines for the player disabled in settings" {
             }),
         },
         .{
-            .collision_spheres = .init(.{
+            .player_colliders = .init(.{
                 .neck = .{ .center = .fill(-2), .radius = 0 },
                 .left_elbow = .{ .center = .fill(-3.12), .radius = 0 },
                 .right_elbow = .{ .center = .fill(-3.22), .radius = 0 },
@@ -339,11 +339,11 @@ test "should draw with correct color depending on blocking property" {
     };
     var frame = model.Frame{ .players = .{
         .{
-            .collision_spheres = .initFill(.{ .center = .fill(1), .radius = 0 }),
+            .player_colliders = .initFill(.{ .center = .fill(1), .radius = 0 }),
             .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fill(1), .radius = 0, .half_height = 0 } }),
         },
         .{
-            .collision_spheres = .initFill(.{ .center = .fill(-1), .radius = 0 }),
+            .player_colliders = .initFill(.{ .center = .fill(-1), .radius = 0 }),
             .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fill(-1), .radius = 0, .half_height = 0 } }),
         },
     } };
@@ -406,12 +406,12 @@ test "should draw with correct alpha depending on can interact property" {
     };
     const frame = model.Frame{ .players = .{
         .{
-            .collision_spheres = .initFill(.{ .center = .fill(1), .radius = 0 }),
+            .player_colliders = .initFill(.{ .center = .fill(1), .radius = 0 }),
             .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fill(1), .radius = 0, .half_height = 0 } }),
             .can_interact = true,
         },
         .{
-            .collision_spheres = .initFill(.{ .center = .fill(-1), .radius = 0 }),
+            .player_colliders = .initFill(.{ .center = .fill(-1), .radius = 0 }),
             .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fill(-1), .radius = 0, .half_height = 0 } }),
             .can_interact = false,
         },

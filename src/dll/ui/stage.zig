@@ -565,8 +565,8 @@ test "should draw correct lines when direction is not top" {
         const frame = model.Frame{
             .floor_z = 500,
             .players = .{
-                .{ .collision_spheres = .initFill(.{ .center = .fromArray(.{ 900, 500, 0 }), .radius = 0 }) },
-                .{ .collision_spheres = .initFill(.{ .center = .fromArray(.{ 1100, 500, 0 }), .radius = 0 }) },
+                .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 900, 500, 0 }), .radius = 0 }) },
+                .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 1100, 500, 0 }), .radius = 0 }) },
             },
             .walls = .fromArray(.{
                 model.Wall{
@@ -894,8 +894,8 @@ test "should draw nothing when disabled in settings" {
         const frame = model.Frame{
             .floor_z = 0,
             .players = .{
-                .{ .collision_spheres = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) },
-                .{ .collision_spheres = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) },
+                .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) },
+                .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) },
             },
             .walls = .fromArray(.{
                 model.Wall{
@@ -958,8 +958,8 @@ test "should draw nothing when no walls, no floor gimmicks and direction is top"
         const frame = model.Frame{
             .floor_z = 0,
             .players = .{
-                .{ .collision_spheres = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) },
-                .{ .collision_spheres = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) },
+                .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) },
+                .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) },
             },
             .walls = .empty,
             .floor_gimmicks = .empty,

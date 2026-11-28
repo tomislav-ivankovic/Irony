@@ -4,9 +4,9 @@ const sdk = @import("../../sdk/root.zig");
 const model = @import("../model/root.zig");
 const ui = @import("../ui/root.zig");
 
-pub fn drawCollisionSpheres(
+pub fn drawPlayerColliders(
     shapes: *const ui.Shapes,
-    settings: *const model.PlayerSettings(model.CollisionSpheresSettings),
+    settings: *const model.PlayerSettings(model.PlayerCollidersSettings),
     frame: *const model.Frame,
 ) void {
     for (model.PlayerId.all) |player_id| {
@@ -15,9 +15,9 @@ pub fn drawCollisionSpheres(
             continue;
         }
         const player = frame.getPlayerById(player_id);
-        const spheres: *const model.CollisionSpheres = if (player.collision_spheres) |*s| s else continue;
-        for (spheres.values) |sphere| {
-            shapes.drawSphere(sphere, player_settings.color, player_settings.thickness);
+        const colliders: *const model.PlayerColliders = if (player.player_colliders) |*s| s else continue;
+        for (colliders.values) |collider| {
+            shapes.drawSphere(collider, player_settings.color, player_settings.thickness);
         }
     }
 }
@@ -29,7 +29,7 @@ test "should draw spheres correctly" {
     defer ui.testing_shapes.end();
 
     const shapes = ui.Shapes{ ._void = .{} };
-    const settings = model.PlayerSettings(model.CollisionSpheresSettings){
+    const settings = model.PlayerSettings(model.PlayerCollidersSettings){
         .mode = .id_separated,
         .players = .{
             .{ .enabled = true, .color = .fromArray(.{ 0.1, 0.2, 0.3, 0.4 }), .thickness = 1 },
@@ -37,7 +37,7 @@ test "should draw spheres correctly" {
         },
     };
     const frame = model.Frame{ .players = .{
-        .{ .collision_spheres = .init(.{
+        .{ .player_colliders = .init(.{
             .neck = .{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 1 },
             .left_elbow = .{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 2 },
             .right_elbow = .{ .center = .fromArray(.{ 7, 8, 9 }), .radius = 3 },
@@ -47,7 +47,7 @@ test "should draw spheres correctly" {
             .left_ankle = .{ .center = .fromArray(.{ 19, 20, 21 }), .radius = 7 },
             .right_ankle = .{ .center = .fromArray(.{ 22, 23, 24 }), .radius = 8 },
         }) },
-        .{ .collision_spheres = .init(.{
+        .{ .player_colliders = .init(.{
             .neck = .{ .center = .fromArray(.{ -1, -2, -3 }), .radius = 1 },
             .left_elbow = .{ .center = .fromArray(.{ -4, -5, -6 }), .radius = 2 },
             .right_elbow = .{ .center = .fromArray(.{ -7, -8, -9 }), .radius = 3 },
@@ -58,7 +58,7 @@ test "should draw spheres correctly" {
             .right_ankle = .{ .center = .fromArray(.{ -22, -23, -24 }), .radius = 8 },
         }) },
     } };
-    drawCollisionSpheres(&shapes, &settings, &frame);
+    drawPlayerColliders(&shapes, &settings, &frame);
 
     try testing.expectEqual(16, ui.testing_shapes.getAll().len);
     const spheres = [16]?*const ui.TestingShapes.Sphere{
@@ -100,12 +100,12 @@ test "should not draw spheres for the player disabled in settings" {
     defer ui.testing_shapes.end();
 
     const shapes = ui.Shapes{ ._void = .{} };
-    const settings = model.PlayerSettings(model.CollisionSpheresSettings){
+    const settings = model.PlayerSettings(model.PlayerCollidersSettings){
         .mode = .id_separated,
         .players = .{ .{ .enabled = true }, .{ .enabled = false } },
     };
     const frame = model.Frame{ .players = .{
-        .{ .collision_spheres = .init(.{
+        .{ .player_colliders = .init(.{
             .neck = .{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 1 },
             .left_elbow = .{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 2 },
             .right_elbow = .{ .center = .fromArray(.{ 7, 8, 9 }), .radius = 3 },
@@ -115,7 +115,7 @@ test "should not draw spheres for the player disabled in settings" {
             .left_ankle = .{ .center = .fromArray(.{ 19, 20, 21 }), .radius = 7 },
             .right_ankle = .{ .center = .fromArray(.{ 22, 23, 24 }), .radius = 8 },
         }) },
-        .{ .collision_spheres = .init(.{
+        .{ .player_colliders = .init(.{
             .neck = .{ .center = .fromArray(.{ -1, -2, -3 }), .radius = 1 },
             .left_elbow = .{ .center = .fromArray(.{ -4, -5, -6 }), .radius = 2 },
             .right_elbow = .{ .center = .fromArray(.{ -7, -8, -9 }), .radius = 3 },
@@ -126,7 +126,7 @@ test "should not draw spheres for the player disabled in settings" {
             .right_ankle = .{ .center = .fromArray(.{ -22, -23, -24 }), .radius = 8 },
         }) },
     } };
-    drawCollisionSpheres(&shapes, &settings, &frame);
+    drawPlayerColliders(&shapes, &settings, &frame);
 
     try testing.expectEqual(8, ui.testing_shapes.getAll().len);
     const enabled_spheres = [8]?*const ui.TestingShapes.Sphere{

@@ -3628,7 +3628,7 @@ test "should draw distance to opponent correctly" {
 
             details.processFrame(&settings, &.{ .players = .{
                 .{
-                    .collision_spheres = .initFill(.{
+                    .player_colliders = .initFill(.{
                         .center = .fromArray(.{ 0, 0, 0 }),
                         .radius = 0,
                     }),
@@ -3639,7 +3639,7 @@ test "should draw distance to opponent correctly" {
                     } }),
                 },
                 .{
-                    .collision_spheres = .initFill(.{
+                    .player_colliders = .initFill(.{
                         .center = .fromArray(.{ 123.456, 0, 0 }),
                         .radius = 0,
                     }),
@@ -3681,14 +3681,14 @@ test "should draw angle to opponent correctly" {
 
             details.processFrame(&settings, &.{ .players = .{
                 .{
-                    .collision_spheres = .initFill(.{
+                    .player_colliders = .initFill(.{
                         .center = .fromArray(.{ -1, 0, 0 }),
                         .radius = 0.0,
                     }),
                     .rotation = 0,
                 },
                 .{
-                    .collision_spheres = .initFill(.{
+                    .player_colliders = .initFill(.{
                         .center = .fromArray(.{ 1, 0, 0 }),
                         .radius = 0.0,
                     }),
@@ -3731,8 +3731,8 @@ test "should draw distance to wall correctly" {
                 &settings,
                 &.{
                     .players = .{
-                        .{ .collision_spheres = .initFill(.{ .center = .fromArray(.{ -100, 0, 0 }), .radius = 0 }) },
-                        .{ .collision_spheres = .initFill(.{ .center = .fromArray(.{ 100, 0, 0 }), .radius = 0 }) },
+                        .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ -100, 0, 0 }), .radius = 0 }) },
+                        .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 100, 0, 0 }), .radius = 0 }) },
                     },
                     .walls = .{
                         .buffer = .{
@@ -3781,8 +3781,8 @@ test "should draw angle to wall correctly" {
                 &settings,
                 &.{
                     .players = .{
-                        .{ .collision_spheres = .initFill(.{ .center = .fromArray(.{ -1, 0, 0 }), .radius = 0 }) },
-                        .{ .collision_spheres = .initFill(.{ .center = .fromArray(.{ 1, 0, 0 }), .radius = 0 }) },
+                        .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ -1, 0, 0 }), .radius = 0 }) },
+                        .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 0, 0 }), .radius = 0 }) },
                     },
                     .walls = .{
                         .buffer = .{

@@ -361,7 +361,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 .heat = captureHeat(player),
                 .rotation = if (player) |p| p.rotation.convert() else null,
                 .hurt_cylinders = captureHurtCylinders(player),
-                .collision_spheres = captureCollisionSpheres(player),
+                .player_colliders = capturePlayerColliders(player),
                 .hit_lines = captureHitLines(player),
                 .projectiles = captureProjectiles(&state.projectile_state, player),
             };
@@ -753,24 +753,24 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
             });
         }
 
-        fn captureCollisionSpheres(player_maybe: ?*const GamePlayer) ?model.CollisionSpheres {
+        fn capturePlayerColliders(player_maybe: ?*const GamePlayer) ?model.PlayerColliders {
             const player = player_maybe orelse return null;
-            const spheres: *const game.CollisionSpheres = &player.collision_spheres;
+            const colliders: *const game.PlayerColliders = &player.player_colliders;
             const convert = struct {
-                fn call(input: *const game.CollisionSpheres.Element) model.CollisionSphere {
+                fn call(input: *const game.PlayerColliders.Element) model.PlayerCollider {
                     const converted = input.convert();
                     return .{ .center = converted.center, .radius = converted.radius };
                 }
             }.call;
             return .init(.{
-                .neck = convert(&spheres.neck),
-                .left_elbow = convert(&spheres.left_elbow),
-                .right_elbow = convert(&spheres.right_elbow),
-                .lower_torso = convert(&spheres.lower_torso),
-                .left_knee = convert(&spheres.left_knee),
-                .right_knee = convert(&spheres.right_knee),
-                .left_ankle = convert(&spheres.left_ankle),
-                .right_ankle = convert(&spheres.right_ankle),
+                .neck = convert(&colliders.neck),
+                .left_elbow = convert(&colliders.left_elbow),
+                .right_elbow = convert(&colliders.right_elbow),
+                .lower_torso = convert(&colliders.lower_torso),
+                .left_knee = convert(&colliders.left_knee),
+                .right_knee = convert(&colliders.right_knee),
+                .left_ankle = convert(&colliders.left_ankle),
+                .right_ankle = convert(&colliders.right_ankle),
             });
         }
 
@@ -3283,9 +3283,9 @@ test "should capture hurt cylinders correctly" {
     try testing.expectEqual(cylinder(66, 67, 68, 69, 70), cylinders.get(.right_pelvis).cylinder);
 }
 
-test "should capture collision spheres correctly" {
-    const collisionSphere = struct {
-        fn call(x: f32, y: f32, z: f32, r: f32) game.CollisionSpheres.Element {
+test "should capture player colliders correctly" {
+    const playerCollider = struct {
+        fn call(x: f32, y: f32, z: f32, r: f32) game.PlayerColliders.Element {
             return .fromConverted(.{
                 .center = .fromArray(.{ x, y, z }),
                 .multiplier = 1.0,
@@ -3306,32 +3306,32 @@ test "should capture collision spheres correctly" {
     var capturer = Capturer(.t8){};
     const frame = capturer.captureFrame(&gm(.{
         .player_1 = &.{
-            .collision_spheres = .{
-                .neck = collisionSphere(1, 2, 3, 4),
-                .left_elbow = collisionSphere(5, 6, 7, 8),
-                .right_elbow = collisionSphere(9, 10, 11, 12),
-                .lower_torso = collisionSphere(13, 14, 15, 16),
-                .left_knee = collisionSphere(17, 18, 19, 20),
-                .right_knee = collisionSphere(21, 22, 23, 24),
-                .left_ankle = collisionSphere(25, 26, 27, 28),
-                .right_ankle = collisionSphere(29, 30, 31, 32),
+            .player_colliders = .{
+                .neck = playerCollider(1, 2, 3, 4),
+                .left_elbow = playerCollider(5, 6, 7, 8),
+                .right_elbow = playerCollider(9, 10, 11, 12),
+                .lower_torso = playerCollider(13, 14, 15, 16),
+                .left_knee = playerCollider(17, 18, 19, 20),
+                .right_knee = playerCollider(21, 22, 23, 24),
+                .left_ankle = playerCollider(25, 26, 27, 28),
+                .right_ankle = playerCollider(29, 30, 31, 32),
             },
         },
         .player_2 = null,
     }));
 
-    try testing.expect(frame.getPlayerById(.player_1).collision_spheres != null);
-    try testing.expectEqual(null, frame.getPlayerById(.player_2).collision_spheres);
-    const spheres = &frame.getPlayerById(.player_1).collision_spheres.?;
+    try testing.expect(frame.getPlayerById(.player_1).player_colliders != null);
+    try testing.expectEqual(null, frame.getPlayerById(.player_2).player_colliders);
+    const colliders = &frame.getPlayerById(.player_1).player_colliders.?;
 
-    try testing.expectEqual(sphere(1, 2, 3, 4), spheres.get(.neck));
-    try testing.expectEqual(sphere(5, 6, 7, 8), spheres.get(.left_elbow));
-    try testing.expectEqual(sphere(9, 10, 11, 12), spheres.get(.right_elbow));
-    try testing.expectEqual(sphere(13, 14, 15, 16), spheres.get(.lower_torso));
-    try testing.expectEqual(sphere(17, 18, 19, 20), spheres.get(.left_knee));
-    try testing.expectEqual(sphere(21, 22, 23, 24), spheres.get(.right_knee));
-    try testing.expectEqual(sphere(25, 26, 27, 28), spheres.get(.left_ankle));
-    try testing.expectEqual(sphere(29, 30, 31, 32), spheres.get(.right_ankle));
+    try testing.expectEqual(sphere(1, 2, 3, 4), colliders.get(.neck));
+    try testing.expectEqual(sphere(5, 6, 7, 8), colliders.get(.left_elbow));
+    try testing.expectEqual(sphere(9, 10, 11, 12), colliders.get(.right_elbow));
+    try testing.expectEqual(sphere(13, 14, 15, 16), colliders.get(.lower_torso));
+    try testing.expectEqual(sphere(17, 18, 19, 20), colliders.get(.left_knee));
+    try testing.expectEqual(sphere(21, 22, 23, 24), colliders.get(.right_knee));
+    try testing.expectEqual(sphere(25, 26, 27, 28), colliders.get(.left_ankle));
+    try testing.expectEqual(sphere(29, 30, 31, 32), colliders.get(.right_ankle));
 }
 
 test "should capture hit lines correctly in T7" {

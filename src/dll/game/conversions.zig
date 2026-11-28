@@ -216,14 +216,14 @@ pub fn hurtCylinderFromUnrealSpace(
     }.hurtCylinderFromUnrealSpace;
 }
 
-pub fn collisionSphereToUnrealSpace(value: game.CollisionSphere) game.CollisionSphere {
+pub fn playerColliderToUnrealSpace(value: game.PlayerCollider) game.PlayerCollider {
     var converted = value;
     converted.center = pointToUnrealSpace(value.center);
     converted.radius = scaleToUnrealSpace(value.radius);
     return converted;
 }
 
-pub fn collisionSphereFromUnrealSpace(value: game.CollisionSphere) game.CollisionSphere {
+pub fn playerColliderFromUnrealSpace(value: game.PlayerCollider) game.PlayerCollider {
     var converted = value;
     converted.center = pointFromUnrealSpace(value.center);
     converted.radius = scaleFromUnrealSpace(value.radius);
@@ -623,15 +623,15 @@ test "hurtCylinderToUnrealSpace and hurtCylinderFromUnrealSpace should cancel ou
     try testing.expectEqual(value, hurtCylinderFromUnrealSpace(.t8)(hurtCylinderToUnrealSpace(.t8)(value)));
 }
 
-test "collisionSphereToUnrealSpace and collisionSphereFromUnrealSpace should cancel out" {
-    const value = game.CollisionSphere{
+test "playerColliderToUnrealSpace and playerColliderFromUnrealSpace should cancel out" {
+    const value = game.PlayerCollider{
         .center = .fromArray(.{ 1, 2, 3 }),
         .multiplier = 4,
         .radius = 5,
         ._padding = undefined,
     };
-    try testing.expectEqual(value, collisionSphereToUnrealSpace(collisionSphereFromUnrealSpace(value)));
-    try testing.expectEqual(value, collisionSphereFromUnrealSpace(collisionSphereToUnrealSpace(value)));
+    try testing.expectEqual(value, playerColliderToUnrealSpace(playerColliderFromUnrealSpace(value)));
+    try testing.expectEqual(value, playerColliderFromUnrealSpace(playerColliderToUnrealSpace(value)));
 }
 
 test "decryptHeatGauge and encryptHeatGauge should cancel out" {

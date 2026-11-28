@@ -61,11 +61,11 @@ test "should draw lines correctly when direction is top" {
         .floor_z = 30,
         .players = .{
             .{
-                .collision_spheres = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
+                .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
                 .rotation = 0,
             },
             .{
-                .collision_spheres = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
+                .player_colliders = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
                 .rotation = 0.5 * std.math.pi,
             },
         },
@@ -113,11 +113,11 @@ test "should not draw anything when shapes are 2D and direction is not top" {
         .floor_z = -1,
         .players = .{
             .{
-                .collision_spheres = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
+                .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
                 .rotation = 0,
             },
             .{
-                .collision_spheres = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
+                .player_colliders = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
                 .rotation = 0,
             },
         },
@@ -144,11 +144,11 @@ test "should not draw the line for the player disabled in settings" {
         .floor_z = 0,
         .players = .{
             .{
-                .collision_spheres = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
+                .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
                 .rotation = 0,
             },
             .{
-                .collision_spheres = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
+                .player_colliders = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
                 .rotation = 0,
             },
         },

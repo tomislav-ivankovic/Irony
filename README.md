@@ -9,7 +9,7 @@ The application only works with the PC version of both games.
 - Record situations from practice mode, live games and replays.
 - Examine the recorded situations frame by frame.
 - Save and open recordings into/from files.
-- Examine hit lines, hurt cylinders and collision spheres.
+- Examine hit lines, hurt cylinders and player colliders.
 - Measure startup, active and recovery frames as well as the frame advantage.
 - Precisely measure attack range, attack height and attack's recovery range.
 - Precisely measure distance and angle to opponent and wall.

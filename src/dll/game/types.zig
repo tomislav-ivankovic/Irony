@@ -539,7 +539,7 @@ pub fn HurtCylinders(comptime game_id: build_info.Game) type {
     };
 }
 
-pub const CollisionSphere = extern struct {
+pub const PlayerCollider = extern struct {
     center: sdk.math.Vec3 = .zero,
     multiplier: f32 = 0,
     radius: f32 = 0,
@@ -550,7 +550,7 @@ pub const CollisionSphere = extern struct {
     }
 };
 
-pub const CollisionSpheres = extern struct {
+pub const PlayerColliders = extern struct {
     neck: Element = .fromRaw(.{}),
     left_elbow: Element = .fromRaw(.{}),
     right_elbow: Element = .fromRaw(.{}),
@@ -562,10 +562,10 @@ pub const CollisionSpheres = extern struct {
 
     const Self = @This();
     pub const Element = Converted(
-        CollisionSphere,
-        CollisionSphere,
-        game.collisionSphereToUnrealSpace,
-        game.collisionSphereFromUnrealSpace,
+        PlayerCollider,
+        PlayerCollider,
+        game.playerColliderToUnrealSpace,
+        game.playerColliderFromUnrealSpace,
     );
 
     pub const len = @typeInfo(Self).@"struct".fields.len;
@@ -625,7 +625,7 @@ pub fn Player(comptime game_id: build_info.Game) type {
             field(0x0E0C, "input", Input(.t7), &.{}),
             field(0x0E50, "hit_lines", HitLines(.t7), &@splat(.fromRaw(.{}))),
             field(0x0F10, "hurt_cylinders", HurtCylinders(.t7), &.{}),
-            field(0x10D0, "collision_spheres", CollisionSpheres, &.{}),
+            field(0x10D0, "player_colliders", PlayerColliders, &.{}),
             field(0x1400, "line_projectiles", Pointer(LineProjectiles(.t7)), &.fromPointer(null)),
             field(0x14D8, "team", u32, &0),
             field(0x14E8, "health", HealthValue, &.fromRaw(.{})),
@@ -667,7 +667,7 @@ pub fn Player(comptime game_id: build_info.Game) type {
             field(0x2964, "input", Input(.t8), &.{}),
             field(0x29D0, "hit_lines", HitLines(.t8), &@splat(.fromRaw(.{}))),
             field(0x2DD0, "hurt_cylinders", HurtCylinders(.t8), &.{}),
-            field(0x3290, "collision_spheres", CollisionSpheres, &.{}),
+            field(0x3290, "player_colliders", PlayerColliders, &.{}),
             field(0x3870, "line_projectiles", Pointer(LineProjectiles(.t8)), &.fromPointer(null)),
             field(0x3AC4, "team", u8, &0),
             field(0x3AD0, "health", HealthValue, &.fromRaw(.{})),

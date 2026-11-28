@@ -113,14 +113,14 @@ pub const SettingsWindow = struct {
                 }.call,
             },
             .{
-                .name = "Collision Spheres",
+                .name = "Player Colliders",
                 .content = struct {
                     fn call(c: *const Context) void {
                         drawPlayerSettings(
-                            model.CollisionSpheresSettings,
-                            &c.settings.collision_spheres,
-                            &default_settings.collision_spheres,
-                            drawCollisionSpheresSettings,
+                            model.PlayerCollidersSettings,
+                            &c.settings.player_colliders,
+                            &default_settings.player_colliders,
+                            drawPlayerCollidersSettings,
                         );
                     }
                 }.call,
@@ -739,7 +739,7 @@ fn drawHurtCylindersSettings(value: *model.HurtCylindersSettings, default: *cons
     drawColorThicknessAndDuration("Lingering Hurt Cylinders", &value.lingering, &default.lingering);
 }
 
-fn drawCollisionSpheresSettings(value: *model.CollisionSpheresSettings, default: *const model.CollisionSpheresSettings) void {
+fn drawPlayerCollidersSettings(value: *model.PlayerCollidersSettings, default: *const model.PlayerCollidersSettings) void {
     drawBool("Enabled", &value.enabled, &default.enabled);
     imgui.igBeginDisabled(!value.enabled);
     defer imgui.igEndDisabled();
@@ -1742,7 +1742,7 @@ test "hurt cylinders settings should function correctly" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
-test "collision spheres settings should function correctly" {
+test "player colliders settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
@@ -1753,11 +1753,11 @@ test "collision spheres settings should function correctly" {
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            const current = &settings.collision_spheres.players[0];
-            const default = &default_settings.collision_spheres.players[0];
+            const current = &settings.player_colliders.players[0];
+            const default = &default_settings.player_colliders.players[0];
 
             ctx.setRef(SettingsWindow.name);
-            ctx.itemClick("**/Collision Spheres", imgui.ImGuiMouseButton_Left, 0);
+            ctx.itemClick("**/Player Colliders", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
             ctx.itemClick("Player Separation", imgui.ImGuiMouseButton_Left, 0);
             ctx.itemClick("//$FOCUSED/Same Settings", imgui.ImGuiMouseButton_Left, 0);

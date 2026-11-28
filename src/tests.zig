@@ -106,7 +106,7 @@ test {
     _ = @import("dll/game/memory.zig");
     _ = @import("dll/game/types.zig");
 
-    _ = @import("dll/model/collision_sphere.zig");
+    _ = @import("dll/model/player_collider.zig");
     _ = @import("dll/model/floor_gimmicks.zig");
     _ = @import("dll/model/frame.zig");
     _ = @import("dll/model/hit_lines.zig");
@@ -128,7 +128,7 @@ test {
 
     _ = @import("dll/ui/about_window.zig");
     _ = @import("dll/ui/camera_menu.zig");
-    _ = @import("dll/ui/collision_spheres.zig");
+    _ = @import("dll/ui/player_colliders.zig");
     _ = @import("dll/ui/confirm_dialog.zig");
     _ = @import("dll/ui/control_hints.zig");
     _ = @import("dll/ui/controls.zig");
