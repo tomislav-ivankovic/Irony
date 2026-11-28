@@ -164,6 +164,7 @@ test {
     _ = @import("dll/ui/version_info.zig");
     _ = @import("dll/ui/view.zig");
     _ = @import("dll/ui/view_camera.zig");
+    _ = @import("dll/ui/wall_colliders.zig");
 
     _ = struct {
         test "should have no memory leaks after de-initializing UI testing context" {

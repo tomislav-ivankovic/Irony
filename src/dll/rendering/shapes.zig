@@ -372,6 +372,27 @@ pub const Shapes = struct {
         const half_height = cylinder.half_height;
         const start_index = triangles.getNextIndex() orelse unreachable;
 
+        if (half_height == 0) {
+            for (0..circle_segments) |index| {
+                const i: f32 = @floatFromInt(index);
+                const n: f32 = @floatFromInt(circle_segments);
+                const angle = 2 * std.math.pi * i / n;
+                const x = radius * std.math.cos(angle);
+                const y = radius * std.math.sin(angle);
+                triangles.addVertex(center.add(.fromArray(.{ x, y, 0 })), color);
+            }
+            triangles.addVertex(center, color);
+
+            const center_index = start_index + circle_segments;
+            for (0..circle_segments) |segment_index| {
+                const next_segment_index = (segment_index + 1) % circle_segments;
+                const index: @TypeOf(start_index) = @intCast(start_index + segment_index);
+                const next_index: @TypeOf(start_index) = @intCast(start_index + next_segment_index);
+                triangles.addTriangle(index, next_index, center_index);
+            }
+            return;
+        }
+
         for (0..circle_segments) |index| {
             const i: f32 = @floatFromInt(index);
             const n: f32 = @floatFromInt(circle_segments);
@@ -415,7 +436,7 @@ pub const Shapes = struct {
         const half_height = cylinder.half_height;
 
         const camera_to_center = camera_position.swizzle("xy").distanceTo(center.swizzle("xy"));
-        if (camera_to_center > radius) {
+        if (half_height != 0 and camera_to_center > radius) {
             const edge_offset, const camera_to_edges_base = if (radius != 0) block: {
                 const camera_to_edge = std.math.sqrt(
                     (camera_to_center * camera_to_center) - (radius * radius),
@@ -473,7 +494,9 @@ pub const Shapes = struct {
                 })),
             };
             lines.add(line_1, color, thickness, 1);
-            lines.add(line_2, color, thickness, 1);
+            if (half_height != 0) {
+                lines.add(line_2, color, thickness, 1);
+            }
         }
     }
 
@@ -1084,6 +1107,45 @@ test "should not render cylinder side lines when camera 2D projection is inside 
         try testing.expectEqual(sdk.math.Vec4.fromArray(.{ 0.5, 0.6, 0.7, 0.8 }), item.color);
         try testing.expectEqual(10, item.thickness);
         try testing.expectEqual(1, item.depth_factor);
+    }
+}
+
+test "should render zero height cylinder as a single circle" {
+    var triangles = MockTriangles.init(testing.allocator);
+    defer triangles.deinit();
+    var lines = MockLines.init(testing.allocator);
+    defer lines.deinit();
+    var shapes = Shapes.init(testing.allocator);
+    defer shapes.deinit();
+
+    shapes.addCylinder(
+        .{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 2, .half_height = 0 },
+        .fromArray(.{ 0.1, 0.2, 0.3, 0.4 }),
+        .fromArray(.{ 0.5, 0.6, 0.7, 0.8 }),
+        10,
+    );
+    shapes.render(&triangles, &lines, .fromArray(.{ 3, 4, 3 }));
+
+    try testing.expectEqual(Shapes.circle_segments + 1, triangles.vertices.items.len);
+    try testing.expectEqual(3 * Shapes.circle_segments, triangles.indices.items.len);
+    for (triangles.vertices.items[0..(triangles.vertices.items.len - 1)]) |*vertex| {
+        try testing.expectApproxEqAbs(2, vertex.position.distanceTo(.fromArray(.{ 1, 2, 3 })), 0.0001);
+        try testing.expectEqual(3, vertex.position.z());
+        try testing.expectEqual(sdk.math.Vec4.fromArray(.{ 0.1, 0.2, 0.3, 0.4 }), vertex.color);
+    }
+    const center_vertex = &triangles.vertices.items[triangles.vertices.items.len - 1];
+    try testing.expectEqual(sdk.math.Vec3.fromArray(.{ 1, 2, 3 }), center_vertex.position);
+    try testing.expectEqual(sdk.math.Vec4.fromArray(.{ 0.1, 0.2, 0.3, 0.4 }), center_vertex.color);
+
+    try testing.expectEqual(Shapes.circle_segments, lines.list.items.len);
+    for (lines.list.items) |*line| {
+        try testing.expectApproxEqAbs(2, line.geometry.point_1.distanceTo(.fromArray(.{ 1, 2, 3 })), 0.0001);
+        try testing.expectApproxEqAbs(2, line.geometry.point_2.distanceTo(.fromArray(.{ 1, 2, 3 })), 0.0001);
+        try testing.expectEqual(3, line.geometry.point_1.z());
+        try testing.expectEqual(3, line.geometry.point_2.z());
+        try testing.expectEqual(sdk.math.Vec4.fromArray(.{ 0.5, 0.6, 0.7, 0.8 }), line.color);
+        try testing.expectEqual(10, line.thickness);
+        try testing.expectEqual(1, line.depth_factor);
     }
 }
 

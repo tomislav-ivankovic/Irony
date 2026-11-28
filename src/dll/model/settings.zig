@@ -9,6 +9,7 @@ pub const Settings = struct {
     hit_lines: PlayerSettings(HitLinesSettings) = .{ .mode = .same, .players = .{ .{}, .{} } },
     hurt_cylinders: PlayerSettings(HurtCylindersSettings) = .{ .mode = .same, .players = .{ .{}, .{} } },
     player_colliders: PlayerSettings(PlayerCollidersSettings) = .{ .mode = .same, .players = .{ .{}, .{} } },
+    wall_colliders: PlayerSettings(WallCollidersSettings) = .{ .mode = .same, .players = .{ .{}, .{} } },
     skeletons: PlayerSettings(SkeletonSettings) = .{ .mode = .same, .players = .{ .{}, .{} } },
     forward_directions: PlayerSettings(ForwardDirectionSettings) = .{ .mode = .same, .players = .{ .{}, .{} } },
     stage: StageSettings = .{},
@@ -244,6 +245,12 @@ pub const HurtCylindersSettings = struct {
 pub const PlayerCollidersSettings = struct {
     enabled: bool = false,
     color: sdk.math.Vec4 = .fromArray(.{ 0.0, 0.0, 0.5, 1.0 }),
+    thickness: f32 = 1.0,
+};
+
+pub const WallCollidersSettings = struct {
+    enabled: bool = false,
+    color: sdk.math.Vec4 = .fromArray(.{ 0.5, 0.25, 0.0, 1.0 }),
     thickness: f32 = 1.0,
 };
 

@@ -232,12 +232,20 @@ pub const Shapes2D = struct {
                     .swizzle("xy");
                 const min = center.subtract(half_size).toImVec();
                 const max = center.add(half_size).toImVec();
-                imgui.ImDrawList_AddRect(draw_list, min, max, u32_color, 0, scaled_thickness, 0);
+                const is_flat = cylinder.half_height == 0;
+                if (is_flat) {
+                    imgui.ImDrawList_AddLine(draw_list, min, max, u32_color, scaled_thickness, 0);
+                } else {
+                    imgui.ImDrawList_AddRect(draw_list, min, max, u32_color, 0, scaled_thickness, 0);
+                }
 
                 if (builtin.is_test) {
                     testing_shapes.append(.{ .cylinder = .{
                         .world_cylinder = cylinder,
-                        .screen_shape = .rectangle,
+                        .screen_shape = switch (is_flat) {
+                            true => .line,
+                            false => .rectangle,
+                        },
                         .screen_center = center,
                         .screen_half_size = half_size,
                         .color = color,
@@ -643,7 +651,7 @@ pub const TestingShapes = struct {
         color: sdk.math.Vec4,
         thickness: f32,
 
-        pub const ScreenShape = enum { rectangle, ellipse };
+        pub const ScreenShape = enum { rectangle, ellipse, line };
     };
     pub const Box = struct {
         world_box: sdk.math.Box,
@@ -978,6 +986,60 @@ test "should put correct shapes into testing shapes when 2D shapes" {
             try testing.expect(box.screen_half_size.?.equals(.fromArray(.{ 1, 4 }), 0.0001));
             try testing.expectEqual(sdk.math.Vec4.fromArray(.{ 8, 9, 10, 11 }), box.color);
             try testing.expectEqual(24, box.thickness);
+        }
+    };
+    testing_shapes.begin(testing.allocator);
+    defer testing_shapes.end();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw zero height cylinder as a line in 2D front and side views" {
+    const Test = struct {
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            testing_shapes.clear();
+
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+
+            const matrix = sdk.math.Mat4.identity
+                .scale(.fromArray(.{ 1, 2, 3 }))
+                .translate(.fromArray(.{ 4, 5, 6 }));
+            const inverse_matrix = matrix.inverse() orelse return error.MatrixInverseFailed;
+
+            var shapes = Shapes{ ._2d = .{
+                .direction = .front,
+                .matrix = matrix,
+                .inverse_matrix = inverse_matrix,
+                .thickness_scale = 2,
+            } };
+            shapes.drawCylinder(
+                .{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 4, .half_height = 0 },
+                .fromArray(.{ 6, 7, 8, 9 }),
+                10,
+            );
+            shapes._2d.direction = .side;
+            shapes.drawCylinder(
+                .{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 4, .half_height = 0 },
+                .fromArray(.{ 6, 7, 8, 9 }),
+                10,
+            );
+        }
+
+        fn testFunction(_: sdk.ui.TestContext) !void {
+            const items = testing_shapes.getAll();
+            try testing.expectEqual(2, items.len);
+            for (items) |*item| {
+                const cylinder = item.cylinder;
+                try testing.expectEqual(
+                    sdk.math.Cylinder{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 4, .half_height = 0 },
+                    cylinder.world_cylinder,
+                );
+                try testing.expectEqual(.line, cylinder.screen_shape);
+                try testing.expectEqual(0, cylinder.screen_half_size.?.y());
+                try testing.expectEqual(sdk.math.Vec4.fromArray(.{ 6, 7, 8, 9 }), cylinder.color);
+                try testing.expectEqual(20, cylinder.thickness);
+            }
         }
     };
     testing_shapes.begin(testing.allocator);

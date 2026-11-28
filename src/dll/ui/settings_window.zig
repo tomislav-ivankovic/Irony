@@ -126,6 +126,19 @@ pub const SettingsWindow = struct {
                 }.call,
             },
             .{
+                .name = "Wall Colliders",
+                .content = struct {
+                    fn call(c: *const Context) void {
+                        drawPlayerSettings(
+                            model.WallCollidersSettings,
+                            &c.settings.wall_colliders,
+                            &default_settings.wall_colliders,
+                            drawWallCollidersSettings,
+                        );
+                    }
+                }.call,
+            },
+            .{
                 .name = "Skeletons",
                 .content = struct {
                     fn call(c: *const Context) void {
@@ -740,6 +753,15 @@ fn drawHurtCylindersSettings(value: *model.HurtCylindersSettings, default: *cons
 }
 
 fn drawPlayerCollidersSettings(value: *model.PlayerCollidersSettings, default: *const model.PlayerCollidersSettings) void {
+    drawBool("Enabled", &value.enabled, &default.enabled);
+    imgui.igBeginDisabled(!value.enabled);
+    defer imgui.igEndDisabled();
+
+    drawColor("Color", &value.color, &default.color);
+    drawThickness("Thickness", &value.thickness, &default.thickness);
+}
+
+fn drawWallCollidersSettings(value: *model.WallCollidersSettings, default: *const model.WallCollidersSettings) void {
     drawBool("Enabled", &value.enabled, &default.enabled);
     imgui.igBeginDisabled(!value.enabled);
     defer imgui.igEndDisabled();
@@ -1758,6 +1780,51 @@ test "player colliders settings should function correctly" {
 
             ctx.setRef(SettingsWindow.name);
             ctx.itemClick("**/Player Colliders", imgui.ImGuiMouseButton_Left, 0);
+            ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
+            ctx.itemClick("Player Separation", imgui.ImGuiMouseButton_Left, 0);
+            ctx.itemClick("//$FOCUSED/Same Settings", imgui.ImGuiMouseButton_Left, 0);
+
+            ctx.itemUncheck("Enabled", 0);
+            try testing.expectEqual(false, current.enabled);
+            ctx.itemClick("Enabled/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.enabled, current.enabled);
+            ctx.itemCheck("Enabled", 0);
+            try testing.expectEqual(true, current.enabled);
+
+            ctx.itemInputValueFloat("Color/##X", 153);
+            try testing.expectEqual(0.6, current.color.x());
+            ctx.itemClick("Color/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.color, current.color);
+
+            ctx.itemInputValueFloat("Thickness", 123);
+            try testing.expectEqual(123, current.thickness);
+            ctx.itemClick("Thickness/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.thickness, current.thickness);
+        }
+    };
+    Test.window = .init(testing.allocator);
+    defer Test.window.deinit();
+    Test.window.is_open = true;
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "wall colliders settings should function correctly" {
+    const Test = struct {
+        const default_settings = model.Settings{};
+        var settings = default_settings;
+        var window: SettingsWindow = undefined;
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            window.draw(testing.io, &settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            const current = &settings.wall_colliders.players[0];
+            const default = &default_settings.wall_colliders.players[0];
+
+            ctx.setRef(SettingsWindow.name);
+            ctx.itemClick("**/Wall Colliders", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
             ctx.itemClick("Player Separation", imgui.ImGuiMouseButton_Left, 0);
             ctx.itemClick("//$FOCUSED/Same Settings", imgui.ImGuiMouseButton_Left, 0);

@@ -52,3 +52,4 @@ pub const drawVersionInfo = @import("version_info.zig").drawVersionInfo;
 pub const ViewDirection = @import("view.zig").ViewDirection;
 pub const View = @import("view.zig").View;
 pub const ViewCamera = @import("view_camera.zig").ViewCamera;
+pub const drawWallColliders = @import("wall_colliders.zig").drawWallColliders;
