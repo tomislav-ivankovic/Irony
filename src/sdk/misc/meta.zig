@@ -140,6 +140,60 @@ pub fn getTypeErasedSanitize(comptime Type: type) ?*const fn (value_pointer: *an
     return Impl.sanitize;
 }
 
+pub fn FieldAliases(comptime Type: type) type {
+    return std.enums.EnumFieldStruct(std.meta.FieldEnum(Type), []const [:0]const u8, &.{});
+}
+
+pub fn getFieldAliases(comptime Type: type, comptime field_name: []const u8) []const [:0]const u8 {
+    switch (@typeInfo(Type)) {
+        .@"struct", .@"union", .@"enum" => {},
+        else => return &.{},
+    }
+    if (!@hasDecl(Type, "field_aliases")) {
+        return &.{};
+    }
+    return @field(ValidatedFieldAliases(Type).value, field_name);
+}
+
+fn ValidatedFieldAliases(comptime Type: type) type {
+    return struct {
+        const value: FieldAliases(Type) = block: {
+            validateFieldAliases(Type);
+            break :block Type.field_aliases;
+        };
+    };
+}
+
+fn validateFieldAliases(comptime Type: type) void {
+    if (@TypeOf(Type.field_aliases) != FieldAliases(Type)) {
+        @compileError(
+            "Expected " ++ @typeName(Type) ++ ".field_aliases to be of type " ++ @typeName(FieldAliases(Type)) ++
+                " but got: " ++ @typeName(@TypeOf(Type.field_aliases)),
+        );
+    }
+    const field_names = std.meta.fieldNames(Type);
+    var number_of_aliases: usize = 0;
+    for (field_names) |field_name| {
+        number_of_aliases += @field(Type.field_aliases, field_name).len;
+    }
+    var previous_aliases_buffer: [number_of_aliases][:0]const u8 = undefined;
+    var previous_aliases_len: usize = 0;
+    for (field_names) |field_name| {
+        for (@field(Type.field_aliases, field_name)) |alias| {
+            if (@hasField(Type, alias)) {
+                @compileError("Alias \"" ++ alias ++ "\" of " ++ @typeName(Type) ++ " is equal to a field name.");
+            }
+            for (previous_aliases_buffer[0..previous_aliases_len]) |previous_alias| {
+                if (std.mem.eql(u8, alias, previous_alias)) {
+                    @compileError("Alias \"" ++ alias ++ "\" of " ++ @typeName(Type) ++ " is used more than once.");
+                }
+            }
+            previous_aliases_buffer[previous_aliases_len] = alias;
+            previous_aliases_len += 1;
+        }
+    }
+}
+
 const testing = std.testing;
 
 test "SelfBasedPointer should return a pointer type with same mutability as SelfPointer" {
@@ -254,4 +308,34 @@ test "getTypeErasedSanitize should return a function that calls the sanitize fun
     var value = Value{ .a = 20 };
     sanitize(&value);
     try testing.expectEqual(Value{ .a = 10 }, value);
+}
+
+test "getFieldAliases should return empty slice when type does not have field aliases" {
+    try testing.expectEqual(0, getFieldAliases(u8, "a").len);
+    try testing.expectEqual(0, getFieldAliases(struct { a: u8 }, "a").len);
+}
+
+test "getFieldAliases should return aliases of the field when type has field aliases" {
+    const Struct = struct {
+        a: u8,
+        b: u8,
+        pub const field_aliases: FieldAliases(@This()) = .{ .a = &.{ "c", "d" } };
+    };
+    const Union = union(enum) {
+        a: u8,
+        b: u8,
+        pub const field_aliases: FieldAliases(@This()) = .{ .a = &.{ "c", "d" } };
+    };
+    const Enum = enum {
+        a,
+        b,
+        pub const field_aliases: FieldAliases(@This()) = .{ .a = &.{ "c", "d" } };
+    };
+    inline for (.{ Struct, Union, Enum }) |Type| {
+        const a_aliases = getFieldAliases(Type, "a");
+        try testing.expectEqual(2, a_aliases.len);
+        try testing.expectEqualStrings("c", a_aliases[0]);
+        try testing.expectEqualStrings("d", a_aliases[1]);
+        try testing.expectEqual(0, getFieldAliases(Type, "b").len);
+    }
 }

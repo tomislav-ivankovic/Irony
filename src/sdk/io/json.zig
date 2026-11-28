@@ -529,7 +529,7 @@ fn readValueInner(
             return err;
         },
         .@"enum" => |*@"enum"| {
-            const index = readEnumIndex(reader, allocator, @"enum".names) catch |err| {
+            const index = readEnumIndex(reader, allocator, @"enum".names, @"enum".aliases) catch |err| {
                 misc.error_context.append("Failed to read enum value.", .{});
                 return err;
             };
@@ -702,7 +702,7 @@ fn readValueInner(
                 };
                 var field_found = false;
                 for (@"struct".fields, found_fields) |*field, *found| {
-                    if (std.mem.eql(u8, field.name, key)) {
+                    if (isNameOrAlias(key, field.name, field.aliases)) {
                         if (!is_token_freed) { // Field name is not needed while parsing the field value.
                             freeIfAllocated(allocator, token);
                             is_token_freed = true;
@@ -762,7 +762,7 @@ fn readValueInner(
             }
             const default_field_index = if (default_pointer) |pointer| ops.getActiveFieldIndex(pointer) else null;
             const tag_start_height = reader.stackHeight();
-            const field_index = readEnumIndex(reader, allocator, @"union".names) catch |err| block: {
+            const field_index = readEnumIndex(reader, allocator, @"union".names, @"union".aliases) catch |err| block: {
                 recoverFromReadError(reader, err, tag_start_height, default_field_index != null) catch |e| {
                     misc.error_context.append("Failed to read union's tag. ({s})", .{@"union".tag_type_name});
                     return e;
@@ -893,7 +893,7 @@ fn readValueInner(
                 };
                 var key_found = false;
                 for (array.entries, found_keys) |*entry, *found| {
-                    if (std.mem.eql(u8, entry.name, key_name)) {
+                    if (isNameOrAlias(key_name, entry.name, entry.aliases)) {
                         errdefer misc.error_context.append("Failed to read enum array entry: {s}", .{entry.name});
                         if (!is_token_freed) { // Key name is not needed while parsing the value.
                             freeIfAllocated(allocator, token);
@@ -939,7 +939,12 @@ fn readValueInner(
     }
 }
 
-fn readEnumIndex(reader: *std.json.Reader, allocator: std.mem.Allocator, names: []const [:0]const u8) !usize {
+fn readEnumIndex(
+    reader: *std.json.Reader,
+    allocator: std.mem.Allocator,
+    names: []const [:0]const u8,
+    aliases: []const []const [:0]const u8,
+) !usize {
     const token = reader.nextAllocMax(allocator, .alloc_always, buffer_size) catch |err| {
         misc.error_context.new("Failed to read enum value token.", .{});
         return err;
@@ -952,13 +957,37 @@ fn readEnumIndex(reader: *std.json.Reader, allocator: std.mem.Allocator, names: 
             return error.UnexpectedToken;
         },
     };
-    for (names, 0..) |name, index| {
-        if (std.mem.eql(u8, name, string)) {
+    for (names, aliases, 0..) |name, name_aliases, index| {
+        if (isNameOrAlias(string, name, name_aliases)) {
             return index;
         }
     }
     misc.error_context.new("Invalid enum value: {s}", .{string});
     return error.InvalidEnumValue;
+}
+
+fn isNameOrAlias(string: []const u8, name: []const u8, aliases: []const [:0]const u8) bool {
+    if (std.mem.eql(u8, name, string)) {
+        return true;
+    }
+    for (aliases) |alias| {
+        if (std.mem.eql(u8, alias, string)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn getAllFieldAliases(Type: type) []const []const [:0]const u8 {
+    comptime {
+        const field_names = std.meta.fieldNames(Type);
+        var aliases: [field_names.len][]const [:0]const u8 = undefined;
+        for (field_names, &aliases) |field_name, *field_aliases| {
+            field_aliases.* = misc.getFieldAliases(Type, field_name);
+        }
+        const final_aliases = aliases;
+        return &final_aliases;
+    }
 }
 
 fn copyBytes(destination: *anyopaque, source: *const anyopaque, size: usize) void {
@@ -1138,6 +1167,7 @@ const TypeInfo = struct {
     };
     pub const Enum = struct {
         names: []const [:0]const u8,
+        aliases: []const []const [:0]const u8,
         ops: *const EnumOps,
     };
     pub const Optional = struct {
@@ -1160,6 +1190,7 @@ const TypeInfo = struct {
     };
     pub const StructField = struct {
         name: [:0]const u8,
+        aliases: []const [:0]const u8,
         offset: usize,
         default_value: ?*const anyopaque,
         info: *const TypeInfo,
@@ -1167,6 +1198,7 @@ const TypeInfo = struct {
     pub const Union = struct {
         tag_type_name: [:0]const u8,
         names: []const [:0]const u8,
+        aliases: []const []const [:0]const u8,
         variants: []const *const TypeInfo,
         ops: *const UnionOps,
     };
@@ -1183,6 +1215,7 @@ const TypeInfo = struct {
     };
     pub const EnumArrayEntry = struct {
         name: [:0]const u8,
+        aliases: []const [:0]const u8,
         offset: usize,
     };
     pub const SingleLine = struct {
@@ -1192,16 +1225,20 @@ const TypeInfo = struct {
     };
 
     pub inline fn fromType(Type: type) *const TypeInfo {
-        return comptime &Of(Type).info;
+        return comptime &Of(Type, Type).info;
     }
 
-    fn Of(Type: type) type {
+    pub inline fn fromTypeWithAliases(Type: type, AliasSource: type) *const TypeInfo {
+        return comptime &Of(Type, AliasSource).info;
+    }
+
+    fn Of(Type: type, AliasSource: type) type {
         return struct {
-            const info = build(Type);
+            const info = build(Type, AliasSource);
         };
     }
 
-    fn build(Type: type) TypeInfo {
+    fn build(Type: type, AliasSource: type) TypeInfo {
         if (isBoundedArray(Type)) {
             return .{
                 .size = @sizeOf(Type),
@@ -1225,6 +1262,7 @@ const TypeInfo = struct {
                 const index = Type.Indexer.indexOf(@field(Type.Key, key_name));
                 entry.* = .{
                     .name = key_name,
+                    .aliases = misc.getFieldAliases(Type.Key, key_name),
                     .offset = @offsetOf(Type, "values") + (index * @sizeOf(Type.Value)),
                 };
             }
@@ -1279,6 +1317,7 @@ const TypeInfo = struct {
                     .sanitize = misc.getTypeErasedSanitize(Type),
                     .kind = .{ .@"enum" = .{
                         .names = info.field_names,
+                        .aliases = getAllFieldAliases(Type),
                         .ops = EnumOps.fromType(Type),
                     } },
                 };
@@ -1322,6 +1361,7 @@ const TypeInfo = struct {
                 for (info.field_names, info.field_types, info.field_attrs, &fields) |field_name, Field, attr, *field| {
                     field.* = .{
                         .name = field_name,
+                        .aliases = misc.getFieldAliases(AliasSource, field_name),
                         .offset = @offsetOf(Type, field_name),
                         .default_value = attr.default_value_ptr,
                         .info = fromType(Field),
@@ -1349,6 +1389,7 @@ const TypeInfo = struct {
                     .kind = .{ .@"union" = .{
                         .tag_type_name = @typeName(Tag),
                         .names = info.field_names,
+                        .aliases = getAllFieldAliases(Type),
                         .variants = &final_variants,
                         .ops = UnionOps.fromType(Type),
                     } },
@@ -1582,7 +1623,7 @@ const PackedOps = struct {
                 whitespace: *const JsonWhitespace,
             ) anyerror!void {
                 const unpacked = unpack(@ptrCast(@alignCast(value_pointer)));
-                writeValue(writer, TypeInfo.fromType(Unpacked), &unpacked, whitespace) catch |err| {
+                writeValue(writer, TypeInfo.fromTypeWithAliases(Unpacked, Packed), &unpacked, whitespace) catch |err| {
                     misc.error_context.append("Failed to write unpacked value.", .{});
                     return err;
                 };
@@ -1596,7 +1637,7 @@ const PackedOps = struct {
                 var unpacked: Unpacked = undefined;
                 const default_unpacked = if (default_pointer) |pointer| unpack(@ptrCast(@alignCast(pointer))) else null;
                 const default_unpacked_pointer = if (default_unpacked) |*value| value else null;
-                const unpacked_info = TypeInfo.fromType(Unpacked);
+                const unpacked_info = TypeInfo.fromTypeWithAliases(Unpacked, Packed);
                 readValue(reader, allocator, unpacked_info, &unpacked, default_unpacked_pointer) catch |err| {
                     misc.error_context.append("Failed to read unpacked value.", .{});
                     return err;
@@ -2053,4 +2094,119 @@ test "readJsonValue should sanitize default values that are used as fallback" {
         Value{ .a = .{ .value = 10 }, .b = .{ .value = 10 } },
         try readJsonValue(Value, &reader, null),
     );
+}
+
+test "readJsonValue should read fields that were saved under an alias" {
+    const Inner = struct {
+        c: f32,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .c = &.{"old_c"} };
+    };
+    const Union = union(enum) {
+        x: u8,
+        y: u16,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const Packed = packed struct(u16) {
+        x: u8,
+        y: u8,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const Enum = enum {
+        x,
+        y,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const Value = struct {
+        a: f32,
+        b: f32,
+        inner: [2]?Inner,
+        @"union": Union,
+        @"packed": Packed,
+        @"enum": Enum,
+        enum_array: std.EnumArray(Enum, f32),
+        pub const field_aliases: misc.FieldAliases(@This()) = .{
+            .a = &.{"old_a"},
+            .b = &.{ "old_b", "older_b" },
+        };
+    };
+    var reader = std.Io.Reader.fixed(
+        \\{
+        \\  "old_a": 1,
+        \\  "older_b": 2,
+        \\  "inner": [{ "old_c": 3 }, null],
+        \\  "union": { "old_x": 4 },
+        \\  "packed": { "old_x": 5, "y": 6 },
+        \\  "enum": "old_x",
+        \\  "enum_array": { "old_x": 7, "y": 8 }
+        \\}
+    );
+    try testing.expectEqual(Value{
+        .a = 1,
+        .b = 2,
+        .inner = .{ .{ .c = 3 }, null },
+        .@"union" = .{ .x = 4 },
+        .@"packed" = .{ .x = 5, .y = 6 },
+        .@"enum" = .x,
+        .enum_array = .init(.{ .x = 7, .y = 8 }),
+    }, try readJsonValue(Value, &reader, null));
+}
+
+test "readJsonValue should read values saved under the field name when the field has aliases" {
+    const Enum = enum {
+        x,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const Union = union(enum) {
+        x: u8,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const Value = struct {
+        a: f32,
+        b: Enum,
+        c: Union,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{
+            .a = &.{"old_a"},
+            .b = &.{"old_b"},
+            .c = &.{"old_c"},
+        };
+    };
+    var reader = std.Io.Reader.fixed(
+        \\{ "a": 1, "b": "x", "c": { "x": 2 } }
+    );
+    try testing.expectEqual(
+        Value{ .a = 1, .b = .x, .c = .{ .x = 2 } },
+        try readJsonValue(Value, &reader, null),
+    );
+}
+
+test "writeJsonValue should write field names and not aliases" {
+    const Enum = enum {
+        x,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const Union = union(enum) {
+        x: u8,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const Packed = packed struct(u8) {
+        x: u8,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const Value = struct {
+        a: Enum,
+        b: Union,
+        c: Packed,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{
+            .a = &.{"old_a"},
+            .b = &.{"old_b"},
+            .c = &.{"old_c"},
+        };
+    };
+    const value = Value{ .a = .x, .b = .{ .x = 1 }, .c = .{ .x = 2 } };
+    var buffer: [128]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.none);
+    try testing.expectEqualStrings(
+        \\{"a":"x","b":{ "x":1 },"c":{"x":2}}
+    , buffer[0..writer.end]);
 }

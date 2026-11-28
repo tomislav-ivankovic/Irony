@@ -852,6 +852,7 @@ const TypeInfo = struct {
     };
     pub const StructField = struct {
         name: [:0]const u8,
+        aliases: []const [:0]const u8,
         offset: usize,
         default_value: ?*const anyopaque,
         info: *const TypeInfo,
@@ -867,6 +868,7 @@ const TypeInfo = struct {
     pub const Union = struct {
         tag_size: usize,
         names: []const [:0]const u8,
+        aliases: []const []const [:0]const u8,
         variants: []const *const TypeInfo,
         ops: *const UnionOps,
     };
@@ -918,6 +920,7 @@ const TypeInfo = struct {
                     const field_info = fromType(Field);
                     field.* = .{
                         .name = field_name,
+                        .aliases = misc.getFieldAliases(Type, field_name),
                         .offset = @offsetOf(Type, field_name),
                         .default_value = attr.default_value_ptr,
                         .info = field_info,
@@ -973,16 +976,19 @@ const TypeInfo = struct {
                     "Union " ++ @typeName(Type) ++ " is not serializable. (Not tagged and not packed.)",
                 );
                 const tag_size = serializedSizeOf(Tag);
+                var aliases: [info.field_names.len][]const [:0]const u8 = undefined;
                 var variants: [info.field_types.len]*const TypeInfo = undefined;
                 var max_variant_size: usize = 0;
                 var number_of_fields: usize = 1;
                 var max_path_len: usize = getChildPathLen(tag_path_component.len, null);
-                for (info.field_names, info.field_types, &variants) |field_name, Field, *variant| {
+                for (info.field_names, info.field_types, &aliases, &variants) |field_name, Field, *alias, *variant| {
+                    alias.* = misc.getFieldAliases(Type, field_name);
                     variant.* = fromType(Field);
                     max_variant_size = @max(max_variant_size, variant.*.serialized_size);
                     number_of_fields += variant.*.number_of_fields;
                     max_path_len = @max(max_path_len, getChildPathLen(field_name.len, variant.*));
                 }
+                const final_aliases = aliases;
                 const final_variants = variants;
                 return .{
                     .size = @sizeOf(Type),
@@ -993,6 +999,7 @@ const TypeInfo = struct {
                     .kind = .{ .@"union" = .{
                         .tag_size = tag_size,
                         .names = info.field_names,
+                        .aliases = &final_aliases,
                         .variants = &final_variants,
                         .ops = UnionOps.fromType(Type),
                     } },
@@ -1210,7 +1217,7 @@ const FieldPath = struct {
                 .void, .primitive_value => return null,
                 .@"struct" => |*@"struct"| {
                     for (@"struct".fields) |*field| {
-                        if (std.mem.eql(u8, field.name, component)) {
+                        if (isNameOrAlias(component, field.name, field.aliases)) {
                             info = field.info;
                             break;
                         }
@@ -1240,8 +1247,8 @@ const FieldPath = struct {
                         return if (components.next() == null) field_index else null;
                     }
                     field_index += 1;
-                    for (@"union".names, @"union".variants) |name, variant| {
-                        if (std.mem.eql(u8, name, component)) {
+                    for (@"union".names, @"union".aliases, @"union".variants) |name, aliases, variant| {
+                        if (isNameOrAlias(component, name, aliases)) {
                             info = variant;
                             break;
                         }
@@ -1277,6 +1284,18 @@ const FieldPath = struct {
         self.len = saved_len;
     }
 };
+
+fn isNameOrAlias(string: []const u8, name: []const u8, aliases: []const [:0]const u8) bool {
+    if (std.mem.eql(u8, name, string)) {
+        return true;
+    }
+    for (aliases) |alias| {
+        if (std.mem.eql(u8, alias, string)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 fn serializedSizeOf(Type: type) comptime_int {
     return switch (@typeInfo(Type)) {
@@ -1763,4 +1782,109 @@ test "readIronyFormat should load valid bounded strings when recording contains 
     defer testing.allocator.free(recording);
     try testing.expectEqualStrings("abXY", recording[0].a.asSlice());
     try testing.expectEqualStrings("ab", recording[0].b.asSlice());
+}
+
+test "readIronyFormat should load fields that were saved under an alias" {
+    const SavedInner = struct { old_c: f32 = -1 };
+    const SavedUnion = union(enum) { old_x: u8, y: u16 };
+    const SavedPacked = packed struct(u16) { old_x: u8 = 0xFF, y: u8 = 0xFF };
+    const SavedFrame = struct {
+        old_a: f32 = -1,
+        older_b: f32 = -1,
+        inner: [2]?SavedInner = .{ null, null },
+        @"union": SavedUnion = .{ .y = 0xFFFF },
+        @"packed": SavedPacked = .{},
+    };
+    const LoadedInner = struct {
+        c: f32 = -2,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .c = &.{"old_c"} };
+    };
+    const LoadedUnion = union(enum) {
+        x: u8,
+        y: u16,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const LoadedPacked = packed struct(u16) {
+        x: u8 = 0xFF,
+        y: u8 = 0xFF,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const LoadedFrame = struct {
+        a: f32 = -2,
+        b: f32 = -2,
+        inner: [2]?LoadedInner = .{ null, null },
+        @"union": LoadedUnion = .{ .y = 0xFFFF },
+        @"packed": LoadedPacked = .{},
+        pub const field_aliases: misc.FieldAliases(@This()) = .{
+            .a = &.{"old_a"},
+            .b = &.{ "old_b", "older_b" },
+        };
+    };
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeIronyFormat(SavedFrame, testing.allocator, &.{
+        .{
+            .old_a = 1,
+            .older_b = 2,
+            .inner = .{ .{ .old_c = 3 }, null },
+            .@"union" = .{ .old_x = 4 },
+            .@"packed" = .{ .old_x = 5, .y = 6 },
+        },
+        .{
+            .old_a = 7,
+            .older_b = 8,
+            .inner = .{ null, .{ .old_c = 9 } },
+            .@"union" = .{ .y = 10 },
+            .@"packed" = .{ .old_x = 11, .y = 12 },
+        },
+    }, &writer);
+    var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
+    const recording = try readIronyFormat(LoadedFrame, testing.allocator, &reader, &.{});
+    defer testing.allocator.free(recording);
+    try testing.expectEqualSlices(LoadedFrame, &.{
+        .{
+            .a = 1,
+            .b = 2,
+            .inner = .{ .{ .c = 3 }, null },
+            .@"union" = .{ .x = 4 },
+            .@"packed" = .{ .x = 5, .y = 6 },
+        },
+        .{
+            .a = 7,
+            .b = 8,
+            .inner = .{ null, .{ .c = 9 } },
+            .@"union" = .{ .y = 10 },
+            .@"packed" = .{ .x = 11, .y = 12 },
+        },
+    }, recording);
+}
+
+test "readIronyFormat should load fields saved under the field name when the field has aliases" {
+    const SavedFrame = struct { a: f32 = -1 };
+    const LoadedFrame = struct {
+        a: f32 = -2,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .a = &.{"old_a"} };
+    };
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeIronyFormat(SavedFrame, testing.allocator, &.{ .{ .a = 1 }, .{ .a = 2 } }, &writer);
+    var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
+    const recording = try readIronyFormat(LoadedFrame, testing.allocator, &reader, &.{});
+    defer testing.allocator.free(recording);
+    try testing.expectEqualSlices(LoadedFrame, &.{ .{ .a = 1 }, .{ .a = 2 } }, recording);
+}
+
+test "writeIronyFormat should save fields under the field name and not under an alias" {
+    const SavedFrame = struct {
+        a: f32 = -1,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .a = &.{"old_a"} };
+    };
+    const LoadedFrame = struct { a: f32 = -2, old_a: f32 = -3 };
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeIronyFormat(SavedFrame, testing.allocator, &.{ .{ .a = 1 }, .{ .a = 2 } }, &writer);
+    var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
+    const recording = try readIronyFormat(LoadedFrame, testing.allocator, &reader, &.{});
+    defer testing.allocator.free(recording);
+    try testing.expectEqualSlices(LoadedFrame, &.{ .{ .a = 1, .old_a = -3 }, .{ .a = 2, .old_a = -3 } }, recording);
 }
