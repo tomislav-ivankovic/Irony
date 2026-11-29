@@ -432,6 +432,7 @@ pub const DetailsSettings = struct {
         map.max_health = false;
         map.rage = false;
         map.heat = false;
+        map.centroid_distance_to_wall = false;
         break :block map;
     },
 

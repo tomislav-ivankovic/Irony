@@ -25,6 +25,7 @@ pub const RaycastLineSegmentResult = @import("raycasting.zig").RaycastLineSegmen
 pub const raycastLineSegment = @import("raycasting.zig").raycastLineSegment;
 pub const RaycastRectangleResult = @import("raycasting.zig").RaycastRectangleResult;
 pub const raycastRectangle = @import("raycasting.zig").raycastRectangle;
+pub const sweepCircleToLineSegment = @import("raycasting.zig").sweepCircleToLineSegment;
 pub const LineSegment2 = @import("shapes.zig").LineSegment2;
 pub const LineSegment3 = @import("shapes.zig").LineSegment3;
 pub const Circle = @import("shapes.zig").Circle;

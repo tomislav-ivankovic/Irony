@@ -298,6 +298,38 @@ pub const Player = struct {
             return null;
         }
         const direction = difference.normalize();
+        const colliders: *const model.WallColliders = if (self.wall_colliders) |*c| c else return null;
+        var min_distance: ?f32 = null;
+        for (&colliders.values) |*collider| {
+            const circle = sdk.math.Circle{ .center = collider.center.swizzle("xy"), .radius = collider.radius };
+            for (walls) |*wall| {
+                if (wall.properties.flags.broken) {
+                    continue;
+                }
+                if (wall.edge_2_index >= walls.len) {
+                    continue;
+                }
+                const line = sdk.math.LineSegment2{
+                    .point_1 = wall.edge_1,
+                    .point_2 = walls[wall.edge_2_index].edge_1,
+                };
+                const distance = sdk.math.sweepCircleToLineSegment(circle, direction, line) orelse continue;
+                if (min_distance == null or distance < min_distance.?) {
+                    min_distance = distance;
+                }
+            }
+        }
+        return min_distance;
+    }
+
+    pub fn getCentroidDistanceToWall(self: *const Self, other: *const Self, walls: []const model.Wall) ?f32 {
+        const self_pos = if (self.getPosition()) |pos| pos.swizzle("xy") else return null;
+        const other_pos = if (other.getPosition()) |pos| pos.swizzle("xy") else return null;
+        const difference = self_pos.subtract(other_pos);
+        if (difference.isZero(0.0001)) {
+            return null;
+        }
+        const direction = difference.normalize();
         const hit = raycastWalls(.{ .origin = self_pos, .direction = direction }, walls) orelse return null;
         return hit.t;
     }
@@ -856,6 +888,45 @@ test "Player.getAngleToWall should return correct value" {
 
 test "Player.getDistanceToWall should return correct value" {
     const walls = [_]model.Wall{
+        .{ .edge_1 = .fromArray(.{ -10, -100 }), .edge_2_index = 1 },
+        .{ .edge_1 = .fromArray(.{ -10, 100 }), .edge_2_index = 0 },
+    };
+    const collider = struct {
+        fn call(x: f32, y: f32, radius: f32) model.WallCollider {
+            return .{ .center = .fromArray(.{ x, y, 0 }), .radius = radius };
+        }
+    }.call;
+    const player = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }),
+        .wall_colliders = .init(.{
+            .lower_torso = collider(0, 0, 1),
+            .left_ankle = collider(0, 0, 1),
+            .right_ankle = collider(0, 0, 1),
+            .left_hand = collider(-5, 0, 2),
+            .right_hand = collider(-8, 150, 1),
+            .neck = collider(0, 0, 1),
+        }),
+    };
+    const opponent_behind_player = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ 10, 0, 0 }), .radius = 0 }),
+    };
+    const opponent_between_player_and_wall = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ -5, 0, 0 }), .radius = 0 }),
+    };
+    const player_without_wall_colliders = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }),
+    };
+
+    try testing.expectApproxEqAbs(3, player.getDistanceToWall(&opponent_behind_player, &walls).?, 0.00001);
+    try testing.expectEqual(null, player.getDistanceToWall(&opponent_between_player_and_wall, &walls));
+    try testing.expectEqual(
+        null,
+        player_without_wall_colliders.getDistanceToWall(&opponent_behind_player, &walls),
+    );
+}
+
+test "Player.getCentroidDistanceToWall should return correct value" {
+    const walls = [_]model.Wall{
         .{ .edge_1 = .fromArray(.{ -1, 0.5 }), .edge_2_index = 1 },
         .{ .edge_1 = .fromArray(.{ -1, -2.5 }), .edge_2_index = 0 },
     };
@@ -865,15 +936,15 @@ test "Player.getDistanceToWall should return correct value" {
     const opponent_3 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 2, 4, 0 }), .radius = 0 }) };
     const opponent_4 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 2, 6, 0 }), .radius = 0 }) };
 
-    try testing.expect(player.getDistanceToWall(&opponent_1, &walls) != null);
-    try testing.expect(player.getDistanceToWall(&opponent_2, &walls) != null);
-    try testing.expect(player.getDistanceToWall(&opponent_3, &walls) != null);
-    try testing.expectApproxEqAbs(1.0, player.getDistanceToWall(&opponent_1, &walls).?, 0.00001);
-    try testing.expectApproxEqAbs(std.math.sqrt(2.0), player.getDistanceToWall(&opponent_2, &walls).?, 0.00001);
-    try testing.expectApproxEqAbs(std.math.sqrt(5.0), player.getDistanceToWall(&opponent_3, &walls).?, 0.00001);
+    try testing.expect(player.getCentroidDistanceToWall(&opponent_1, &walls) != null);
+    try testing.expect(player.getCentroidDistanceToWall(&opponent_2, &walls) != null);
+    try testing.expect(player.getCentroidDistanceToWall(&opponent_3, &walls) != null);
+    try testing.expectApproxEqAbs(1.0, player.getCentroidDistanceToWall(&opponent_1, &walls).?, 0.00001);
+    try testing.expectApproxEqAbs(std.math.sqrt(2.0), player.getCentroidDistanceToWall(&opponent_2, &walls).?, 0.00001);
+    try testing.expectApproxEqAbs(std.math.sqrt(5.0), player.getCentroidDistanceToWall(&opponent_3, &walls).?, 0.00001);
 
-    try testing.expectEqual(null, player.getDistanceToWall(&opponent_4, &walls));
-    try testing.expectEqual(null, opponent_1.getDistanceToWall(&player, &walls));
+    try testing.expectEqual(null, player.getCentroidDistanceToWall(&opponent_4, &walls));
+    try testing.expectEqual(null, opponent_1.getCentroidDistanceToWall(&player, &walls));
 }
 
 test "Player.getHurtCylindersHeight should return correct value" {

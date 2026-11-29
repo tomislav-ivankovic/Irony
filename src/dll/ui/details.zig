@@ -508,6 +508,16 @@ pub const Details = struct {
     ) = .{},
     distance_to_wall: Row(
         "Distance To Wall [m]",
+        \\How far the player would need to move away from the opponent until any of the player's wall colliders touches
+        \\a wall. Zero means that a wall collider is already touching a wall.
+        \\Broken walls are ignored.
+    ,
+        f32,
+        null,
+        drawF32Div100,
+    ) = .{},
+    centroid_distance_to_wall: Row(
+        "Centroid Distance To Wall [m]",
         \\Distance between the player's centroid and the intersection point of the line that connects player's and
         \\opponent's centroid with the closest wall behind the player.
         \\Broken walls are ignored.
@@ -649,6 +659,11 @@ pub const Details = struct {
             s,
             c1.getDistanceToWall(c2, frame.walls.asSlice()),
             c2.getDistanceToWall(c1, frame.walls.asSlice()),
+        );
+        self.centroid_distance_to_wall.processFrame(
+            s,
+            c1.getCentroidDistanceToWall(c2, frame.walls.asSlice()),
+            c2.getCentroidDistanceToWall(c1, frame.walls.asSlice()),
         );
         self.angle_to_wall.processFrame(
             s,
@@ -3718,6 +3733,62 @@ test "should draw distance to wall correctly" {
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Distance To Wall [m]");
+
+            details.processFrame(&settings, &.{
+                .players = .{ .{}, .{} },
+                .walls = .empty,
+            });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/---");
+            try ctx.expectItemExists("cell_2/---");
+
+            details.processFrame(
+                &settings,
+                &.{
+                    .players = .{
+                        .{
+                            .player_colliders = .initFill(.{ .center = .fromArray(.{ -100, 0, 0 }), .radius = 0 }),
+                            .wall_colliders = .initFill(.{ .center = .fromArray(.{ -100, 0, 0 }), .radius = 10 }),
+                        },
+                        .{
+                            .player_colliders = .initFill(.{ .center = .fromArray(.{ 100, 0, 0 }), .radius = 0 }),
+                            .wall_colliders = .initFill(.{ .center = .fromArray(.{ 100, 0, 0 }), .radius = 20 }),
+                        },
+                    },
+                    .walls = .{
+                        .buffer = .{
+                            model.Wall{ .edge_1 = .fromArray(.{ -233, -100 }), .edge_2_index = 1 },
+                            model.Wall{ .edge_1 = .fromArray(.{ 576, -100 }), .edge_2_index = 2 },
+                            model.Wall{ .edge_1 = .fromArray(.{ 576, 100 }), .edge_2_index = 3 },
+                            model.Wall{ .edge_1 = .fromArray(.{ -233, 100 }), .edge_2_index = 0 },
+                        } ++ @as([model.Walls.max_len - 4]model.Wall, @splat(undefined)),
+                        .len = 4,
+                    },
+                },
+            );
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/1.23");
+            try ctx.expectItemExists("cell_2/4.56");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw centroid distance to wall correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Centroid Distance To Wall [m]");
 
             details.processFrame(&settings, &.{
                 .players = .{ .{}, .{} },

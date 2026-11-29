@@ -187,6 +187,52 @@ pub fn raycastRectangle(ray: Ray2, rect: math.Rectangle) RaycastRectangleResult 
     };
 }
 
+pub fn sweepCircleToLineSegment(circle: math.Circle, direction: math.Vec2, line: math.LineSegment2) ?f32 {
+    if (math.checkCircleLineSegmentIntersection(circle, line)) {
+        return 0;
+    }
+    if (direction.isZero(1e-6)) {
+        return null;
+    }
+    const ray = Ray2{ .origin = circle.center, .direction = direction };
+    var min_t: ?f32 = null;
+
+    const line_diff = line.point_2.subtract(line.point_1);
+    if (!line_diff.isZero(1e-6)) {
+        const offset = math.Vec2.fromArray(.{ -line_diff.y(), line_diff.x() }).normalize().scale(circle.radius);
+        for ([2]math.Vec2{ offset, offset.negate() }) |side_offset| {
+            const side = math.LineSegment2{
+                .point_1 = line.point_1.add(side_offset),
+                .point_2 = line.point_2.add(side_offset),
+            };
+            const hit = switch (raycastLineSegment(ray, side)) {
+                .hit => |hit| hit,
+                .overlap, .miss => continue,
+            };
+            if (hit.t >= 0 and (min_t == null or hit.t < min_t.?)) {
+                min_t = hit.t;
+            }
+        }
+    }
+
+    for ([2]math.Vec2{ line.point_1, line.point_2 }) |end| {
+        const end_to_center = circle.center.subtract(end);
+        const a = direction.lengthSquared();
+        const b = 2 * direction.dot(end_to_center);
+        const c = end_to_center.lengthSquared() - (circle.radius * circle.radius);
+        const discriminant = (b * b) - (4 * a * c);
+        if (discriminant < 0) {
+            continue;
+        }
+        const t = (-b - std.math.sqrt(discriminant)) / (2 * a);
+        if (t >= 0 and (min_t == null or t < min_t.?)) {
+            min_t = t;
+        }
+    }
+
+    return min_t;
+}
+
 const testing = std.testing;
 
 fn expectEqual(expected: anytype, actual: anytype) !void {
@@ -609,4 +655,31 @@ test "raycastRectangle should return miss when the ray completely misses the rec
     try expectEqual(.miss, raycastRectangle(ray(vec(0, -1), vec(1, 0)), rect));
     try expectEqual(.miss, raycastRectangle(ray(vec(9, 0), vec(3, 4)), rect));
     try expectEqual(.miss, raycastRectangle(ray(vec(8, -1), vec(-4, 3)), rect));
+}
+
+test "sweepCircleToLineSegment should return distance to the side of the line segment" {
+    const circle = math.Circle{ .center = .fromArray(.{ 0, 0 }), .radius = 1 };
+    const line = math.LineSegment2{ .point_1 = .fromArray(.{ 5, -10 }), .point_2 = .fromArray(.{ 5, 10 }) };
+    try expectEqual(4, sweepCircleToLineSegment(circle, .fromArray(.{ 1, 0 }), line).?);
+    try expectEqual(5.656854, sweepCircleToLineSegment(circle, math.Vec2.fromArray(.{ 1, 1 }).normalize(), line).?);
+}
+
+test "sweepCircleToLineSegment should return distance to the end of the line segment" {
+    const circle = math.Circle{ .center = .fromArray(.{ 0, 3 }), .radius = 1 };
+    const line = math.LineSegment2{ .point_1 = .fromArray(.{ 5, -10 }), .point_2 = .fromArray(.{ 5, 2.5 }) };
+    try expectEqual(4.133975, sweepCircleToLineSegment(circle, .fromArray(.{ 1, 0 }), line).?);
+}
+
+test "sweepCircleToLineSegment should return zero when circle already touches the line segment" {
+    const circle = math.Circle{ .center = .fromArray(.{ 4.5, 0 }), .radius = 1 };
+    const line = math.LineSegment2{ .point_1 = .fromArray(.{ 5, -10 }), .point_2 = .fromArray(.{ 5, 10 }) };
+    try expectEqual(0, sweepCircleToLineSegment(circle, .fromArray(.{ 1, 0 }), line).?);
+}
+
+test "sweepCircleToLineSegment should return null when circle never touches the line segment" {
+    const line = math.LineSegment2{ .point_1 = .fromArray(.{ 5, -10 }), .point_2 = .fromArray(.{ 5, 10 }) };
+    const circle_1 = math.Circle{ .center = .fromArray(.{ 0, 0 }), .radius = 1 };
+    try testing.expectEqual(null, sweepCircleToLineSegment(circle_1, .fromArray(.{ -1, 0 }), line));
+    const circle_2 = math.Circle{ .center = .fromArray(.{ 0, 20 }), .radius = 1 };
+    try testing.expectEqual(null, sweepCircleToLineSegment(circle_2, .fromArray(.{ 1, 0 }), line));
 }
