@@ -541,12 +541,25 @@ pub const Details = struct {
         null,
         drawF32Div100,
     ) = .{},
-    angle_to_opponent: Row(
-        "Angle To Opponent's Body [°]",
+    angle_to_body: Row(
+        "Angle To Body [°]",
+        \\Player's angle relative to the direction the opponent's body is facing.
         \\Angle between the line that connects player's and opponent's centroid floor projections and the direction
         \\opponent's body is facing.
         \\Negative value indicates player being on the left side of the opponent.
         \\Positive value indicates player being on the right side of the opponent.
+    ,
+        f32,
+        null,
+        drawF32Degrees,
+    ) = .{},
+    angle_to_movement: Row(
+        "Angle To Movement [°]",
+        \\Player's angle relative to the opponent's movement direction.
+        \\Angle between the line that connects player's and opponent's centroid floor projections and opponent's
+        \\movement direction.
+        \\Negative value indicates player being on the left side of the opponent's movement direction.
+        \\Positive value indicates player being on the right side of the opponent's movement direction.
     ,
         f32,
         null,
@@ -703,7 +716,8 @@ pub const Details = struct {
         self.effective_input.processFrame(s, c1.effective_input, c2.effective_input);
         self.in_special_style.processFrame(s, c1.in_special_style, c2.in_special_style);
         self.distance_to_opponent.processFrame(s, c1.getDistanceTo(c2), c2.getDistanceTo(c1));
-        self.angle_to_opponent.processFrame(s, c1.getAngleToBody(c2), c2.getAngleToBody(c1));
+        self.angle_to_body.processFrame(s, c1.getAngleToBody(c2), c2.getAngleToBody(c1));
+        self.angle_to_movement.processFrame(s, c1.getAngleToMovement(c2), c2.getAngleToMovement(c1));
         self.distance_to_wall.processFrame(
             s,
             c1.getDistanceToWall(c2, frame.walls.asSlice()),
@@ -3915,7 +3929,7 @@ test "should draw distance to opponent correctly" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
-test "should draw angle to opponent correctly" {
+test "should draw angle to body correctly" {
     const Test = struct {
         var settings = model.DetailsSettings{ .rows_enabled = .{} };
         var details = Details{};
@@ -3928,7 +3942,7 @@ test "should draw angle to opponent correctly" {
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef("Window/table/Angle To Opponent's Body [°]");
+            ctx.setRef("Window/table/Angle To Body [°]");
 
             details.processFrame(&settings, &.{ .players = .{ .{}, .{} } });
             ctx.yield(1);
@@ -3949,6 +3963,53 @@ test "should draw angle to opponent correctly" {
                         .radius = 0.0,
                     }),
                     .body_rotation = 0.5 * std.math.pi,
+                },
+            } });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/-90.00");
+            try ctx.expectItemExists("cell_2/0.00");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw angle to movement correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Angle To Movement [°]");
+
+            details.processFrame(&settings, &.{ .players = .{ .{}, .{} } });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/---");
+            try ctx.expectItemExists("cell_2/---");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{
+                    .player_colliders = .initFill(.{
+                        .center = .fromArray(.{ -1, 0, 0 }),
+                        .radius = 0.0,
+                    }),
+                    .body_rotation = 0.1,
+                    .movement_rotation = 0,
+                },
+                .{
+                    .player_colliders = .initFill(.{
+                        .center = .fromArray(.{ 1, 0, 0 }),
+                        .radius = 0.0,
+                    }),
+                    .body_rotation = 0.1,
+                    .movement_rotation = 0.5 * std.math.pi,
                 },
             } });
             ctx.yield(1);

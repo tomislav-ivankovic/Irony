@@ -295,6 +295,15 @@ pub const Player = struct {
         return std.math.wrap(other_body_rotation - difference_rotation, std.math.pi);
     }
 
+    pub fn getAngleToMovement(self: *const Self, other: *const Self) ?f32 {
+        const self_position = self.getPosition() orelse return null;
+        const other_position = other.getPosition() orelse return null;
+        const other_movement_rotation = other.movement_rotation orelse return null;
+        const difference_2d = self_position.swizzle("xy").subtract(other_position.swizzle("xy"));
+        const difference_rotation = std.math.atan2(difference_2d.y(), difference_2d.x());
+        return std.math.wrap(other_movement_rotation - difference_rotation, std.math.pi);
+    }
+
     pub fn getDistanceToWall(self: *const Self, other: *const Self, walls: []const model.Wall) ?f32 {
         const self_pos = if (self.getPosition()) |pos| pos.swizzle("xy") else return null;
         const other_pos = if (other.getPosition()) |pos| pos.swizzle("xy") else return null;
@@ -865,6 +874,54 @@ test "Player.getAngleToBody should return correct value" {
     try testing.expectEqual(null, player_1.getAngleToBody(&player_4));
     try testing.expectEqual(null, player_2.getAngleToBody(&player_4));
     try testing.expectEqual(null, player_3.getAngleToBody(&player_4));
+}
+
+test "Player.getAngleToMovement should return correct value" {
+    const player_1 = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0.0 }),
+        .body_rotation = 0.1,
+        .movement_rotation = 0,
+    };
+    const player_2 = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 0, 0 }), .radius = 0.0 }),
+        .body_rotation = 0.1,
+        .movement_rotation = -std.math.pi,
+    };
+    const player_3 = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
+        .body_rotation = 0.1,
+        .movement_rotation = -std.math.pi,
+    };
+    const player_4 = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 1, 0 }), .radius = 0.0 }),
+        .body_rotation = 0.1,
+        .movement_rotation = null,
+    };
+
+    try testing.expect(player_2.getAngleToMovement(&player_1) != null);
+    try testing.expect(player_3.getAngleToMovement(&player_1) != null);
+    try testing.expect(player_4.getAngleToMovement(&player_1) != null);
+    try testing.expectApproxEqAbs(0.0, player_2.getAngleToMovement(&player_1).?, 0.000001);
+    try testing.expectApproxEqAbs(-0.5 * std.math.pi, player_3.getAngleToMovement(&player_1).?, 0.000001);
+    try testing.expectApproxEqAbs(-0.25 * std.math.pi, player_4.getAngleToMovement(&player_1).?, 0.000001);
+
+    try testing.expect(player_1.getAngleToMovement(&player_2) != null);
+    try testing.expect(player_3.getAngleToMovement(&player_2) != null);
+    try testing.expect(player_4.getAngleToMovement(&player_2) != null);
+    try testing.expectApproxEqAbs(0.0, player_1.getAngleToMovement(&player_2).?, 0.000001);
+    try testing.expectApproxEqAbs(0.25 * std.math.pi, player_3.getAngleToMovement(&player_2).?, 0.000001);
+    try testing.expectApproxEqAbs(0.5 * std.math.pi, player_4.getAngleToMovement(&player_2).?, 0.000001);
+
+    try testing.expect(player_1.getAngleToMovement(&player_3) != null);
+    try testing.expect(player_2.getAngleToMovement(&player_3) != null);
+    try testing.expect(player_4.getAngleToMovement(&player_3) != null);
+    try testing.expectApproxEqAbs(-0.5 * std.math.pi, player_1.getAngleToMovement(&player_3).?, 0.000001);
+    try testing.expectApproxEqAbs(-0.75 * std.math.pi, player_2.getAngleToMovement(&player_3).?, 0.000001);
+    try testing.expectApproxEqAbs(-std.math.pi, player_4.getAngleToMovement(&player_3).?, 0.000001);
+
+    try testing.expectEqual(null, player_1.getAngleToMovement(&player_4));
+    try testing.expectEqual(null, player_2.getAngleToMovement(&player_4));
+    try testing.expectEqual(null, player_3.getAngleToMovement(&player_4));
 }
 
 test "Player.getAngleToWall should return correct value" {
