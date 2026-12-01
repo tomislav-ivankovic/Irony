@@ -273,10 +273,28 @@ pub const SkeletonSettings = struct {
 
 pub const ForwardDirectionSettings = struct {
     enabled: bool = true,
-    color: sdk.math.Vec4 = .fromArray(.{ 1.0, 0.0, 1.0, 1.0 }),
-    length: f32 = 100.0,
-    thickness: f32 = 1.0,
-    height: f32 = 5.0,
+    body_direction: Direction = .{
+        .enabled = true,
+        .color = .fromArray(.{ 1.0, 0.0, 1.0, 1.0 }),
+        .length = 100.0,
+        .thickness = 1.0,
+        .height = 5.0,
+    },
+    movement_direction: Direction = .{
+        .enabled = true,
+        .color = .fromArray(.{ 1.0, 0.0, 1.0, 0.5 }),
+        .length = 100.0,
+        .thickness = 1.0,
+        .height = 5.0,
+    },
+
+    pub const Direction = struct {
+        enabled: bool,
+        color: sdk.math.Vec4,
+        length: f32,
+        thickness: f32,
+        height: f32,
+    };
 };
 
 pub const StageSettings = struct {

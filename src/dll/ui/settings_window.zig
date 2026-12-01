@@ -805,14 +805,33 @@ fn drawForwardDirectionsSettings(
     value: *model.ForwardDirectionSettings,
     default: *const model.ForwardDirectionSettings,
 ) void {
+    const drawDirection = struct {
+        fn call(
+            label: [:0]const u8,
+            v: *model.ForwardDirectionSettings.Direction,
+            d: *const model.ForwardDirectionSettings.Direction,
+        ) void {
+            imgui.igText("%s", label.ptr);
+            imgui.igPushID_Str(label);
+            defer imgui.igPopID();
+            imgui.igIndent(0);
+            defer imgui.igUnindent(0);
+            drawBool("Enabled", &v.enabled, &d.enabled);
+            imgui.igBeginDisabled(!v.enabled);
+            defer imgui.igEndDisabled();
+            drawColor("Color", &v.color, &d.color);
+            drawLength("Length", &v.length, &d.length);
+            drawThickness("Thickness", &v.thickness, &d.thickness);
+            drawFloat("Height", &v.height, &d.height, 0.1, 0, 200, "%.1f cm", 0);
+        }
+    }.call;
+
     drawBool("Enabled", &value.enabled, &default.enabled);
     imgui.igBeginDisabled(!value.enabled);
     defer imgui.igEndDisabled();
 
-    drawColor("Color", &value.color, &default.color);
-    drawLength("Length", &value.length, &default.length);
-    drawThickness("Thickness", &value.thickness, &default.thickness);
-    drawFloat("Height", &value.height, &default.height, 0.1, 0, 200, "%.1f cm", 0);
+    drawDirection("Body Direction", &value.body_direction, &default.body_direction);
+    drawDirection("Movement Direction", &value.movement_direction, &default.movement_direction);
 }
 
 fn drawStageSettings(value: *model.StageSettings, default: *const model.StageSettings) void {
@@ -1933,25 +1952,59 @@ test "forward directions settings should function correctly" {
             ctx.itemCheck("Enabled", 0);
             try testing.expectEqual(true, current.enabled);
 
-            ctx.itemInputValueFloat("Color/##X", 153);
-            try testing.expectEqual(0.6, current.color.x());
-            ctx.itemClick("Color/###default", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(default.color, current.color);
+            ctx.itemUncheck("Body Direction/Enabled", 0);
+            try testing.expectEqual(false, current.body_direction.enabled);
+            ctx.itemClick("Body Direction/Enabled/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.body_direction.enabled, current.body_direction.enabled);
+            ctx.itemCheck("Body Direction/Enabled", 0);
+            try testing.expectEqual(true, current.body_direction.enabled);
 
-            ctx.itemInputValueFloat("Length", 123);
-            try testing.expectEqual(123, current.length);
-            ctx.itemClick("Length/###default", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(default.length, current.length);
+            ctx.itemInputValueFloat("Body Direction/Color/##X", 153);
+            try testing.expectEqual(0.6, current.body_direction.color.x());
+            ctx.itemClick("Body Direction/Color/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.body_direction.color, current.body_direction.color);
 
-            ctx.itemInputValueFloat("Thickness", 123);
-            try testing.expectEqual(123, current.thickness);
-            ctx.itemClick("Thickness/###default", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(default.thickness, current.thickness);
+            ctx.itemInputValueFloat("Body Direction/Length", 123);
+            try testing.expectEqual(123, current.body_direction.length);
+            ctx.itemClick("Body Direction/Length/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.body_direction.length, current.body_direction.length);
 
-            ctx.itemInputValueFloat("Height", 123);
-            try testing.expectEqual(123, current.height);
-            ctx.itemClick("Height/###default", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(default.height, current.height);
+            ctx.itemInputValueFloat("Body Direction/Thickness", 123);
+            try testing.expectEqual(123, current.body_direction.thickness);
+            ctx.itemClick("Body Direction/Thickness/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.body_direction.thickness, current.body_direction.thickness);
+
+            ctx.itemInputValueFloat("Body Direction/Height", 123);
+            try testing.expectEqual(123, current.body_direction.height);
+            ctx.itemClick("Body Direction/Height/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.body_direction.height, current.body_direction.height);
+
+            ctx.itemUncheck("Movement Direction/Enabled", 0);
+            try testing.expectEqual(false, current.movement_direction.enabled);
+            ctx.itemClick("Movement Direction/Enabled/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.movement_direction.enabled, current.movement_direction.enabled);
+            ctx.itemCheck("Movement Direction/Enabled", 0);
+            try testing.expectEqual(true, current.movement_direction.enabled);
+
+            ctx.itemInputValueFloat("Movement Direction/Color/##X", 153);
+            try testing.expectEqual(0.6, current.movement_direction.color.x());
+            ctx.itemClick("Movement Direction/Color/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.movement_direction.color, current.movement_direction.color);
+
+            ctx.itemInputValueFloat("Movement Direction/Length", 123);
+            try testing.expectEqual(123, current.movement_direction.length);
+            ctx.itemClick("Movement Direction/Length/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.movement_direction.length, current.movement_direction.length);
+
+            ctx.itemInputValueFloat("Movement Direction/Thickness", 123);
+            try testing.expectEqual(123, current.movement_direction.thickness);
+            ctx.itemClick("Movement Direction/Thickness/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.movement_direction.thickness, current.movement_direction.thickness);
+
+            ctx.itemInputValueFloat("Movement Direction/Height", 123);
+            try testing.expectEqual(123, current.movement_direction.height);
+            ctx.itemClick("Movement Direction/Height/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.movement_direction.height, current.movement_direction.height);
         }
     };
     Test.window = .init(testing.allocator);
