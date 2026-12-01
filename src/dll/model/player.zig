@@ -74,6 +74,7 @@ pub const Player = struct {
     crushing: ?model.Crushing = null,
     can_interact: ?bool = null,
     can_move: ?bool = null,
+    starting_side_movement: ?bool = null,
     throw_escape: ?model.ThrowEscape = null,
     input: ?model.Input = null,
     effective_input: ?model.Input = null,

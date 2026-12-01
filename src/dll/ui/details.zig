@@ -430,6 +430,16 @@ pub const Details = struct {
         null,
         drawYesNo,
     ) = .{},
+    starting_side_movement: Row(
+        "Starting Side Movement",
+        \\Whether the player is in the first frames of a sideways movement.
+        \\It normally occurs during sidesteps, side walks, side rolls and attacks with built-in sideways movement.
+        \\Opponent's attacks with side movement realignment react to it.
+    ,
+        bool,
+        null,
+        drawYesNo,
+    ) = .{},
     throw_escape_phase: Row(
         "Throw Escape Phase",
         \\One of the following:
@@ -657,6 +667,7 @@ pub const Details = struct {
         self.realignment_budget.processFrame(s, c1.realignment_budget, c2.realignment_budget);
         self.can_interact.processFrame(s, c1.can_interact, c2.can_interact);
         self.can_move.processFrame(s, c1.can_move, c2.can_move);
+        self.starting_side_movement.processFrame(s, c1.starting_side_movement, c2.starting_side_movement);
         self.throw_escape_phase.processFrame(
             s,
             if (c1.throw_escape) |*t| t.phase else null,
@@ -3583,6 +3594,42 @@ test "should draw can move correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .can_move = true },
                 .{ .can_move = false },
+            } });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Yes");
+            try ctx.expectItemExists("cell_2/No");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw starting side movement correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Starting Side Movement");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .starting_side_movement = null },
+                .{ .starting_side_movement = false },
+            } });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/---");
+            try ctx.expectItemExists("cell_2/No");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .starting_side_movement = true },
+                .{ .starting_side_movement = false },
             } });
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Yes");
