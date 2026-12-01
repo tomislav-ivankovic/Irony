@@ -84,7 +84,7 @@ pub const Player = struct {
     max_health: ?u32 = null,
     rage: ?model.Rage = null,
     heat: ?model.Heat = null,
-    rotation: ?f32 = null,
+    body_rotation: ?f32 = null,
     realignment: ?model.Realignment = null,
     realignment_budget: ?model.RealignmentBudget = null,
     hurt_cylinders: ?model.HurtCylinders = null,
@@ -95,6 +95,7 @@ pub const Player = struct {
 
     const Self = @This();
     pub const field_aliases: sdk.misc.FieldAliases(Self) = .{
+        .body_rotation = &.{"rotation"},
         .player_colliders = &.{"collision_spheres"},
     };
 
@@ -284,13 +285,13 @@ pub const Player = struct {
         return other_position.distanceTo(self_position) - max_self_projection - max_other_projection;
     }
 
-    pub fn getAngleTo(self: *const Self, other: *const Self) ?f32 {
+    pub fn getAngleToBody(self: *const Self, other: *const Self) ?f32 {
         const self_position = self.getPosition() orelse return null;
         const other_position = other.getPosition() orelse return null;
-        const other_rotation = other.rotation orelse return null;
+        const other_body_rotation = other.body_rotation orelse return null;
         const difference_2d = self_position.swizzle("xy").subtract(other_position.swizzle("xy"));
         const difference_rotation = std.math.atan2(difference_2d.y(), difference_2d.x());
-        return std.math.wrap(other_rotation - difference_rotation, std.math.pi);
+        return std.math.wrap(other_body_rotation - difference_rotation, std.math.pi);
     }
 
     pub fn getDistanceToWall(self: *const Self, other: *const Self, walls: []const model.Wall) ?f32 {
@@ -821,48 +822,48 @@ test "Player.getDistanceTo should return correct value" {
     try testing.expectEqual(null, player_4.getDistanceTo(&player_1));
 }
 
-test "Player.getAngleTo should return correct value" {
+test "Player.getAngleToBody should return correct value" {
     const player_1 = Player{
         .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0.0 }),
-        .rotation = 0,
+        .body_rotation = 0,
     };
     const player_2 = Player{
         .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 0, 0 }), .radius = 0.0 }),
-        .rotation = -std.math.pi,
+        .body_rotation = -std.math.pi,
     };
     const player_3 = Player{
         .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
-        .rotation = -std.math.pi,
+        .body_rotation = -std.math.pi,
     };
     const player_4 = Player{
         .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 1, 0 }), .radius = 0.0 }),
-        .rotation = null,
+        .body_rotation = null,
     };
 
-    try testing.expect(player_2.getAngleTo(&player_1) != null);
-    try testing.expect(player_3.getAngleTo(&player_1) != null);
-    try testing.expect(player_4.getAngleTo(&player_1) != null);
-    try testing.expectApproxEqAbs(0.0, player_2.getAngleTo(&player_1).?, 0.000001);
-    try testing.expectApproxEqAbs(-0.5 * std.math.pi, player_3.getAngleTo(&player_1).?, 0.000001);
-    try testing.expectApproxEqAbs(-0.25 * std.math.pi, player_4.getAngleTo(&player_1).?, 0.000001);
+    try testing.expect(player_2.getAngleToBody(&player_1) != null);
+    try testing.expect(player_3.getAngleToBody(&player_1) != null);
+    try testing.expect(player_4.getAngleToBody(&player_1) != null);
+    try testing.expectApproxEqAbs(0.0, player_2.getAngleToBody(&player_1).?, 0.000001);
+    try testing.expectApproxEqAbs(-0.5 * std.math.pi, player_3.getAngleToBody(&player_1).?, 0.000001);
+    try testing.expectApproxEqAbs(-0.25 * std.math.pi, player_4.getAngleToBody(&player_1).?, 0.000001);
 
-    try testing.expect(player_1.getAngleTo(&player_2) != null);
-    try testing.expect(player_3.getAngleTo(&player_2) != null);
-    try testing.expect(player_4.getAngleTo(&player_2) != null);
-    try testing.expectApproxEqAbs(0.0, player_1.getAngleTo(&player_2).?, 0.000001);
-    try testing.expectApproxEqAbs(0.25 * std.math.pi, player_3.getAngleTo(&player_2).?, 0.000001);
-    try testing.expectApproxEqAbs(0.5 * std.math.pi, player_4.getAngleTo(&player_2).?, 0.000001);
+    try testing.expect(player_1.getAngleToBody(&player_2) != null);
+    try testing.expect(player_3.getAngleToBody(&player_2) != null);
+    try testing.expect(player_4.getAngleToBody(&player_2) != null);
+    try testing.expectApproxEqAbs(0.0, player_1.getAngleToBody(&player_2).?, 0.000001);
+    try testing.expectApproxEqAbs(0.25 * std.math.pi, player_3.getAngleToBody(&player_2).?, 0.000001);
+    try testing.expectApproxEqAbs(0.5 * std.math.pi, player_4.getAngleToBody(&player_2).?, 0.000001);
 
-    try testing.expect(player_1.getAngleTo(&player_3) != null);
-    try testing.expect(player_2.getAngleTo(&player_3) != null);
-    try testing.expect(player_4.getAngleTo(&player_3) != null);
-    try testing.expectApproxEqAbs(-0.5 * std.math.pi, player_1.getAngleTo(&player_3).?, 0.000001);
-    try testing.expectApproxEqAbs(-0.75 * std.math.pi, player_2.getAngleTo(&player_3).?, 0.000001);
-    try testing.expectApproxEqAbs(-std.math.pi, player_4.getAngleTo(&player_3).?, 0.000001);
+    try testing.expect(player_1.getAngleToBody(&player_3) != null);
+    try testing.expect(player_2.getAngleToBody(&player_3) != null);
+    try testing.expect(player_4.getAngleToBody(&player_3) != null);
+    try testing.expectApproxEqAbs(-0.5 * std.math.pi, player_1.getAngleToBody(&player_3).?, 0.000001);
+    try testing.expectApproxEqAbs(-0.75 * std.math.pi, player_2.getAngleToBody(&player_3).?, 0.000001);
+    try testing.expectApproxEqAbs(-std.math.pi, player_4.getAngleToBody(&player_3).?, 0.000001);
 
-    try testing.expectEqual(null, player_1.getAngleTo(&player_4));
-    try testing.expectEqual(null, player_2.getAngleTo(&player_4));
-    try testing.expectEqual(null, player_3.getAngleTo(&player_4));
+    try testing.expectEqual(null, player_1.getAngleToBody(&player_4));
+    try testing.expectEqual(null, player_2.getAngleToBody(&player_4));
+    try testing.expectEqual(null, player_3.getAngleToBody(&player_4));
 }
 
 test "Player.getAngleToWall should return correct value" {

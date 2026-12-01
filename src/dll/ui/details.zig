@@ -542,9 +542,9 @@ pub const Details = struct {
         drawF32Div100,
     ) = .{},
     angle_to_opponent: Row(
-        "Angle To Opponent [°]",
-        \\Angle between the line that connects player's and opponent's centroid floor projections and opponent's
-        \\look direction.
+        "Angle To Opponent's Body [°]",
+        \\Angle between the line that connects player's and opponent's centroid floor projections and the direction
+        \\opponent's body is facing.
         \\Negative value indicates player being on the left side of the opponent.
         \\Positive value indicates player being on the right side of the opponent.
     ,
@@ -703,7 +703,7 @@ pub const Details = struct {
         self.effective_input.processFrame(s, c1.effective_input, c2.effective_input);
         self.in_special_style.processFrame(s, c1.in_special_style, c2.in_special_style);
         self.distance_to_opponent.processFrame(s, c1.getDistanceTo(c2), c2.getDistanceTo(c1));
-        self.angle_to_opponent.processFrame(s, c1.getAngleTo(c2), c2.getAngleTo(c1));
+        self.angle_to_opponent.processFrame(s, c1.getAngleToBody(c2), c2.getAngleToBody(c1));
         self.distance_to_wall.processFrame(
             s,
             c1.getDistanceToWall(c2, frame.walls.asSlice()),
@@ -3928,7 +3928,7 @@ test "should draw angle to opponent correctly" {
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef("Window/table/Angle To Opponent [°]");
+            ctx.setRef("Window/table/Angle To Opponent's Body [°]");
 
             details.processFrame(&settings, &.{ .players = .{ .{}, .{} } });
             ctx.yield(1);
@@ -3941,14 +3941,14 @@ test "should draw angle to opponent correctly" {
                         .center = .fromArray(.{ -1, 0, 0 }),
                         .radius = 0.0,
                     }),
-                    .rotation = 0,
+                    .body_rotation = 0,
                 },
                 .{
                     .player_colliders = .initFill(.{
                         .center = .fromArray(.{ 1, 0, 0 }),
                         .radius = 0.0,
                     }),
-                    .rotation = 0.5 * std.math.pi,
+                    .body_rotation = 0.5 * std.math.pi,
                 },
             } });
             ctx.yield(1);

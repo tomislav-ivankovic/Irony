@@ -387,7 +387,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 } else null,
                 .rage = captureRage(state, player),
                 .heat = captureHeat(player),
-                .rotation = if (player) |p| p.rotation.convert() else null,
+                .body_rotation = if (player) |p| p.body_rotation.convert() else null,
                 .realignment = realignment,
                 .realignment_budget = captureRealignmentBudget(&state.realignment_state, player, realignment),
                 .hurt_cylinders = captureHurtCylinders(player),
@@ -3410,18 +3410,18 @@ test "should capture heat correctly in T8" {
     try testing.expectEqual(null, frame_2.getPlayerById(.player_2).heat);
 }
 
-test "should capture player rotation correctly" {
+test "should capture player body rotation correctly" {
     const gm = game.Memory(.t8).testingInit;
     var capturer = Capturer(.t8){};
     const frame = capturer.captureFrame(&gm(.{
         .player_1 = &.{
-            .rotation = .fromConverted(0.75 * std.math.pi),
+            .body_rotation = .fromConverted(0.75 * std.math.pi),
         },
         .player_2 = null,
     }));
-    try testing.expect(frame.getPlayerById(.player_1).rotation != null);
-    try testing.expectApproxEqAbs(0.75 * std.math.pi, frame.getPlayerById(.player_1).rotation.?, 0.0001);
-    try testing.expectEqual(null, frame.getPlayerById(.player_2).rotation);
+    try testing.expect(frame.getPlayerById(.player_1).body_rotation != null);
+    try testing.expectApproxEqAbs(0.75 * std.math.pi, frame.getPlayerById(.player_1).body_rotation.?, 0.0001);
+    try testing.expectEqual(null, frame.getPlayerById(.player_2).body_rotation);
 }
 
 test "should capture realignment correctly in T7" {

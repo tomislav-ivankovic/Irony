@@ -42,7 +42,7 @@ pub const MoveMeasurer = struct {
         }
         state.* = .{
             .range_reference_point = findReferencePoint(state, player),
-            .range_reference_rotation = player.rotation,
+            .range_reference_rotation = player.body_rotation,
             .recovery_range = if (state.attack_range != null) state.recovery_range else null,
         };
     }
@@ -78,9 +78,9 @@ pub const MoveMeasurer = struct {
 
     fn findReferencePoint(state: *const PlayerState, player: *const model.Player) ?sdk.math.Vec2 {
         const position = if (player.getPosition()) |p| p.swizzle("xy") else return null;
-        const rotation = player.rotation orelse return null;
+        const body_rotation = player.body_rotation orelse return null;
         const cylinders = state.previous_frame_hurt_cylinders orelse return null;
-        const direction = sdk.math.Vec2.plus_x.rotateZ(rotation);
+        const direction = sdk.math.Vec2.plus_x.rotateZ(body_rotation);
         var max_projection = -std.math.inf(f32);
         for (&cylinders.values) |*hurt_cylinder| {
             const cylinder = hurt_cylinder.cylinder;
@@ -154,7 +154,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
                 .animation_frame = 99,
                 .animation_total_frames = 99,
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0.0 }),
-                .rotation = std.math.pi,
+                .body_rotation = std.math.pi,
                 .hurt_cylinders = hurtCylinders(0),
                 .hit_lines = .empty,
             },
@@ -173,7 +173,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
                 .animation_frame = 1,
                 .animation_total_frames = 5,
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
-                .rotation = 0.5 * std.math.pi,
+                .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(1),
                 .hit_lines = .empty,
             },
@@ -192,7 +192,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
                 .animation_frame = 2,
                 .animation_total_frames = 5,
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 2, 0 }), .radius = 0.0 }),
-                .rotation = 0.5 * std.math.pi,
+                .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(2),
                 .hit_lines = .fromArray(.{
                     model.HitLine{
@@ -222,7 +222,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
                 .animation_frame = 3,
                 .animation_total_frames = 5,
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 3, 0 }), .radius = 0.0 }),
-                .rotation = 0.5 * std.math.pi,
+                .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(3),
                 .hit_lines = .fromArray(.{
                     model.HitLine{
@@ -247,7 +247,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
                 .animation_frame = 4,
                 .animation_total_frames = 5,
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 2, 0 }), .radius = 0.0 }),
-                .rotation = 0.5 * std.math.pi,
+                .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(2),
                 .hit_lines = .empty,
             },
@@ -266,7 +266,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
                 .animation_frame = 5,
                 .animation_total_frames = 5,
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
-                .rotation = 0.5 * std.math.pi,
+                .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(1),
                 .hit_lines = .empty,
             },
@@ -285,7 +285,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
                 .animation_frame = 1,
                 .animation_total_frames = 2,
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
-                .rotation = 0.5 * std.math.pi,
+                .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(1),
                 .hit_lines = .empty,
             },
@@ -304,7 +304,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
                 .animation_frame = 2,
                 .animation_total_frames = 2,
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
-                .rotation = 0.5 * std.math.pi,
+                .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(1),
                 .hit_lines = .empty,
             },
@@ -323,7 +323,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
                 .animation_frame = 1,
                 .animation_total_frames = 99,
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
-                .rotation = 0.5 * std.math.pi,
+                .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(1),
                 .hit_lines = .empty,
             },

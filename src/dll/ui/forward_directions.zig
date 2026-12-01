@@ -19,10 +19,10 @@ pub fn drawForwardDirections(
         }
         const player = frame.getPlayerById(player_id);
         const position = player.getPosition() orelse continue;
-        const rotation = player.rotation orelse continue;
+        const body_rotation = player.body_rotation orelse continue;
         const floor_z = frame.floor_z orelse position.z();
         const floor_position = position.swizzle("xy").extend(floor_z + player_settings.height);
-        const delta = sdk.math.Vec3.plus_x.scale(player_settings.length).rotateZ(rotation);
+        const delta = sdk.math.Vec3.plus_x.scale(player_settings.length).rotateZ(body_rotation);
         const line = sdk.math.LineSegment3{
             .point_1 = floor_position,
             .point_2 = floor_position.add(delta),
@@ -62,11 +62,11 @@ test "should draw lines correctly when direction is top" {
         .players = .{
             .{
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
-                .rotation = 0,
+                .body_rotation = 0,
             },
             .{
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
-                .rotation = 0.5 * std.math.pi,
+                .body_rotation = 0.5 * std.math.pi,
             },
         },
     };
@@ -114,11 +114,11 @@ test "should not draw anything when shapes are 2D and direction is not top" {
         .players = .{
             .{
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
-                .rotation = 0,
+                .body_rotation = 0,
             },
             .{
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
-                .rotation = 0,
+                .body_rotation = 0,
             },
         },
     };
@@ -145,11 +145,11 @@ test "should not draw the line for the player disabled in settings" {
         .players = .{
             .{
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
-                .rotation = 0,
+                .body_rotation = 0,
             },
             .{
                 .player_colliders = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
-                .rotation = 0,
+                .body_rotation = 0,
             },
         },
     };
