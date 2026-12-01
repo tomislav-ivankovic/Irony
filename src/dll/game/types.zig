@@ -716,6 +716,7 @@ pub fn Player(comptime game_id: build_info.Game) type {
         .t7 => sdk.memory.StructWithOffsets(null, &.{
             field(0x0004, "id", PlayerId, &.player_1),
             field(0x00D8, "character_id", u32, &0),
+            field(0x00EE, "movement_rotation", Rotation, &.fromRaw(0)),
             field(0x0130, "transform_matrix", Transform, &.fromRaw(.identity)),
             field(0x01B0, "floor_z", FloorZ, &.fromRaw(0)),
             field(0x01BE, "body_rotation", Rotation, &.fromRaw(0)),
@@ -758,6 +759,7 @@ pub fn Player(comptime game_id: build_info.Game) type {
         .t8 => sdk.memory.StructWithOffsets(null, &.{
             field(0x0004, "id", PlayerId, &.player_1),
             field(0x0168, "character_id", u32, &0),
+            field(0x017E, "movement_rotation", Rotation, &.fromRaw(0)),
             field(0x0200, "transform_matrix", Transform, &.fromRaw(.identity)),
             field(0x0354, "floor_z", FloorZ, &.fromRaw(0)),
             field(0x0376, "body_rotation", Rotation, &.fromRaw(0)),

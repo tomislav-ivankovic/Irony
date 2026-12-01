@@ -85,6 +85,7 @@ pub const Player = struct {
     rage: ?model.Rage = null,
     heat: ?model.Heat = null,
     body_rotation: ?f32 = null,
+    movement_rotation: ?f32 = null,
     realignment: ?model.Realignment = null,
     realignment_budget: ?model.RealignmentBudget = null,
     hurt_cylinders: ?model.HurtCylinders = null,
