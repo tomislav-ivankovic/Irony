@@ -12,11 +12,17 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
         const Self = @This();
         pub const PlayerState = struct {
             rage_state: RageState = .{},
+            realignment_state: RealignmentState = .{},
             projectile_state: ProjectileState = .{},
         };
         const RageState = struct {
             previous_frames_since_round_start: u32 = 0,
             was_in_rage_this_round: bool = false,
+        };
+        const RealignmentState = struct {
+            previous_animation_id: ?u32 = null,
+            previous_animation_frame: ?u32 = null,
+            limit: ?f32 = null,
         };
         const ProjectileState = struct {
             next_id: u32 = 0,
@@ -348,6 +354,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
             functions: *const game.Memory(game_id).Functions,
         ) model.Player {
             updateRageState(state, player);
+            const realignment = captureRealignment(player);
             const captured_player = model.Player{
                 .name = capturePlayerName(info),
                 .rounds_won = if (match) |m| m.rounds_won else null,
@@ -380,6 +387,8 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 .rage = captureRage(state, player),
                 .heat = captureHeat(player),
                 .rotation = if (player) |p| p.rotation.convert() else null,
+                .realignment = realignment,
+                .realignment_budget = captureRealignmentBudget(&state.realignment_state, player, realignment),
                 .hurt_cylinders = captureHurtCylinders(player),
                 .player_colliders = capturePlayerColliders(player),
                 .wall_colliders = captureWallColliders(player, wall_collider_radii, functions),
@@ -740,6 +749,110 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
             } else {
                 return .available;
             }
+        }
+
+        fn captureRealignment(player_maybe: ?*const GamePlayer) ?model.Realignment {
+            const player = player_maybe orelse return null;
+            return switch (player.realignment_mode) {
+                .face_movement => .face_movement,
+                .homing_front_or_back_with_movement => .homing_front_or_back_with_movement,
+                .homing => .homing,
+                .standard => .standard,
+                .standard_with_movement, .standard_with_movement_6 => .standard_with_movement,
+                .standard_half => .standard_half,
+                .slow => .slow,
+                .standard_back => .standard_back,
+                .standard_half_back => .standard_half_back,
+                .post_active => .post_active,
+                .gradual_front_or_back_5 => .gradual_front_or_back_5,
+                .gradual_front_or_back_10 => .gradual_front_or_back_10,
+                .gradual_12 => .gradual_12,
+                .gradual_front_or_back_8_with_movement_far => .gradual_front_or_back_8_with_movement_far,
+                .arc_front_or_back_25 => .arc_front_or_back_25,
+                .finished => .finished,
+                .proportional_1_40th => .proportional_1_40th,
+                .proportional_1_30th => .proportional_1_30th,
+                .proportional_1_20th => .proportional_1_20th,
+                .proportional_1_10th => .proportional_1_10th,
+                .proportional_1_5th => .proportional_1_5th,
+                .proportional_by_distance => .proportional_by_distance,
+                .proportional_offset_1_40th => .proportional_offset_1_40th,
+                .proportional_offset_1_30th => .proportional_offset_1_30th,
+                .proportional_offset_1_20th => .proportional_offset_1_20th,
+                .proportional_offset_1_10th => .proportional_offset_1_10th,
+                .proportional_offset_1_5th => .proportional_offset_1_5th,
+                .proportional_offset_by_distance => .proportional_offset_by_distance,
+                .capped_3_tracks_side_movement => .capped_3_tracks_side_movement,
+                .capped_4_tracks_side_movement => .capped_4_tracks_side_movement,
+                .capped_7_tracks_side_movement => .capped_7_tracks_side_movement,
+                .capped_14_tracks_side_movement => .capped_14_tracks_side_movement,
+                .capped_23_tracks_side_movement => .capped_23_tracks_side_movement,
+                .capped_3 => .capped_3,
+                .capped_4 => .capped_4,
+                .capped_7 => .capped_7,
+                .capped_14 => .capped_14,
+                .capped_23 => .capped_23,
+                .capped_3_with_movement_tracks_side_movement => .capped_3_with_movement_tracks_side_movement,
+                .capped_4_with_movement_tracks_side_movement => .capped_4_with_movement_tracks_side_movement,
+                .capped_7_with_movement_tracks_side_movement => .capped_7_with_movement_tracks_side_movement,
+                .capped_14_with_movement_tracks_side_movement => .capped_14_with_movement_tracks_side_movement,
+                .capped_23_with_movement_tracks_side_movement => .capped_23_with_movement_tracks_side_movement,
+                .capped_3_with_movement => .capped_3_with_movement,
+                .capped_4_with_movement => .capped_4_with_movement,
+                .capped_7_with_movement => .capped_7_with_movement,
+                .capped_14_with_movement => .capped_14_with_movement,
+                .capped_23_with_movement => .capped_23_with_movement,
+                .face_world_origin => .face_world_origin,
+                .no_turn_10, .no_turn_33, .no_turn_34, .no_turn_35 => .none,
+                // T7 has no case for these modes, so they don't turn.
+                .slow_plus => switch (game_id) {
+                    .t7 => .none,
+                    .t8 => .slow_plus,
+                },
+                .one_sided_left => switch (game_id) {
+                    .t7 => .none,
+                    .t8 => .one_sided_left,
+                },
+                .one_sided_right => switch (game_id) {
+                    .t7 => .none,
+                    .t8 => .one_sided_right,
+                },
+                _ => null,
+            };
+        }
+
+        fn captureRealignmentBudget(
+            state: *RealignmentState,
+            player_maybe: ?*const GamePlayer,
+            realignment: ?model.Realignment,
+        ) ?model.RealignmentBudget {
+            const player = player_maybe orelse {
+                state.* = .{};
+                return null;
+            };
+            const animation_id: u32 = player.animation_id;
+            const animation_frame: u32 = player.animation_frame;
+            defer {
+                state.previous_animation_id = animation_id;
+                state.previous_animation_frame = animation_frame;
+            }
+            const is_same_move = state.previous_animation_id == animation_id and
+                if (state.previous_animation_frame) |previous| animation_frame >= previous else false;
+            if (!is_same_move) {
+                state.limit = null;
+            }
+            // The game switches to a mode without a limit on the same tick the limit gets reached.
+            // So the limit is kept until the move changes, otherwise the reached limit would never get captured.
+            if (realignment) |r| {
+                if (r.getBudgetLimit()) |limit| {
+                    state.limit = limit;
+                }
+            }
+            const limit = state.limit orelse return null;
+            return .{
+                .used = player.realignment_used.convert(),
+                .limit = limit,
+            };
         }
 
         fn captureHurtCylinders(player_maybe: ?*const GamePlayer) ?model.HurtCylinders {
@@ -3291,6 +3404,183 @@ test "should capture player rotation correctly" {
     try testing.expect(frame.getPlayerById(.player_1).rotation != null);
     try testing.expectApproxEqAbs(0.75 * std.math.pi, frame.getPlayerById(.player_1).rotation.?, 0.0001);
     try testing.expectEqual(null, frame.getPlayerById(.player_2).rotation);
+}
+
+test "should capture realignment correctly in T7" {
+    const gm = game.Memory(.t7).testingInit;
+    var capturer = Capturer(.t7){};
+    const frame_1 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = .homing },
+        .player_2 = &.{ .realignment_mode = .one_sided_right },
+    }));
+    const frame_2 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = @enumFromInt(0x39) },
+        .player_2 = null,
+    }));
+    try testing.expectEqual(model.Realignment.homing, frame_1.getPlayerById(.player_1).realignment);
+    try testing.expectEqual(model.Realignment.none, frame_1.getPlayerById(.player_2).realignment);
+    try testing.expectEqual(null, frame_2.getPlayerById(.player_1).realignment);
+    try testing.expectEqual(null, frame_2.getPlayerById(.player_2).realignment);
+}
+
+test "should capture realignment correctly in T8" {
+    const gm = game.Memory(.t8).testingInit;
+    var capturer = Capturer(.t8){};
+    const frame_1 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = .standard_half_back },
+        .player_2 = &.{ .realignment_mode = .one_sided_right },
+    }));
+    const frame_2 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = .capped_14_with_movement_tracks_side_movement },
+        .player_2 = &.{ .realignment_mode = .proportional_offset_by_distance },
+    }));
+    const frame_3 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = .standard_with_movement_6 },
+        .player_2 = &.{ .realignment_mode = .slow_plus },
+    }));
+    const frame_4 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = .no_turn_33 },
+        .player_2 = &.{ .realignment_mode = .no_turn_10 },
+    }));
+    const frame_5 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = .face_movement },
+        .player_2 = &.{ .realignment_mode = .finished },
+    }));
+    const frame_6 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = @enumFromInt(0x39) },
+        .player_2 = null,
+    }));
+    try testing.expectEqual(model.Realignment.standard_half_back, frame_1.getPlayerById(.player_1).realignment);
+    try testing.expectEqual(model.Realignment.one_sided_right, frame_1.getPlayerById(.player_2).realignment);
+    try testing.expectEqual(
+        model.Realignment.capped_14_with_movement_tracks_side_movement,
+        frame_2.getPlayerById(.player_1).realignment,
+    );
+    try testing.expectEqual(model.Realignment.proportional_offset_by_distance, frame_2.getPlayerById(.player_2).realignment);
+    try testing.expectEqual(model.Realignment.standard_with_movement, frame_3.getPlayerById(.player_1).realignment);
+    try testing.expectEqual(model.Realignment.slow_plus, frame_3.getPlayerById(.player_2).realignment);
+    try testing.expectEqual(model.Realignment.none, frame_4.getPlayerById(.player_1).realignment);
+    try testing.expectEqual(model.Realignment.none, frame_4.getPlayerById(.player_2).realignment);
+    try testing.expectEqual(model.Realignment.face_movement, frame_5.getPlayerById(.player_1).realignment);
+    try testing.expectEqual(model.Realignment.finished, frame_5.getPlayerById(.player_2).realignment);
+    try testing.expectEqual(null, frame_6.getPlayerById(.player_1).realignment);
+    try testing.expectEqual(null, frame_6.getPlayerById(.player_2).realignment);
+}
+
+test "should capture realignment budget limit depending on realignment mode" {
+    const gm = game.Memory(.t8).testingInit;
+    var capturer = Capturer(.t8){};
+    const frame = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = .homing_front_or_back_with_movement, .realignment_used = .fromConverted(-0.5) },
+        .player_2 = &.{ .realignment_mode = .slow, .realignment_used = .fromConverted(0.25) },
+    }));
+    const budget_1 = frame.getPlayerById(.player_1).realignment_budget orelse return error.TestUnexpectedResult;
+    const budget_2 = frame.getPlayerById(.player_2).realignment_budget orelse return error.TestUnexpectedResult;
+    try testing.expectApproxEqAbs(-0.5, budget_1.used, 0.001);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(180.0), budget_1.limit, 0.001);
+    try testing.expectApproxEqAbs(0.25, budget_2.used, 0.001);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(20.0), budget_2.limit, 0.001);
+}
+
+test "should capture realignment budget as null when realignment mode has no limit" {
+    const gm = game.Memory(.t8).testingInit;
+    var capturer = Capturer(.t8){};
+    const frame = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = .proportional_1_10th, .realignment_used = .fromConverted(0.5) },
+        .player_2 = null,
+    }));
+    try testing.expectEqual(null, frame.getPlayerById(.player_1).realignment_budget);
+    try testing.expectEqual(null, frame.getPlayerById(.player_2).realignment_budget);
+}
+
+test "should capture realignment budget as null for T8 only realignment modes in T7" {
+    const gm = game.Memory(.t7).testingInit;
+    var capturer = Capturer(.t7){};
+    const frame = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = .slow_plus, .realignment_used = .fromConverted(0.5) },
+        .player_2 = &.{ .realignment_mode = .one_sided_left, .realignment_used = .fromConverted(0.5) },
+    }));
+    try testing.expectEqual(null, frame.getPlayerById(.player_1).realignment_budget);
+    try testing.expectEqual(null, frame.getPlayerById(.player_2).realignment_budget);
+}
+
+test "should keep realignment budget limit until the move changes" {
+    const gm = game.Memory(.t8).testingInit;
+    var capturer = Capturer(.t8){};
+    const frame_1 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_id = 10,
+            .animation_frame = 5,
+            .realignment_mode = .standard,
+            .realignment_used = .fromConverted(0.25),
+        },
+        .player_2 = null,
+    }));
+    const frame_2 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_id = 10,
+            .animation_frame = 6,
+            .realignment_mode = .post_active,
+            .realignment_used = .fromConverted(0.5),
+        },
+        .player_2 = null,
+    }));
+    const frame_3 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_id = 10,
+            .animation_frame = 7,
+            .realignment_mode = .slow,
+            .realignment_used = .fromConverted(0.5),
+        },
+        .player_2 = null,
+    }));
+    const frame_4 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_id = 20,
+            .animation_frame = 8,
+            .realignment_mode = .post_active,
+            .realignment_used = .fromConverted(0),
+        },
+        .player_2 = null,
+    }));
+    const frame_5 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_id = 20,
+            .animation_frame = 9,
+            .realignment_mode = .standard,
+            .realignment_used = .fromConverted(0.25),
+        },
+        .player_2 = null,
+    }));
+    const frame_6 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_id = 20,
+            .animation_frame = 1,
+            .realignment_mode = .finished,
+            .realignment_used = .fromConverted(0),
+        },
+        .player_2 = null,
+    }));
+
+    const budget_1 = frame_1.getPlayerById(.player_1).realignment_budget orelse return error.TestUnexpectedResult;
+    try testing.expectApproxEqAbs(0.25, budget_1.used, 0.001);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(120.0), budget_1.limit, 0.001);
+
+    const budget_2 = frame_2.getPlayerById(.player_1).realignment_budget orelse return error.TestUnexpectedResult;
+    try testing.expectApproxEqAbs(0.5, budget_2.used, 0.001);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(120.0), budget_2.limit, 0.001);
+
+    const budget_3 = frame_3.getPlayerById(.player_1).realignment_budget orelse return error.TestUnexpectedResult;
+    try testing.expectApproxEqAbs(0.5, budget_3.used, 0.001);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(20.0), budget_3.limit, 0.001);
+
+    try testing.expectEqual(null, frame_4.getPlayerById(.player_1).realignment_budget);
+
+    const budget_5 = frame_5.getPlayerById(.player_1).realignment_budget orelse return error.TestUnexpectedResult;
+    try testing.expectApproxEqAbs(0.25, budget_5.used, 0.001);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(120.0), budget_5.limit, 0.001);
+
+    try testing.expectEqual(null, frame_6.getPlayerById(.player_1).realignment_budget);
 }
 
 test "should capture hurt cylinders correctly" {
