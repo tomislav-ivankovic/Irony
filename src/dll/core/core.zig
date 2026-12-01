@@ -53,7 +53,11 @@ pub const Core = struct {
         game_memory: *const game.Memory(build_info.game),
         input_override: *game.InputOverride,
         context: anytype,
-        processFrame: *const fn (context: @TypeOf(context), frame: *const model.Frame) void,
+        processFrame: *const fn (
+            context: @TypeOf(context),
+            frame: *const model.Frame,
+            previous_frame: ?*const model.Frame,
+        ) void,
     ) void {
         if (!self.frame_detector.detect(build_info.game, game_memory)) {
             return;
@@ -75,7 +79,11 @@ pub const Core = struct {
         game_memory_maybe: ?*const game.Memory(build_info.game),
         camera_override: *?model.Camera,
         context: anytype,
-        processFrame: *const fn (context: @TypeOf(context), frame: *const model.Frame) void,
+        processFrame: *const fn (
+            context: @TypeOf(context),
+            frame: *const model.Frame,
+            previous_frame: ?*const model.Frame,
+        ) void,
     ) void {
         self.automation.update(&self.controller);
         self.controller.update(delta_time, context, processFrame);

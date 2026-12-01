@@ -188,7 +188,7 @@ pub const EventBus = struct {
         }
     }
 
-    fn processFrame(self: *Self, frame: *const model.Frame) void {
+    fn processFrame(self: *Self, frame: *const model.Frame, _: ?*const model.Frame) void {
         const settings = self.settings_task.peek() orelse return;
         self.ui.processFrame(settings, frame);
     }

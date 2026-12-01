@@ -25,7 +25,8 @@ pub const Controller = struct {
         save: Save,
 
         pub const Live = struct {
-            frame: model.Frame,
+            current_frame: ?model.Frame = null,
+            previous_frame: ?model.Frame = null,
         };
         pub const Record = struct {
             segment_start_index: usize,
@@ -75,7 +76,7 @@ pub const Controller = struct {
         return .{
             .allocator = allocator,
             .recording = .empty,
-            .mode = .{ .live = .{ .frame = .{} } },
+            .mode = .{ .live = .{} },
             .playback_speed = 1.0,
             .file_path = .empty,
             .contains_unsaved_changes = false,
@@ -92,13 +93,19 @@ pub const Controller = struct {
         self: *Self,
         frame: *const model.Frame,
         context: anytype,
-        onFrameChange: ?*const fn (context: @TypeOf(context), frame: *const model.Frame) void,
+        onFrameChange: ?*const fn (
+            context: @TypeOf(context),
+            frame: *const model.Frame,
+            previous_frame: ?*const model.Frame,
+        ) void,
     ) void {
         switch (self.mode) {
             .live => |*state| {
-                state.frame = frame.*;
+                state.previous_frame = state.current_frame;
+                state.current_frame = frame.*;
                 if (onFrameChange) |callback| {
-                    callback(context, &state.frame);
+                    const previous_frame = if (state.previous_frame) |*f| f else null;
+                    callback(context, &state.current_frame.?, previous_frame);
                 }
             },
             .record => |*state| {
@@ -109,7 +116,8 @@ pub const Controller = struct {
                 };
                 self.contains_unsaved_changes = true;
                 if (onFrameChange) |callback| {
-                    callback(context, &state.segment.items[state.segment.items.len - 1]);
+                    const index = state.segment_start_index + state.segment.items.len - 1;
+                    callback(context, &state.segment.items[state.segment.items.len - 1], self.getPreviousFrameOf(index));
                 }
             },
             else => {},
@@ -120,7 +128,11 @@ pub const Controller = struct {
         self: *Self,
         delta_time: f32,
         context: anytype,
-        onFrameChange: ?*const fn (context: @TypeOf(context), frame: *const model.Frame) void,
+        onFrameChange: ?*const fn (
+            context: @TypeOf(context),
+            frame: *const model.Frame,
+            previous_frame: ?*const model.Frame,
+        ) void,
     ) void {
         switch (self.mode) {
             .pause => |*state| self.processUnprocessedFrames(
@@ -175,7 +187,7 @@ pub const Controller = struct {
                     } };
                 } else {
                     self.cleanUpModeState();
-                    self.mode = .{ .live = .{ .frame = .{} } };
+                    self.mode = .{ .live = .{} };
                 }
             },
             .save => |*state| if (state.task.peek() != null) {
@@ -187,7 +199,7 @@ pub const Controller = struct {
                     } };
                 } else {
                     self.cleanUpModeState();
-                    self.mode = .{ .live = .{ .frame = .{} } };
+                    self.mode = .{ .live = .{} };
                 }
             },
             else => {},
@@ -199,7 +211,11 @@ pub const Controller = struct {
         unprocessed_frames_start: *?usize,
         target_frame_index: usize,
         context: anytype,
-        onFrameChange: ?*const fn (context: @TypeOf(context), frame: *const model.Frame) void,
+        onFrameChange: ?*const fn (
+            context: @TypeOf(context),
+            frame: *const model.Frame,
+            previous_frame: ?*const model.Frame,
+        ) void,
     ) void {
         defer unprocessed_frames_start.* = null;
         const callback = onFrameChange orelse return;
@@ -208,7 +224,7 @@ pub const Controller = struct {
             index = @max(index, target_frame_index -| max_number_of_unprocessed_frames);
             while (index <= target_frame_index) {
                 if (self.getFrameAt(index)) |frame| {
-                    callback(context, frame);
+                    callback(context, frame, self.getPreviousFrameOf(index));
                 }
                 if (index == std.math.maxInt(usize)) {
                     break;
@@ -219,7 +235,7 @@ pub const Controller = struct {
             index = @min(index, target_frame_index +| max_number_of_unprocessed_frames);
             while (index >= target_frame_index) {
                 if (self.getFrameAt(index)) |frame| {
-                    callback(context, frame);
+                    callback(context, frame, self.getPreviousFrameOf(index));
                 }
                 if (index == 0) {
                     break;
@@ -234,7 +250,11 @@ pub const Controller = struct {
         frame_progress: *f32,
         frame_index: *usize,
         context: anytype,
-        onFrameChange: ?*const fn (context: @TypeOf(context), frame: *const model.Frame) void,
+        onFrameChange: ?*const fn (
+            context: @TypeOf(context),
+            frame: *const model.Frame,
+            previous_frame: ?*const model.Frame,
+        ) void,
     ) void {
         while (frame_progress.* < 0.0) {
             if (frame_index.* <= 0) {
@@ -244,7 +264,7 @@ pub const Controller = struct {
             frame_index.* -= 1;
             frame_progress.* += 1.0;
             if (onFrameChange) |callback| {
-                callback(context, &self.recording.items[frame_index.*]);
+                callback(context, &self.recording.items[frame_index.*], self.getPreviousFrameOf(frame_index.*));
             }
         }
         while (frame_progress.* >= 1.0) {
@@ -255,7 +275,7 @@ pub const Controller = struct {
             frame_index.* += 1;
             frame_progress.* -= 1.0;
             if (onFrameChange) |callback| {
-                callback(context, &self.recording.items[frame_index.*]);
+                callback(context, &self.recording.items[frame_index.*], self.getPreviousFrameOf(frame_index.*));
             }
         }
     }
@@ -324,7 +344,7 @@ pub const Controller = struct {
             return;
         }
         self.cleanUpModeState();
-        self.mode = .{ .live = .{ .frame = .{} } };
+        self.mode = .{ .live = .{} };
     }
 
     pub fn record(self: *Self) void {
@@ -391,7 +411,7 @@ pub const Controller = struct {
         self.recording.clearAndFree(self.allocator);
         self.file_path = .empty;
         self.contains_unsaved_changes = false;
-        self.mode = .{ .live = .{ .frame = .{} } };
+        self.mode = .{ .live = .{} };
     }
 
     pub fn load(self: *Self, io: std.Io, file_path: []const u8) void {
@@ -622,13 +642,31 @@ pub const Controller = struct {
 
     pub fn getCurrentFrame(self: anytype) ?sdk.misc.SelfBasedPointer(@TypeOf(self), Self, model.Frame) {
         switch (self.mode) {
-            .live => |*state| return &state.frame,
+            .live => |*state| return if (state.current_frame) |*frame| frame else null,
             else => if (self.getCurrentFrameIndex()) |index| {
                 return self.getFrameAt(index);
             } else {
                 return null;
             },
         }
+    }
+
+    pub fn getPreviousFrame(self: anytype) ?sdk.misc.SelfBasedPointer(@TypeOf(self), Self, model.Frame) {
+        switch (self.mode) {
+            .live => |*state| return if (state.previous_frame) |*frame| frame else null,
+            else => if (self.getCurrentFrameIndex()) |index| {
+                return self.getPreviousFrameOf(index);
+            } else {
+                return null;
+            },
+        }
+    }
+
+    fn getPreviousFrameOf(self: anytype, index: usize) ?sdk.misc.SelfBasedPointer(@TypeOf(self), Self, model.Frame) {
+        if (index == 0) {
+            return null;
+        }
+        return self.getFrameAt(index - 1);
     }
 
     pub fn getScrubDirection(self: *const Self) ?Mode.Scrub.Direction {
@@ -653,7 +691,7 @@ test "should present last processed frame as current when stopped" {
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -683,7 +721,7 @@ test "should present last processed frame as current when recording" {
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -706,6 +744,127 @@ test "should present last processed frame as current when recording" {
     try testing.expectEqual(frame_2, Callback.last_frame);
     try testing.expect(controller.getCurrentFrame() != null);
     try testing.expectEqual(frame_2, controller.getCurrentFrame().?.*);
+}
+
+test "should provide previous frame when live" {
+    const Callback = struct {
+        var last_frame: ?model.Frame = null;
+        var last_previous_frame: ?model.Frame = null;
+
+        fn call(_: void, frame: *const model.Frame, previous_frame: ?*const model.Frame) void {
+            last_frame = frame.*;
+            last_previous_frame = if (previous_frame) |f| f.* else null;
+        }
+    };
+
+    var controller = Controller.init(testing.allocator);
+    defer controller.deinit();
+    try testing.expectEqual(null, controller.getCurrentFrame());
+    try testing.expectEqual(null, controller.getPreviousFrame());
+
+    const frame_1 = model.Frame{ .frames_since_round_start = 1 };
+    controller.processFrame(&frame_1, {}, Callback.call);
+    try testing.expectEqual(frame_1, Callback.last_frame);
+    try testing.expectEqual(null, Callback.last_previous_frame);
+    try testing.expectEqual(null, controller.getPreviousFrame());
+
+    const frame_2 = model.Frame{ .frames_since_round_start = 2 };
+    controller.processFrame(&frame_2, {}, Callback.call);
+    try testing.expectEqual(frame_2, Callback.last_frame);
+    try testing.expectEqual(frame_1, Callback.last_previous_frame);
+    try testing.expect(controller.getPreviousFrame() != null);
+    try testing.expectEqual(frame_1, controller.getPreviousFrame().?.*);
+
+    const frame_3 = model.Frame{ .frames_since_round_start = 3 };
+    controller.processFrame(&frame_3, {}, Callback.call);
+    try testing.expectEqual(frame_3, Callback.last_frame);
+    try testing.expectEqual(frame_2, Callback.last_previous_frame);
+    try testing.expect(controller.getPreviousFrame() != null);
+    try testing.expectEqual(frame_2, controller.getPreviousFrame().?.*);
+
+    controller.record();
+    controller.stop();
+    try testing.expectEqual(null, controller.getPreviousFrame());
+}
+
+test "should provide previous frame when recording" {
+    const Callback = struct {
+        var last_previous_frame: ?model.Frame = null;
+
+        fn call(_: void, _: *const model.Frame, previous_frame: ?*const model.Frame) void {
+            last_previous_frame = if (previous_frame) |f| f.* else null;
+        }
+    };
+
+    var controller = Controller.init(testing.allocator);
+    defer controller.deinit();
+    controller.record();
+
+    const frame_1 = model.Frame{ .frames_since_round_start = 1 };
+    controller.processFrame(&frame_1, {}, Callback.call);
+    try testing.expectEqual(null, Callback.last_previous_frame);
+    try testing.expectEqual(null, controller.getPreviousFrame());
+
+    const frame_2 = model.Frame{ .frames_since_round_start = 2 };
+    controller.processFrame(&frame_2, {}, Callback.call);
+    try testing.expectEqual(frame_1, Callback.last_previous_frame);
+    try testing.expect(controller.getPreviousFrame() != null);
+    try testing.expectEqual(frame_1, controller.getPreviousFrame().?.*);
+}
+
+test "should provide previous frame of the recording when paused, playing and processing skipped frames" {
+    const Callback = struct {
+        var frames: std.ArrayList(model.Frame) = .empty;
+        var previous_frames: std.ArrayList(?model.Frame) = .empty;
+
+        fn call(_: void, frame: *const model.Frame, previous_frame: ?*const model.Frame) void {
+            frames.append(testing.allocator, frame.*) catch @panic("Failed to append frame.");
+            previous_frames.append(testing.allocator, if (previous_frame) |f| f.* else null) catch {
+                @panic("Failed to append previous frame.");
+            };
+        }
+    };
+    defer Callback.frames.deinit(testing.allocator);
+    defer Callback.previous_frames.deinit(testing.allocator);
+
+    var controller = Controller.init(testing.allocator);
+    defer controller.deinit();
+
+    const frame_1 = model.Frame{ .frames_since_round_start = 1 };
+    const frame_2 = model.Frame{ .frames_since_round_start = 2 };
+    const frame_3 = model.Frame{ .frames_since_round_start = 3 };
+    const frame_4 = model.Frame{ .frames_since_round_start = 4 };
+
+    controller.record();
+    controller.processFrame(&frame_1, {}, Callback.call);
+    controller.processFrame(&frame_2, {}, Callback.call);
+    controller.processFrame(&frame_3, {}, Callback.call);
+    controller.processFrame(&frame_4, {}, Callback.call);
+    controller.pause();
+
+    controller.setCurrentFrameIndex(0);
+    try testing.expectEqual(null, controller.getPreviousFrame());
+    Callback.frames.clearRetainingCapacity();
+    Callback.previous_frames.clearRetainingCapacity();
+    controller.update(0.0, {}, Callback.call);
+    try testing.expectEqualSlices(model.Frame, &.{ frame_3, frame_2, frame_1 }, Callback.frames.items);
+    try testing.expectEqualSlices(?model.Frame, &.{ frame_2, frame_1, null }, Callback.previous_frames.items);
+
+    controller.setCurrentFrameIndex(2);
+    try testing.expect(controller.getPreviousFrame() != null);
+    try testing.expectEqual(frame_2, controller.getPreviousFrame().?.*);
+    Callback.frames.clearRetainingCapacity();
+    Callback.previous_frames.clearRetainingCapacity();
+    controller.update(0.0, {}, Callback.call);
+    try testing.expectEqualSlices(model.Frame, &.{ frame_2, frame_3 }, Callback.frames.items);
+    try testing.expectEqualSlices(?model.Frame, &.{ frame_1, frame_2 }, Callback.previous_frames.items);
+
+    controller.play();
+    Callback.frames.clearRetainingCapacity();
+    Callback.previous_frames.clearRetainingCapacity();
+    controller.update(Controller.frame_time, {}, Callback.call);
+    try testing.expectEqualSlices(model.Frame, &.{frame_4}, Callback.frames.items);
+    try testing.expectEqualSlices(?model.Frame, &.{frame_3}, Callback.previous_frames.items);
 }
 
 test "should store processed frames while recording" {
@@ -857,7 +1016,7 @@ test "should pause at the set frame when setting current frame while recording" 
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -888,7 +1047,7 @@ test "should stay paused but at the set frame when setting current frame while p
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -920,7 +1079,7 @@ test "should play recording from beginning to end when playing with positive spe
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -980,7 +1139,7 @@ test "should play recording from end to beginning when playing with negative spe
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1041,7 +1200,7 @@ test "should play recording from current frame to end when playing with positive
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1103,7 +1262,7 @@ test "should play recording from current frame to beginning when playing with ne
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1166,7 +1325,7 @@ test "should play recording from beginning to end when playing with positive spe
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1263,7 +1422,7 @@ test "should play recording from end to beginning when playing with negative spe
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1362,7 +1521,7 @@ test "should play recording correctly when changing the playback speed" {
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1436,7 +1595,7 @@ test "should pause at the current frame when pausing while playing" {
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1509,7 +1668,7 @@ test "should scrub recording from beginning to end when scrubbing in forward dir
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1571,7 +1730,7 @@ test "should scrub recording from end to beginning when scrubbing in backward di
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1631,7 +1790,7 @@ test "should scrub staying on the same place when scrubbing in neutral direction
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1679,7 +1838,7 @@ test "should load the same frames that were previously saved" {
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1733,7 +1892,7 @@ test "should pause at the previously current frame after recording save complete
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1774,7 +1933,7 @@ test "should pause at the last frame of the recording after recording load compl
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
@@ -1823,7 +1982,7 @@ test "should keep track of file path and unsaved changes correctly while recordi
         var times_called: usize = 0;
         var last_frame: ?model.Frame = null;
 
-        fn call(_: void, frame: *const model.Frame) void {
+        fn call(_: void, frame: *const model.Frame, _: ?*const model.Frame) void {
             times_called += 1;
             last_frame = frame.*;
         }
