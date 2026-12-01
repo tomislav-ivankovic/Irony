@@ -380,6 +380,42 @@ pub const Details = struct {
         null,
         drawCrushing,
     ) = .{},
+    realignment: Row(
+        "Realignment",
+        \\How the body turns towards the opponent. Class first, details in brackets.
+        \\None - Does not turn.
+        \\Face Movement - Body instantly faces the player's own movement direction.
+        \\Post Active - Slowly turns during recovery.
+        \\Finished - Turning has ended for the rest of the move.
+        \\Standard - Spreads the turn until the first active frame. Max degrees per frame early/later.
+        \\Slow - Like standard but with lower limits. Pauses while the opponent moves sideways.
+        \\Gradual - Turns a growing part of the angle each frame. Max degrees per frame.
+        \\Homing - Spreads the turn until the first active frame. Max 30 degrees per frame.
+        \\Arc - Movement curves away from the opponent by up to the given angle.
+        \\Proportional - Turns a fixed part of the angle each frame.
+        \\One-Sided - Like slow, then only follows the opponent to one side.
+        \\Capped - Spreads the turn until the first active frame. Max degrees per frame, halved later.
+        \\Face World Origin - Turns towards the world origin, which is not necessarily the stage center.
+        \\Back - Turns the back towards the opponent.
+        \\Front Or Back - Turns the closer of front or back towards the opponent.
+        \\Movement - Also turns the direction of movement.
+        \\Far - Only turns when far from the opponent.
+        \\Tracks Side Movement - Turns towards an opponent that starts moving sideways.
+    ,
+        model.Realignment,
+        null,
+        drawRealignment,
+    ) = .{},
+    realignment_budget: Row(
+        "Realignment Budget [°]",
+        \\Used realignment angle / maximum realignment angle during the current move.
+        \\Used angle is negative when turning in the opposite direction. Turning back refunds the used angle.
+        \\When the used angle reaches the maximum, the realignment stops.
+    ,
+        model.RealignmentBudget,
+        null,
+        drawRealignmentBudget,
+    ) = .{},
     can_interact: Row(
         "Can Interact",
         "Whether the player is able to influence the game simulation using inputs.",
@@ -617,6 +653,8 @@ pub const Details = struct {
         self.posture.processFrame(s, c1.posture, c2.posture);
         self.blocking.processFrame(s, c1.blocking, c2.blocking);
         self.crushing.processFrame(s, c1.crushing, c2.crushing);
+        self.realignment.processFrame(s, c1.realignment, c2.realignment);
+        self.realignment_budget.processFrame(s, c1.realignment_budget, c2.realignment_budget);
         self.can_interact.processFrame(s, c1.can_interact, c2.can_interact);
         self.can_move.processFrame(s, c1.can_move, c2.can_move);
         self.throw_escape_phase.processFrame(
@@ -1226,6 +1264,74 @@ fn drawCrushing(value: model.Crushing, alpha: f32) void {
     } else {
         drawText(buffer[0..writer.end :0], alpha);
     }
+}
+
+fn drawRealignment(value: model.Realignment, alpha: f32) void {
+    const text = switch (value) {
+        .none => "None",
+        .face_movement => "Face Movement",
+        .post_active => "Post Active",
+        .finished => "Finished",
+        .standard => "Standard (3°/14°)",
+        .standard_with_movement => "Standard (3°/14°, Movement)",
+        .standard_half => "Standard (1.5°/7°)",
+        .standard_back => "Standard (3°/14°, Back)",
+        .standard_half_back => "Standard (1.5°/7°, Back)",
+        .slow => "Slow (2°/3°)",
+        .slow_plus => "Slow (2°/7°)",
+        .gradual_front_or_back_5 => "Gradual (5°, Front Or Back)",
+        .gradual_front_or_back_10 => "Gradual (10°, Front Or Back)",
+        .gradual_12 => "Gradual (12°)",
+        .gradual_front_or_back_8_with_movement_far => "Gradual (8°, Front Or Back, Movement, Far)",
+        .homing_front_or_back_with_movement => "Homing (Front Or Back, Movement)",
+        .homing => "Homing",
+        .arc_front_or_back_25 => "Arc (25°, Front Or Back)",
+        .proportional_1_40th => "Proportional (1/40)",
+        .proportional_1_30th => "Proportional (1/30)",
+        .proportional_1_20th => "Proportional (1/20)",
+        .proportional_1_10th => "Proportional (1/10)",
+        .proportional_1_5th => "Proportional (1/5)",
+        .proportional_by_distance => "Proportional (By Distance)",
+        .proportional_offset_1_40th => "Proportional (1/40, 10° Offset)",
+        .proportional_offset_1_30th => "Proportional (1/30, 10° Offset)",
+        .proportional_offset_1_20th => "Proportional (1/20, 10° Offset)",
+        .proportional_offset_1_10th => "Proportional (1/10, 10° Offset)",
+        .proportional_offset_1_5th => "Proportional (1/5, 10° Offset)",
+        .proportional_offset_by_distance => "Proportional (By Distance, 10° Offset)",
+        .one_sided_left => "One-Sided (Left)",
+        .one_sided_right => "One-Sided (Right)",
+        .capped_3_tracks_side_movement => "Capped (3°, Tracks Side Movement)",
+        .capped_4_tracks_side_movement => "Capped (4°, Tracks Side Movement)",
+        .capped_7_tracks_side_movement => "Capped (7°, Tracks Side Movement)",
+        .capped_14_tracks_side_movement => "Capped (14°, Tracks Side Movement)",
+        .capped_23_tracks_side_movement => "Capped (23°, Tracks Side Movement)",
+        .capped_3 => "Capped (3°)",
+        .capped_4 => "Capped (4°)",
+        .capped_7 => "Capped (7°)",
+        .capped_14 => "Capped (14°)",
+        .capped_23 => "Capped (23°)",
+        .capped_3_with_movement_tracks_side_movement => "Capped (3°, Movement, Tracks Side Movement)",
+        .capped_4_with_movement_tracks_side_movement => "Capped (4°, Movement, Tracks Side Movement)",
+        .capped_7_with_movement_tracks_side_movement => "Capped (7°, Movement, Tracks Side Movement)",
+        .capped_14_with_movement_tracks_side_movement => "Capped (14°, Movement, Tracks Side Movement)",
+        .capped_23_with_movement_tracks_side_movement => "Capped (23°, Movement, Tracks Side Movement)",
+        .capped_3_with_movement => "Capped (3°, Movement)",
+        .capped_4_with_movement => "Capped (4°, Movement)",
+        .capped_7_with_movement => "Capped (7°, Movement)",
+        .capped_14_with_movement => "Capped (14°, Movement)",
+        .capped_23_with_movement => "Capped (23°, Movement)",
+        .face_world_origin => "Face World Origin",
+    };
+    drawText(text, alpha);
+}
+
+fn drawRealignmentBudget(value: model.RealignmentBudget, alpha: f32) void {
+    var buffer: [string_buffer_size]u8 = undefined;
+    const text = std.mem.printSentinel(&buffer, "{d:.2} / {d:.2}", .{
+        std.math.radiansToDegrees(value.used),
+        std.math.radiansToDegrees(value.limit),
+    }, 0) catch error_string;
+    drawText(text, alpha);
 }
 
 fn drawInput(value: model.Input, alpha: f32) void {
@@ -3083,6 +3189,94 @@ test "should draw crushing correctly" {
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Power-Crushing");
             try ctx.expectItemExists("cell_2/Everything, Power-Crushing");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw realignment correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Realignment");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = null },
+                .{ .realignment = .none },
+            } });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/---");
+            try ctx.expectItemExists("cell_2/None");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .homing },
+                .{ .realignment = .standard_half_back },
+            } });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Homing");
+            try ctx.expectItemExists("cell_2/Standard (1.5°\\/7°, Back)");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .gradual_front_or_back_8_with_movement_far },
+                .{ .realignment = .proportional_offset_1_5th },
+            } });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Gradual (8°, Front Or Back, Movement, Far)");
+            try ctx.expectItemExists("cell_2/Proportional (1\\/5, 10° Offset)");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .capped_23_with_movement_tracks_side_movement },
+                .{ .realignment = .face_world_origin },
+            } });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Capped (23°, Movement, Tracks Side Movement)");
+            try ctx.expectItemExists("cell_2/Face World Origin");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw realignment budget correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Realignment Budget [°]");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment_budget = null },
+                .{ .realignment_budget = .{ .used = 0.25 * std.math.pi, .limit = std.math.pi } },
+            } });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/---");
+            try ctx.expectItemExists("cell_2/45.00 \\/ 180.00");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment_budget = .{ .used = -0.5 * std.math.pi, .limit = 2.0 * std.math.pi / 3.0 } },
+                .{ .realignment_budget = .{ .used = 0, .limit = std.math.pi / 9.0 } },
+            } });
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/-90.00 \\/ 120.00");
+            try ctx.expectItemExists("cell_2/0.00 \\/ 20.00");
         }
     };
     const context = try sdk.ui.getTestingContext();
