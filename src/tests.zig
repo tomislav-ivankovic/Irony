@@ -115,6 +115,7 @@ test {
     _ = @import("dll/model/player_collider.zig");
     _ = @import("dll/model/player.zig");
     _ = @import("dll/model/projectiles.zig");
+    _ = @import("dll/model/realignment.zig");
     _ = @import("dll/model/recording.zig");
     _ = @import("dll/model/settings.zig");
     _ = @import("dll/model/skeleton.zig");
@@ -134,6 +135,7 @@ test {
     _ = @import("dll/ui/control_hints.zig");
     _ = @import("dll/ui/controls.zig");
     _ = @import("dll/ui/details.zig");
+    _ = @import("dll/ui/details_window.zig");
     _ = @import("dll/ui/dialog.zig");
     _ = @import("dll/ui/file_menu.zig");
     _ = @import("dll/ui/forward_directions.zig");

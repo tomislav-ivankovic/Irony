@@ -15,6 +15,7 @@ pub const FileMenuConfig = @import("file_menu.zig").FileMenuConfig;
 pub const FileMenu = @import("file_menu.zig").FileMenu;
 pub const font_file = @embedFile("font.ttf");
 pub const drawForwardDirections = @import("forward_directions.zig").drawForwardDirections;
+pub const DetailsWindow = @import("details_window.zig").DetailsWindow;
 pub const FrameWindow = @import("frame_window.zig").FrameWindow;
 pub const FreeLookCamera = @import("free_look_camera.zig").FreeLookCamera;
 pub const GameMemoryWindow = @import("game_memory_window.zig").GameMemoryWindow;

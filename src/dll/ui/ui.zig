@@ -15,6 +15,7 @@ pub const Ui = struct {
     main_window: ui.MainWindow,
     tai_window: ui.TaiWindow,
     settings_window: ui.SettingsWindow,
+    details_window: ui.DetailsWindow,
     logs_window: ui.LogsWindow,
     game_memory_window: ui.GameMemoryWindow,
     frame_window: ui.FrameWindow,
@@ -30,6 +31,7 @@ pub const Ui = struct {
             .main_window = .{},
             .tai_window = .init(allocator),
             .settings_window = .init(allocator),
+            .details_window = .{},
             .logs_window = .{},
             .game_memory_window = .{},
             .frame_window = .{},
@@ -121,6 +123,7 @@ pub const Ui = struct {
         );
         self.tai_window.draw(controller, tai, tai_coordinator);
         self.settings_window.draw(io, settings);
+        self.details_window.draw(&self.main_window.details, &settings.details);
         self.logs_window.draw(dll.buffer_logger);
         self.game_memory_window.draw(build_info.game, game_memory);
         self.frame_window.draw(controller.getCurrentFrame());

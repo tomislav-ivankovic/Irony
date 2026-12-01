@@ -195,6 +195,10 @@ pub const MainWindow = struct {
             imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S,
             &ui_instance.settings_window.is_open,
         );
+        handleWindowToggleShortcut(
+            imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D,
+            &ui_instance.details_window.is_open,
+        );
 
         if (!imgui.igBeginMenu("Window", true)) {
             return;
@@ -207,6 +211,10 @@ pub const MainWindow = struct {
         if (imgui.igMenuItem_Bool(ui.SettingsWindow.name, "Ctrl + Alt + S", false, true)) {
             ui_instance.settings_window.is_open = true;
             imgui.igSetWindowFocus_Str(ui.SettingsWindow.name);
+        }
+        if (imgui.igMenuItem_Bool(ui.DetailsWindow.name, "Ctrl + D", false, true)) {
+            ui_instance.details_window.is_open = true;
+            imgui.igSetWindowFocus_Str(ui.DetailsWindow.name);
         }
         imgui.igSeparator();
         if (imgui.igMenuItem_Bool(ui.GameMemoryWindow.name, null, false, true)) {
