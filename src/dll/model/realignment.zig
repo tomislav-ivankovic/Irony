@@ -116,16 +116,25 @@ pub const Realignment = enum(u6) {
         };
     }
 
-    pub fn getTarget(self: Self) ?RealignmentTarget {
+    pub fn getTarget(self: Self) RealignmentTarget {
         return switch (self) {
-            .none, .face_movement, .finished => null,
+            .none, .finished => .none,
+            .face_movement => .movement,
+            .post_active,
             .standard,
             .standard_with_movement,
             .standard_half,
+            .standard_back,
+            .standard_half_back,
             .slow,
             .slow_plus,
+            .gradual_front_or_back_5,
+            .gradual_front_or_back_10,
             .gradual_12,
+            .gradual_front_or_back_8_with_movement_far,
+            .homing_front_or_back_with_movement,
             .homing,
+            .arc_front_or_back_25,
             .proportional_1_40th,
             .proportional_1_30th,
             .proportional_1_20th,
@@ -160,15 +169,7 @@ pub const Realignment = enum(u6) {
             .capped_7_with_movement,
             .capped_14_with_movement,
             .capped_23_with_movement,
-            => .front,
-            .standard_back, .standard_half_back => .back,
-            .post_active,
-            .gradual_front_or_back_5,
-            .gradual_front_or_back_10,
-            .gradual_front_or_back_8_with_movement_far,
-            .homing_front_or_back_with_movement,
-            .arc_front_or_back_25,
-            => .front_or_back,
+            => .opponent,
             .face_world_origin => .world_origin,
         };
     }
@@ -233,10 +234,68 @@ pub const Realignment = enum(u6) {
         };
     }
 
+    pub fn getFacing(self: Self) RealignmentFacing {
+        return switch (self) {
+            .none, .finished => .none,
+            .face_movement,
+            .standard,
+            .standard_with_movement,
+            .standard_half,
+            .slow,
+            .slow_plus,
+            .gradual_12,
+            .homing,
+            .proportional_1_40th,
+            .proportional_1_30th,
+            .proportional_1_20th,
+            .proportional_1_10th,
+            .proportional_1_5th,
+            .proportional_by_distance,
+            .proportional_offset_1_40th,
+            .proportional_offset_1_30th,
+            .proportional_offset_1_20th,
+            .proportional_offset_1_10th,
+            .proportional_offset_1_5th,
+            .proportional_offset_by_distance,
+            .one_sided_left,
+            .one_sided_right,
+            .capped_3_tracks_side_movement,
+            .capped_4_tracks_side_movement,
+            .capped_7_tracks_side_movement,
+            .capped_14_tracks_side_movement,
+            .capped_23_tracks_side_movement,
+            .capped_3,
+            .capped_4,
+            .capped_7,
+            .capped_14,
+            .capped_23,
+            .capped_3_with_movement_tracks_side_movement,
+            .capped_4_with_movement_tracks_side_movement,
+            .capped_7_with_movement_tracks_side_movement,
+            .capped_14_with_movement_tracks_side_movement,
+            .capped_23_with_movement_tracks_side_movement,
+            .capped_3_with_movement,
+            .capped_4_with_movement,
+            .capped_7_with_movement,
+            .capped_14_with_movement,
+            .capped_23_with_movement,
+            .face_world_origin,
+            => .front,
+            .standard_back, .standard_half_back => .back,
+            .post_active,
+            .gradual_front_or_back_5,
+            .gradual_front_or_back_10,
+            .gradual_front_or_back_8_with_movement_far,
+            .homing_front_or_back_with_movement,
+            .arc_front_or_back_25,
+            => .front_or_back,
+        };
+    }
+
     pub fn getTurns(self: Self) RealignmentTurns {
         return switch (self) {
             .none, .finished => .nothing,
-            .face_movement => .body_follows_movement,
+            .face_movement,
             .post_active,
             .standard,
             .standard_half,
@@ -537,7 +596,7 @@ pub const Realignment = enum(u6) {
             .one_sided_left,
             .one_sided_right,
             .face_world_origin,
-            => .never,
+            => .move_end,
         };
     }
 
@@ -580,17 +639,23 @@ pub const RealignmentFamily = enum {
 };
 
 pub const RealignmentTarget = enum {
+    none,
+    opponent,
+    movement,
+    world_origin,
+};
+
+pub const RealignmentFacing = enum {
+    none,
     front,
     back,
     front_or_back,
-    world_origin,
 };
 
 pub const RealignmentTurns = enum {
     nothing,
     body,
     body_and_movement,
-    body_follows_movement,
 };
 
 pub const RealignmentSpeed = union(enum) {
@@ -629,7 +694,7 @@ pub const RealignmentSideMovementReaction = enum {
 };
 
 pub const RealignmentEnd = enum {
-    never,
+    move_end,
     at_active,
     at_active_plus_3,
 };
@@ -653,13 +718,12 @@ test "Realignment.getFamily should return correct value" {
 }
 
 test "Realignment.getTarget should return correct value" {
-    try testing.expectEqual(null, Realignment.none.getTarget());
-    try testing.expectEqual(null, Realignment.face_movement.getTarget());
-    try testing.expectEqual(.front, Realignment.standard.getTarget());
-    try testing.expectEqual(.front, Realignment.gradual_12.getTarget());
-    try testing.expectEqual(.back, Realignment.standard_half_back.getTarget());
-    try testing.expectEqual(.front_or_back, Realignment.post_active.getTarget());
-    try testing.expectEqual(.front_or_back, Realignment.arc_front_or_back_25.getTarget());
+    try testing.expectEqual(.none, Realignment.none.getTarget());
+    try testing.expectEqual(.movement, Realignment.face_movement.getTarget());
+    try testing.expectEqual(.none, Realignment.finished.getTarget());
+    try testing.expectEqual(.opponent, Realignment.standard.getTarget());
+    try testing.expectEqual(.opponent, Realignment.standard_half_back.getTarget());
+    try testing.expectEqual(.opponent, Realignment.post_active.getTarget());
     try testing.expectEqual(.world_origin, Realignment.face_world_origin.getTarget());
 }
 
@@ -670,9 +734,20 @@ test "Realignment.getTargetOffset should return correct value" {
     try testing.expectEqual(0, Realignment.arc_front_or_back_25.getTargetOffset());
 }
 
+test "Realignment.getFacing should return correct value" {
+    try testing.expectEqual(.none, Realignment.none.getFacing());
+    try testing.expectEqual(.front, Realignment.face_movement.getFacing());
+    try testing.expectEqual(.front, Realignment.standard.getFacing());
+    try testing.expectEqual(.front, Realignment.gradual_12.getFacing());
+    try testing.expectEqual(.front, Realignment.face_world_origin.getFacing());
+    try testing.expectEqual(.back, Realignment.standard_half_back.getFacing());
+    try testing.expectEqual(.front_or_back, Realignment.post_active.getFacing());
+    try testing.expectEqual(.front_or_back, Realignment.arc_front_or_back_25.getFacing());
+}
+
 test "Realignment.getTurns should return correct value" {
     try testing.expectEqual(.nothing, Realignment.finished.getTurns());
-    try testing.expectEqual(.body_follows_movement, Realignment.face_movement.getTurns());
+    try testing.expectEqual(.body, Realignment.face_movement.getTurns());
     try testing.expectEqual(.body, Realignment.standard.getTurns());
     try testing.expectEqual(.body_and_movement, Realignment.standard_with_movement.getTurns());
     try testing.expectEqual(.body, Realignment.capped_7_tracks_side_movement.getTurns());
@@ -740,8 +815,8 @@ test "Realignment.getEnd should return correct value" {
     try testing.expectEqual(.at_active, Realignment.standard.getEnd());
     try testing.expectEqual(.at_active, Realignment.homing.getEnd());
     try testing.expectEqual(.at_active_plus_3, Realignment.capped_4.getEnd());
-    try testing.expectEqual(.never, Realignment.gradual_12.getEnd());
-    try testing.expectEqual(.never, Realignment.post_active.getEnd());
+    try testing.expectEqual(.move_end, Realignment.gradual_12.getEnd());
+    try testing.expectEqual(.move_end, Realignment.post_active.getEnd());
 }
 
 test "Realignment.getModeAfterEnd should return correct value" {

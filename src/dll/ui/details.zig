@@ -403,8 +403,77 @@ pub const Details = struct {
         \\Tracks Side Movement - Turns towards an opponent that starts moving sideways.
     ,
         model.Realignment,
-        null,
+        .none,
         drawRealignment,
+    ) = .{},
+    realignment_turns: Row(
+        "Realignment Turns",
+        \\What the current realignment turns. One of the following:
+        \\Nothing - Does not turn anything.
+        \\Body - Turns only the direction the body is facing. Movement direction stays the same.
+        \\Body And Movement - Turns both the direction the body is facing and the movement direction.
+    ,
+        model.RealignmentTurns,
+        .nothing,
+        drawRealignmentTurns,
+    ) = .{},
+    realignment_target: Row(
+        "Realignment Target",
+        \\What the current realignment turns towards. One of the following:
+        \\None - Does not turn towards anything.
+        \\Opponent - Turns towards the opponent.
+        \\Movement - Turns towards the player's own movement direction.
+        \\World Origin - Turns towards the world origin, which is not necessarily the stage center.
+        \\When the realignment aims at an angle next to the target, the angle is shown in brackets as offset.
+    ,
+        RealignmentTargetWithOffset,
+        .{ .target = .none, .offset = 0 },
+        drawRealignmentTarget,
+    ) = .{},
+    realignment_facing: Row(
+        "Realignment Facing",
+        \\Which side of the body the current realignment turns towards the target. One of the following:
+        \\None - Does not turn towards anything.
+        \\Front - Turns the front of the body towards the target.
+        \\Back - Turns the back of the body towards the target.
+        \\Front Or Back - Turns whichever of front or back is closer towards the target.
+    ,
+        model.RealignmentFacing,
+        .none,
+        drawRealignmentFacing,
+    ) = .{},
+    realignment_speed: Row(
+        "Realignment Speed",
+        \\How fast the current realignment turns towards the target. Angles are per frame.
+        \\None - Does not turn.
+        \\Instant - Turns all the way to the target every frame.
+        \\Spread To Active - Spreads the remaining angle evenly over the frames left until the first active frame.
+        \\The turn per frame is limited by the early max for the first frames, then by the later max.
+        \\While airborne, the turn per frame is limited by the airborne max.
+        \\Fraction - Turns the given fraction of the remaining angle every frame.
+        \\By Distance - The fraction gets bigger the further away the opponent is.
+        \\Gradual - Turns a growing part of the remaining angle, reaching the full angle after the given frames.
+        \\The turn per frame is limited by the max.
+        \\Spread Over Recovery - Starting 5 frames after the first active frame and every 5 frames after that, spreads the
+        \\remaining angle over the remaining frames of the move. Only while the opponent is less than 120° away.
+    ,
+        model.RealignmentSpeed,
+        .none,
+        drawRealignmentSpeed,
+    ) = .{},
+    realignment_side_movement_reaction: Row(
+        "Side Movement Reaction",
+        \\How the current realignment reacts to the opponent starting a sideways movement. One of the following:
+        \\None - Does not react.
+        \\Fixed Turn - Turns towards the opponent's position at the moment the reaction happened, spread over the
+        \\frames left until the first active frame.
+        \\Early Fixed Turn - Same as fixed turn but only during the first 8 frames of the move.
+        \\Pause - Stops turning while the opponent is starting the sideways movement.
+        \\Reactions only happen during attacks.
+    ,
+        model.RealignmentSideMovementReaction,
+        .none,
+        drawRealignmentSideMovementReaction,
     ) = .{},
     realignment_budget: Row(
         "Realignment Budget [°]",
@@ -415,6 +484,18 @@ pub const Details = struct {
         model.RealignmentBudget,
         null,
         drawRealignmentBudget,
+    ) = .{},
+    realignment_end: Row(
+        "Realignment End",
+        \\When the current realignment stops on its own. One of the following:
+        \\Move End - Keeps going until the move ends.
+        \\At Active - Stops on the first active frame.
+        \\3 Frames After Active - Stops 3 frames after the first active frame.
+        \\Running out of realignment budget also stops the realignment.
+    ,
+        model.RealignmentEnd,
+        .move_end,
+        drawRealignmentEnd,
     ) = .{},
     can_interact: Row(
         "Can Interact",
@@ -713,7 +794,37 @@ pub const Details = struct {
         self.blocking.processFrame(s, c1.blocking, c2.blocking);
         self.crushing.processFrame(s, c1.crushing, c2.crushing);
         self.realignment.processFrame(s, c1.realignment, c2.realignment);
+        self.realignment_turns.processFrame(
+            s,
+            if (c1.realignment) |r| r.getTurns() else null,
+            if (c2.realignment) |r| r.getTurns() else null,
+        );
+        self.realignment_target.processFrame(
+            s,
+            if (c1.realignment) |r| .fromRealignment(r) else null,
+            if (c2.realignment) |r| .fromRealignment(r) else null,
+        );
+        self.realignment_facing.processFrame(
+            s,
+            if (c1.realignment) |r| r.getFacing() else null,
+            if (c2.realignment) |r| r.getFacing() else null,
+        );
+        self.realignment_speed.processFrame(
+            s,
+            if (c1.realignment) |r| r.getSpeed() else null,
+            if (c2.realignment) |r| r.getSpeed() else null,
+        );
+        self.realignment_side_movement_reaction.processFrame(
+            s,
+            if (c1.realignment) |r| r.getSideMovementReaction() else null,
+            if (c2.realignment) |r| r.getSideMovementReaction() else null,
+        );
         self.realignment_budget.processFrame(s, c1.realignment_budget, c2.realignment_budget);
+        self.realignment_end.processFrame(
+            s,
+            if (c1.realignment) |r| r.getEnd() else null,
+            if (c2.realignment) |r| r.getEnd() else null,
+        );
         self.can_interact.processFrame(s, c1.can_interact, c2.can_interact);
         self.can_move.processFrame(s, c1.can_move, c2.can_move);
         self.starting_side_movement.processFrame(s, c1.starting_side_movement, c2.starting_side_movement);
@@ -1413,6 +1524,111 @@ fn drawRealignment(value: model.Realignment, alpha: f32) void {
         .capped_14_with_movement => "Capped (14°, Movement)",
         .capped_23_with_movement => "Capped (23°, Movement)",
         .face_world_origin => "Face World Origin",
+    };
+    drawText(text, alpha);
+}
+
+fn drawRealignmentSpeed(value: model.RealignmentSpeed, alpha: f32) void {
+    const degrees = struct {
+        fn call(radians: f32) f32 {
+            return @round(10 * std.math.radiansToDegrees(radians)) / 10;
+        }
+    }.call;
+    var buffer: [string_buffer_size]u8 = @splat(0);
+    var writer = std.Io.Writer.fixed(&buffer);
+    switch (value) {
+        .none => writer.writeAll("None") catch {},
+        .instant => writer.writeAll("Instant") catch {},
+        .spread_to_active => |speed| {
+            writer.print("Spread To Active (Max {d}°", .{degrees(speed.early_max)}) catch {};
+            if (speed.late_max != speed.early_max) {
+                writer.print(" For {}f, Then {d}°", .{ speed.early_ticks, degrees(speed.late_max) }) catch {};
+            }
+            if (speed.airborne_max) |airborne_max| {
+                writer.print(", Airborne {d}°", .{degrees(airborne_max)}) catch {};
+            }
+            writer.writeByte(')') catch {};
+        },
+        .fraction => |divisor| writer.print("Fraction (1/{})", .{divisor}) catch {},
+        .fraction_by_distance => writer.writeAll("Fraction (By Distance)") catch {},
+        .gradual => |speed| {
+            writer.print("Gradual (Max {d}°, ", .{degrees(speed.max)}) catch {};
+            if (speed.ramp_frames) |ramp_frames| {
+                writer.print("Over {}f)", .{ramp_frames}) catch {};
+            } else {
+                writer.writeAll("Over Move)") catch {};
+            }
+        },
+        .spread_over_recovery => writer.writeAll("Spread Over Recovery") catch {},
+    }
+    if (writer.end >= buffer.len - 1) {
+        drawText(error_string, alpha);
+    } else {
+        drawText(buffer[0..writer.end :0], alpha);
+    }
+}
+
+const RealignmentTargetWithOffset = struct {
+    target: model.RealignmentTarget,
+    offset: f32,
+
+    fn fromRealignment(realignment: model.Realignment) RealignmentTargetWithOffset {
+        return .{ .target = realignment.getTarget(), .offset = realignment.getTargetOffset() };
+    }
+};
+
+fn drawRealignmentTarget(value: RealignmentTargetWithOffset, alpha: f32) void {
+    const target = switch (value.target) {
+        .none => "None",
+        .opponent => "Opponent",
+        .movement => "Movement",
+        .world_origin => "World Origin",
+    };
+    if (value.offset == 0) {
+        drawText(target, alpha);
+        return;
+    }
+    const sign: u8 = if (value.offset > 0) '+' else '-';
+    const degrees = @round(10 * std.math.radiansToDegrees(@abs(value.offset))) / 10;
+    var buffer: [string_buffer_size]u8 = undefined;
+    const text = std.mem.printSentinel(&buffer, "{s} ({c}{d}° Offset)", .{ target, sign, degrees }, 0) catch error_string;
+    drawText(text, alpha);
+}
+
+fn drawRealignmentFacing(value: model.RealignmentFacing, alpha: f32) void {
+    const text = switch (value) {
+        .none => "None",
+        .front => "Front",
+        .back => "Back",
+        .front_or_back => "Front Or Back",
+    };
+    drawText(text, alpha);
+}
+
+fn drawRealignmentTurns(value: model.RealignmentTurns, alpha: f32) void {
+    const text = switch (value) {
+        .nothing => "Nothing",
+        .body => "Body",
+        .body_and_movement => "Body And Movement",
+    };
+    drawText(text, alpha);
+}
+
+fn drawRealignmentSideMovementReaction(value: model.RealignmentSideMovementReaction, alpha: f32) void {
+    const text = switch (value) {
+        .none => "None",
+        .fixed_turn => "Fixed Turn",
+        .early_fixed_turn => "Early Fixed Turn",
+        .pause => "Pause",
+    };
+    drawText(text, alpha);
+}
+
+fn drawRealignmentEnd(value: model.RealignmentEnd, alpha: f32) void {
+    const text = switch (value) {
+        .move_end => "Move End",
+        .at_active => "At Active",
+        .at_active_plus_3 => "3 Frames After Active",
     };
     drawText(text, alpha);
 }
@@ -3307,7 +3523,7 @@ test "should draw realignment correctly" {
                 .{ .realignment = .none },
             } }, null);
             ctx.yield(1);
-            try ctx.expectItemExists("cell_1/---");
+            try ctx.expectItemExists("cell_1/None");
             try ctx.expectItemExists("cell_2/None");
 
             details.processFrame(&settings, &.{ .players = .{
@@ -3333,6 +3549,250 @@ test "should draw realignment correctly" {
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Capped (23°, Movement, Tracks Side Movement)");
             try ctx.expectItemExists("cell_2/Face World Origin");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw realignment turns correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Realignment Turns");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = null },
+                .{ .realignment = .finished },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Nothing");
+            try ctx.expectItemExists("cell_2/Nothing");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .standard },
+                .{ .realignment = .standard_with_movement },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Body");
+            try ctx.expectItemExists("cell_2/Body And Movement");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .face_movement },
+                .{ .realignment = .proportional_1_5th },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Body");
+            try ctx.expectItemExists("cell_2/Body And Movement");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw realignment target correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Realignment Target");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = null },
+                .{ .realignment = .none },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/None");
+            try ctx.expectItemExists("cell_2/None");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .standard },
+                .{ .realignment = .face_world_origin },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Opponent");
+            try ctx.expectItemExists("cell_2/World Origin");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .face_movement },
+                .{ .realignment = .face_world_origin },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Movement");
+            try ctx.expectItemExists("cell_2/World Origin");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .proportional_offset_1_20th },
+                .{ .realignment = .proportional_1_20th },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Opponent (+10° Offset)");
+            try ctx.expectItemExists("cell_2/Opponent");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw realignment facing correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Realignment Facing");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = null },
+                .{ .realignment = .none },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/None");
+            try ctx.expectItemExists("cell_2/None");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .standard },
+                .{ .realignment = .standard_back },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Front");
+            try ctx.expectItemExists("cell_2/Back");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .arc_front_or_back_25 },
+                .{ .realignment = .face_world_origin },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Front Or Back");
+            try ctx.expectItemExists("cell_2/Front");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw realignment speed correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Realignment Speed");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = null },
+                .{ .realignment = .none },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/None");
+            try ctx.expectItemExists("cell_2/None");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .face_movement },
+                .{ .realignment = .standard_half },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Instant");
+            try ctx.expectItemExists("cell_2/Spread To Active (Max 1.5° For 7f, Then 7°, Airborne 0.5°)");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .homing },
+                .{ .realignment = .proportional_offset_1_40th },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Spread To Active (Max 30°)");
+            try ctx.expectItemExists("cell_2/Fraction (1\\/40)");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .proportional_by_distance },
+                .{ .realignment = .gradual_front_or_back_10 },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Fraction (By Distance)");
+            try ctx.expectItemExists("cell_2/Gradual (Max 10°, Over 8f)");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .gradual_front_or_back_5 },
+                .{ .realignment = .post_active },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Gradual (Max 5°, Over Move)");
+            try ctx.expectItemExists("cell_2/Spread Over Recovery");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw realignment side movement reaction correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Side Movement Reaction");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = null },
+                .{ .realignment = .homing },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/None");
+            try ctx.expectItemExists("cell_2/None");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .capped_3_tracks_side_movement },
+                .{ .realignment = .slow },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Fixed Turn");
+            try ctx.expectItemExists("cell_2/Pause");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .standard_back },
+                .{ .realignment = .slow_plus },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Early Fixed Turn");
+            try ctx.expectItemExists("cell_2/Pause");
         }
     };
     const context = try sdk.ui.getTestingContext();
@@ -3369,6 +3829,42 @@ test "should draw realignment budget correctly" {
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/-90.00 \\/ 120.00");
             try ctx.expectItemExists("cell_2/0.00 \\/ 20.00");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw realignment end correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Realignment End");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = null },
+                .{ .realignment = .gradual_12 },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Move End");
+            try ctx.expectItemExists("cell_2/Move End");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .standard },
+                .{ .realignment = .capped_4 },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/At Active");
+            try ctx.expectItemExists("cell_2/3 Frames After Active");
         }
     };
     const context = try sdk.ui.getTestingContext();

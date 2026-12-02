@@ -46,6 +46,7 @@ pub const Player = @import("player.zig").Player;
 pub const Realignment = @import("realignment.zig").Realignment;
 pub const RealignmentBudget = @import("realignment.zig").RealignmentBudget;
 pub const RealignmentEnd = @import("realignment.zig").RealignmentEnd;
+pub const RealignmentFacing = @import("realignment.zig").RealignmentFacing;
 pub const RealignmentFamily = @import("realignment.zig").RealignmentFamily;
 pub const RealignmentSideMovementReaction = @import("realignment.zig").RealignmentSideMovementReaction;
 pub const RealignmentSpeed = @import("realignment.zig").RealignmentSpeed;
