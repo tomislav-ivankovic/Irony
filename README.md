@@ -5,17 +5,25 @@ The application only works with the PC version of both games.
 
 ## Features
 
-- View situations from front, top and side.
+- View situations from front, top and side or directly inside the game in 3D.
 - Record situations from practice mode, live games and replays.
+- Automatically record and save live games and replays.
 - Examine the recorded situations frame by frame.
-- Save and open recordings into/from files.
-- Examine hit lines, hurt cylinders and player colliders.
+- Save and open recordings into/from files, or export them as JSON for use in your own tools.
+- Examine hit lines, hurt cylinders, projectiles, player colliders and wall colliders.
+- Examine stage walls, broken walls and floor gimmicks.
 - Measure startup, active and recovery frames as well as the frame advantage.
 - Precisely measure attack range, attack height and attack's recovery range.
 - Precisely measure distance and angle to opponent and wall.
-- Precisely measure hit lines and hurt cylinders height.
+- Precisely measure hit lines, hurt cylinders and projectile height.
 - Examine posture, blocking and crushing frame by frame.
+- Examine realignment (tracking): what it turns towards, how fast, how much is left of it and when it ends.
+- See the direction the body is facing and the direction of movement.
+- Examine throw escapes: escape window, input mode, correct and attempted inputs.
+- Examine health, rage, heat and combo damage frame by frame.
 - Record suspicious replays and examine player inputs frame by frame.
+- Lab hard-to-execute situations, or make choreographies using tool assisted input in practice mode and replays.
+- Look at situations from any angle using the free look camera.
 - Measure any distance you are interested in using the measure tool.
 
 ## Quick Video Demonstration
