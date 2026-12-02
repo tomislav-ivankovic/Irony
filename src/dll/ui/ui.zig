@@ -45,8 +45,13 @@ pub const Ui = struct {
         self.tai_window.deinit();
     }
 
-    pub fn processFrame(self: *Self, settings: *const model.Settings, frame: *const model.Frame) void {
-        self.main_window.processFrame(settings, frame);
+    pub fn processFrame(
+        self: *Self,
+        settings: *const model.Settings,
+        frame: *const model.Frame,
+        previous_frame: ?*const model.Frame,
+    ) void {
+        self.main_window.processFrame(settings, frame, previous_frame);
     }
 
     pub fn update(self: *Self, io: std.Io, delta_time: f32, controller: *core.Controller) void {

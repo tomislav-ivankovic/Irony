@@ -304,6 +304,42 @@ pub const Player = struct {
         return std.math.wrap(other_movement_rotation - difference_rotation, std.math.pi);
     }
 
+    pub fn getSpeedTo(
+        self: *const Self,
+        other: *const Self,
+        previous_self: *const Self,
+        previous_other: *const Self,
+    ) ?f32 {
+        const distance = self.getDistanceTo(other) orelse return null;
+        const previous_distance = previous_self.getDistanceTo(previous_other) orelse return null;
+        return previous_distance - distance;
+    }
+
+    pub fn getSidewaysSpeedTo(self: *const Self, other: *const Self, previous_self: *const Self) ?f32 {
+        const self_position = if (self.getPosition()) |p| p.swizzle("xy") else return null;
+        const other_position = if (other.getPosition()) |p| p.swizzle("xy") else return null;
+        const previous_position = if (previous_self.getPosition()) |p| p.swizzle("xy") else return null;
+        const difference = other_position.subtract(self_position);
+        if (difference.isZero(0.0001)) {
+            return null;
+        }
+        const direction = difference.normalize();
+        const velocity = self_position.subtract(previous_position);
+        return direction.cross(velocity);
+    }
+
+    pub fn getBodyRotationSpeed(self: *const Self, previous_self: *const Self) ?f32 {
+        const body_rotation = self.body_rotation orelse return null;
+        const previous_body_rotation = previous_self.body_rotation orelse return null;
+        return std.math.wrap(body_rotation - previous_body_rotation, std.math.pi);
+    }
+
+    pub fn getMovementRotationSpeed(self: *const Self, previous_self: *const Self) ?f32 {
+        const movement_rotation = self.movement_rotation orelse return null;
+        const previous_movement_rotation = previous_self.movement_rotation orelse return null;
+        return std.math.wrap(movement_rotation - previous_movement_rotation, std.math.pi);
+    }
+
     pub fn getDistanceToWall(self: *const Self, other: *const Self, walls: []const model.Wall) ?f32 {
         const self_pos = if (self.getPosition()) |pos| pos.swizzle("xy") else return null;
         const other_pos = if (other.getPosition()) |pos| pos.swizzle("xy") else return null;
@@ -922,6 +958,66 @@ test "Player.getAngleToMovement should return correct value" {
     try testing.expectEqual(null, player_1.getAngleToMovement(&player_4));
     try testing.expectEqual(null, player_2.getAngleToMovement(&player_4));
     try testing.expectEqual(null, player_3.getAngleToMovement(&player_4));
+}
+
+test "Player.getSpeedTo should return correct value" {
+    const previous_player_1 = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }),
+        .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0, .half_height = 0 } }),
+    };
+    const previous_player_2 = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ 150, 0, 0 }), .radius = 0 }),
+        .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fromArray(.{ 150, 0, 0 }), .radius = 0, .half_height = 0 } }),
+    };
+    const player_1 = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }),
+        .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0, .half_height = 0 } }),
+    };
+    const player_2 = Player{
+        .player_colliders = .initFill(.{ .center = .fromArray(.{ 120, 0, 0 }), .radius = 0 }),
+        .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fromArray(.{ 120, 0, 0 }), .radius = 0, .half_height = 0 } }),
+    };
+    try testing.expectEqual(30, player_1.getSpeedTo(&player_2, &previous_player_1, &previous_player_2));
+    try testing.expectEqual(30, player_2.getSpeedTo(&player_1, &previous_player_2, &previous_player_1));
+    try testing.expectEqual(-30, previous_player_1.getSpeedTo(&previous_player_2, &player_1, &player_2));
+    try testing.expectEqual(null, player_1.getSpeedTo(&player_2, &Player{}, &previous_player_2));
+    try testing.expectEqual(null, player_1.getSpeedTo(&Player{}, &previous_player_1, &previous_player_2));
+}
+
+test "Player.getSidewaysSpeedTo should return correct value" {
+    const previous_player_1 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) };
+    const previous_player_2 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 100, 9, 0 }), .radius = 0 }) };
+    const player_1 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 4, 0 }), .radius = 0 }) };
+    const player_2 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 100, 4, 0 }), .radius = 0 }) };
+    try testing.expectApproxEqAbs(4, player_1.getSidewaysSpeedTo(&player_2, &previous_player_1).?, 0.0001);
+    try testing.expectApproxEqAbs(5, player_2.getSidewaysSpeedTo(&player_1, &previous_player_2).?, 0.0001);
+    try testing.expectEqual(null, player_1.getSidewaysSpeedTo(&player_1, &previous_player_1));
+    try testing.expectEqual(null, player_1.getSidewaysSpeedTo(&player_2, &Player{}));
+    try testing.expectEqual(null, player_1.getSidewaysSpeedTo(&Player{}, &previous_player_1));
+}
+
+test "Player.getBodyRotationSpeed should return correct value" {
+    const player_1 = Player{ .body_rotation = 0.5 * std.math.pi };
+    const previous_player_1 = Player{ .body_rotation = 0.25 * std.math.pi };
+    const player_2 = Player{ .body_rotation = -std.math.pi + 0.1 };
+    const previous_player_2 = Player{ .body_rotation = std.math.pi - 0.1 };
+    try testing.expectApproxEqAbs(0.25 * std.math.pi, player_1.getBodyRotationSpeed(&previous_player_1).?, 0.0001);
+    try testing.expectApproxEqAbs(-0.25 * std.math.pi, previous_player_1.getBodyRotationSpeed(&player_1).?, 0.0001);
+    try testing.expectApproxEqAbs(0.2, player_2.getBodyRotationSpeed(&previous_player_2).?, 0.0001);
+    try testing.expectEqual(null, player_1.getBodyRotationSpeed(&Player{}));
+    try testing.expectEqual(null, (Player{}).getBodyRotationSpeed(&previous_player_1));
+}
+
+test "Player.getMovementRotationSpeed should return correct value" {
+    const player_1 = Player{ .body_rotation = 1, .movement_rotation = 0.5 * std.math.pi };
+    const previous_player_1 = Player{ .body_rotation = 1, .movement_rotation = 0.25 * std.math.pi };
+    const player_2 = Player{ .movement_rotation = -std.math.pi + 0.1 };
+    const previous_player_2 = Player{ .movement_rotation = std.math.pi - 0.1 };
+    try testing.expectApproxEqAbs(0.25 * std.math.pi, player_1.getMovementRotationSpeed(&previous_player_1).?, 0.0001);
+    try testing.expectApproxEqAbs(-0.25 * std.math.pi, previous_player_1.getMovementRotationSpeed(&player_1).?, 0.0001);
+    try testing.expectApproxEqAbs(0.2, player_2.getMovementRotationSpeed(&previous_player_2).?, 0.0001);
+    try testing.expectEqual(null, player_1.getMovementRotationSpeed(&Player{}));
+    try testing.expectEqual(null, (Player{}).getMovementRotationSpeed(&previous_player_1));
 }
 
 test "Player.getAngleToWall should return correct value" {

@@ -25,10 +25,15 @@ pub const MainWindow = struct {
         frame: ?*const model.Frame,
     };
 
-    pub fn processFrame(self: *Self, settings: *const model.Settings, frame: *const model.Frame) void {
+    pub fn processFrame(
+        self: *Self,
+        settings: *const model.Settings,
+        frame: *const model.Frame,
+        previous_frame: ?*const model.Frame,
+    ) void {
         self.match_bar.processFrame(&settings.match_bar, frame);
         self.view.processFrame(settings, frame);
-        self.details.processFrame(&settings.details, frame);
+        self.details.processFrame(&settings.details, frame, previous_frame);
     }
 
     pub fn update(self: *Self, io: std.Io, delta_time: f32, controller: *core.Controller) void {
