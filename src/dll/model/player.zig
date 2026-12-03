@@ -292,6 +292,12 @@ pub const Player = struct {
         return other_position.distanceTo(self_position) - max_self_projection - max_other_projection;
     }
 
+    pub fn getCentroidDistanceTo(self: *const Self, other: *const Self) ?f32 {
+        const self_position = if (self.getPosition()) |p| p.swizzle("xy") else return null;
+        const other_position = if (other.getPosition()) |p| p.swizzle("xy") else return null;
+        return self_position.distanceTo(other_position);
+    }
+
     pub fn getAngleToBody(self: *const Self, other: *const Self) ?f32 {
         const self_position = self.getPosition() orelse return null;
         const other_position = other.getPosition() orelse return null;
@@ -870,6 +876,17 @@ test "Player.getDistanceTo should return correct value" {
     try testing.expectEqual(null, player_3.getDistanceTo(&player_2));
     try testing.expectEqual(null, player_1.getDistanceTo(&player_4));
     try testing.expectEqual(null, player_4.getDistanceTo(&player_1));
+}
+
+test "Player.getCentroidDistanceTo should return correct value" {
+    const player_1 = Player{ .root_position = .fromArray(.{ -3, 0, 5 }) };
+    const player_2 = Player{ .root_position = .fromArray(.{ 1, 3, -2 }) };
+    try testing.expect(player_1.getCentroidDistanceTo(&player_2) != null);
+    try testing.expect(player_2.getCentroidDistanceTo(&player_1) != null);
+    try testing.expectApproxEqAbs(5, player_1.getCentroidDistanceTo(&player_2).?, 0.00001);
+    try testing.expectApproxEqAbs(5, player_2.getCentroidDistanceTo(&player_1).?, 0.00001);
+    try testing.expectEqual(null, player_1.getCentroidDistanceTo(&Player{}));
+    try testing.expectEqual(null, (Player{}).getCentroidDistanceTo(&player_2));
 }
 
 test "Player.getAngleToBody should return correct value" {

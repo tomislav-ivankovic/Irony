@@ -633,6 +633,15 @@ pub const Details = struct {
         null,
         drawF32Div100,
     ) = .{},
+    centroid_distance: Row(
+        "Centroid Distance [m]",
+        \\Distance between player's and opponent's centroid floor projections.
+        \\The game uses this distance in some realignment calculations.
+    ,
+        f32,
+        null,
+        drawF32Div100,
+    ) = .{},
     speed_to_opponent: Row(
         "Speed To Opponent [cm/f]",
         \\How much the distance to opponent decreased since the previous frame.
@@ -875,6 +884,11 @@ pub const Details = struct {
         self.effective_input.processFrame(s, c1.effective_input, c2.effective_input);
         self.in_special_style.processFrame(s, c1.in_special_style, c2.in_special_style);
         self.distance_to_opponent.processFrame(s, c1.getDistanceTo(c2), c2.getDistanceTo(c1));
+        self.centroid_distance.processFrame(
+            s,
+            c1.getCentroidDistanceTo(c2),
+            c2.getCentroidDistanceTo(c1),
+        );
         self.speed_to_opponent.processFrame(
             s,
             if (p1) |p| c1.getSpeedTo(c2, p, p2.?) else null,
@@ -4524,6 +4538,39 @@ test "should draw distance to opponent correctly" {
                         .half_height = 0,
                     } }),
                 },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/1.23");
+            try ctx.expectItemExists("cell_2/1.23");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw centroid distance correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Centroid Distance [m]");
+
+            details.processFrame(&settings, &.{ .players = .{ .{}, .{} } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/---");
+            try ctx.expectItemExists("cell_2/---");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .root_position = .fromArray(.{ 0, 0, 100 }) },
+                .{ .root_position = .fromArray(.{ 123.456, 0, 0 }) },
             } }, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1.23");

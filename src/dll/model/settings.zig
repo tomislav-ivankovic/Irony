@@ -451,6 +451,7 @@ pub const DetailsSettings = struct {
         map.rage = false;
         map.heat = false;
         map.animation_length = false;
+        map.centroid_distance = false;
         map.speed_to_opponent = false;
         map.sideways_speed = false;
         map.body_rotation_speed = false;
