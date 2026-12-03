@@ -298,6 +298,15 @@ pub const Player = struct {
         return self_position.distanceTo(other_position);
     }
 
+    pub fn getFixedTurnTarget(self: *const Self) ?f32 {
+        const fixed_turn = self.fixed_turn orelse return null;
+        const body_rotation = self.body_rotation orelse return null;
+        return switch (fixed_turn) {
+            .none => null,
+            .ongoing => |ongoing| std.math.wrap(body_rotation + ongoing.speed * ongoing.remaining_frames, std.math.pi),
+        };
+    }
+
     pub fn getFixedTurnEffect(self: *const Self, other: *const Self) ?model.FixedTurnEffect {
         const fixed_turn = self.fixed_turn orelse return null;
         return .from(fixed_turn, self.realignment, self.getCentroidDistanceTo(other));
@@ -892,6 +901,22 @@ test "Player.getCentroidDistanceTo should return correct value" {
     try testing.expectApproxEqAbs(5, player_2.getCentroidDistanceTo(&player_1).?, 0.00001);
     try testing.expectEqual(null, player_1.getCentroidDistanceTo(&Player{}));
     try testing.expectEqual(null, (Player{}).getCentroidDistanceTo(&player_2));
+}
+
+test "Player.getFixedTurnTarget should return correct value" {
+    const player_1 = Player{
+        .body_rotation = 0.25 * std.math.pi,
+        .fixed_turn = .{ .ongoing = .{ .speed = 0.05 * std.math.pi, .remaining_frames = 10 } },
+    };
+    const player_2 = Player{
+        .body_rotation = 0.75 * std.math.pi,
+        .fixed_turn = .{ .ongoing = .{ .speed = 0.1 * std.math.pi, .remaining_frames = 2.5 } },
+    };
+    try testing.expectApproxEqAbs(0.75 * std.math.pi, player_1.getFixedTurnTarget().?, 0.0001);
+    try testing.expectApproxEqAbs(-std.math.pi, player_2.getFixedTurnTarget().?, 0.0001);
+    try testing.expectEqual(null, (Player{ .body_rotation = 0, .fixed_turn = .none }).getFixedTurnTarget());
+    try testing.expectEqual(null, (Player{ .body_rotation = 0 }).getFixedTurnTarget());
+    try testing.expectEqual(null, (Player{ .fixed_turn = player_1.fixed_turn }).getFixedTurnTarget());
 }
 
 test "Player.getFixedTurnEffect should return correct value" {

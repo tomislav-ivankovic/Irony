@@ -282,7 +282,14 @@ pub const ForwardDirectionSettings = struct {
     },
     movement_direction: Direction = .{
         .enabled = true,
-        .color = .fromArray(.{ 1.0, 0.0, 1.0, 0.5 }),
+        .color = .fromArray(.{ 0.625, 0.0, 0.625, 1.0 }),
+        .length = 100.0,
+        .thickness = 1.0,
+        .height = 5.0,
+    },
+    fixed_turn_target: Direction = .{
+        .enabled = true,
+        .color = .fromArray(.{ 0.5, 0.5, 0.5, 1.0 }),
         .length = 100.0,
         .thickness = 1.0,
         .height = 5.0,

@@ -832,6 +832,7 @@ fn drawForwardDirectionsSettings(
 
     drawDirection("Body Direction", &value.body_direction, &default.body_direction);
     drawDirection("Movement Direction", &value.movement_direction, &default.movement_direction);
+    drawDirection("Fixed Turn Target", &value.fixed_turn_target, &default.fixed_turn_target);
 }
 
 fn drawStageSettings(value: *model.StageSettings, default: *const model.StageSettings) void {
@@ -2005,6 +2006,33 @@ test "forward directions settings should function correctly" {
             try testing.expectEqual(123, current.movement_direction.height);
             ctx.itemClick("Movement Direction/Height/###default", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(default.movement_direction.height, current.movement_direction.height);
+
+            ctx.itemUncheck("Fixed Turn Target/Enabled", 0);
+            try testing.expectEqual(false, current.fixed_turn_target.enabled);
+            ctx.itemClick("Fixed Turn Target/Enabled/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.fixed_turn_target.enabled, current.fixed_turn_target.enabled);
+            ctx.itemCheck("Fixed Turn Target/Enabled", 0);
+            try testing.expectEqual(true, current.fixed_turn_target.enabled);
+
+            ctx.itemInputValueFloat("Fixed Turn Target/Color/##X", 153);
+            try testing.expectEqual(0.6, current.fixed_turn_target.color.x());
+            ctx.itemClick("Fixed Turn Target/Color/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.fixed_turn_target.color, current.fixed_turn_target.color);
+
+            ctx.itemInputValueFloat("Fixed Turn Target/Length", 123);
+            try testing.expectEqual(123, current.fixed_turn_target.length);
+            ctx.itemClick("Fixed Turn Target/Length/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.fixed_turn_target.length, current.fixed_turn_target.length);
+
+            ctx.itemInputValueFloat("Fixed Turn Target/Thickness", 123);
+            try testing.expectEqual(123, current.fixed_turn_target.thickness);
+            ctx.itemClick("Fixed Turn Target/Thickness/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.fixed_turn_target.thickness, current.fixed_turn_target.thickness);
+
+            ctx.itemInputValueFloat("Fixed Turn Target/Height", 123);
+            try testing.expectEqual(123, current.fixed_turn_target.height);
+            ctx.itemClick("Fixed Turn Target/Height/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.fixed_turn_target.height, current.fixed_turn_target.height);
         }
     };
     Test.window = .init(testing.allocator);

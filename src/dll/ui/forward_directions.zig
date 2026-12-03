@@ -18,6 +18,19 @@ pub fn drawForwardDirections(
             continue;
         }
         const player = frame.getPlayerById(player_id);
+        const opponent = frame.getPlayerById(player_id.getOther());
+        const rotation = switch (player.getFixedTurnEffect(opponent) orelse .none) {
+            .none, .overridden => null,
+            .sole, .combined => player.getFixedTurnTarget(),
+        };
+        drawDirection(shapes, &player_settings.fixed_turn_target, frame, player, rotation);
+    }
+    for (model.PlayerId.all) |player_id| {
+        const player_settings = settings.getById(frame, player_id);
+        if (!player_settings.enabled) {
+            continue;
+        }
+        const player = frame.getPlayerById(player_id);
         drawDirection(shapes, &player_settings.movement_direction, frame, player, player.movement_rotation);
     }
     for (model.PlayerId.all) |player_id| {
@@ -146,6 +159,94 @@ test "should draw lines correctly when direction is top" {
     try testing.expectEqual(4, body_line_2.?.thickness);
     try testing.expectEqual(6, movement_line_1.?.thickness);
     try testing.expectEqual(8, movement_line_2.?.thickness);
+}
+
+test "should draw fixed turn direction only when fixed turn is not overridden" {
+    ui.testing_shapes.begin(testing.allocator);
+    defer ui.testing_shapes.end();
+
+    const shapes = ui.Shapes{ ._void = .{} };
+    const direction = model.ForwardDirectionSettings.Direction{
+        .enabled = false,
+        .color = .fromArray(.{ 0, 0, 0, 0 }),
+        .length = 1,
+        .thickness = 1,
+        .height = 0,
+    };
+    const settings = model.PlayerSettings(model.ForwardDirectionSettings){
+        .mode = .same,
+        .players = .{
+            .{
+                .body_direction = direction,
+                .movement_direction = direction,
+                .fixed_turn_target = .{
+                    .enabled = true,
+                    .color = .fromArray(.{ 0.1, 0.2, 0.3, 0.4 }),
+                    .length = 2,
+                    .thickness = 3,
+                    .height = 10,
+                },
+            },
+            .{},
+        },
+    };
+    const fixed_turn = model.FixedTurn{ .ongoing = .{ .speed = 0.05 * std.math.pi, .remaining_frames = 10 } };
+    const frame_1 = model.Frame{
+        .floor_z = 20,
+        .players = .{
+            .{
+                .root_position = .fromArray(.{ 1, 2, 3 }),
+                .body_rotation = 0,
+                .realignment = .finished,
+                .fixed_turn = fixed_turn,
+            },
+            .{
+                .root_position = .fromArray(.{ 4, 5, 6 }),
+                .body_rotation = 0,
+                .realignment = .standard,
+                .fixed_turn = fixed_turn,
+            },
+        },
+    };
+    drawForwardDirections(&shapes, &settings, &frame_1);
+
+    try testing.expectEqual(2, ui.testing_shapes.getAll().len);
+    const line_1 = ui.testing_shapes.findLineWithWorldPoints(
+        .fromArray(.{ 1, 2, 30 }),
+        .fromArray(.{ 1, 4, 30 }),
+        0.0001,
+    );
+    const line_2 = ui.testing_shapes.findLineWithWorldPoints(
+        .fromArray(.{ 4, 5, 30 }),
+        .fromArray(.{ 4, 7, 30 }),
+        0.0001,
+    );
+    try testing.expect(line_1 != null);
+    try testing.expect(line_2 != null);
+    try testing.expectEqual(.{ 0.1, 0.2, 0.3, 0.4 }, line_1.?.color.array);
+    try testing.expectEqual(3, line_1.?.thickness);
+
+    ui.testing_shapes.clear();
+    const frame_2 = model.Frame{
+        .floor_z = 20,
+        .players = .{
+            .{
+                .root_position = .fromArray(.{ 1, 2, 3 }),
+                .body_rotation = 0,
+                .realignment = .face_movement,
+                .fixed_turn = fixed_turn,
+            },
+            .{
+                .root_position = .fromArray(.{ 4, 5, 6 }),
+                .body_rotation = 0,
+                .realignment = .standard,
+                .fixed_turn = .none,
+            },
+        },
+    };
+    drawForwardDirections(&shapes, &settings, &frame_2);
+
+    try testing.expectEqual(0, ui.testing_shapes.getAll().len);
 }
 
 test "should not draw anything when shapes are 2D and direction is not top" {
