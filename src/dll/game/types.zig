@@ -830,12 +830,14 @@ pub fn PlayerInfo(comptime game_id: build_info.Game) type {
 pub fn Animation(comptime game_id: build_info.Game) type {
     return switch (game_id) {
         .t7 => sdk.memory.StructWithOffsets(null, &.{
+            field(0x68, "length", u32, &0), // MovesetExtractor: anim_len
             field(0x6C, "airborne_start", u32, &0), // MovesetExtractor: airborne_start
             field(0x70, "airborne_end", u32, &0), // MovesetExtractor: airborne_end
             field(0xA0, "active_start", u32, &0), // MovesetExtractor: startup
             field(0xA4, "active_end", u32, &0), // MovesetExtractor: recovery
         }),
         .t8 => sdk.memory.StructWithOffsets(null, &.{
+            field(0x120, "length", u32, &0), // MovesetExtractor: anim_len
             field(0x124, "airborne_start", u32, &0), // MovesetExtractor: airborne_start
             field(0x128, "airborne_end", u32, &0), // MovesetExtractor: airborne_end
             field(0x158, "active_start", u32, &0), // MovesetExtractor: startup

@@ -56,6 +56,7 @@ pub const Player = struct {
     animation_id: ?u32 = null,
     animation_frame: ?u32 = null,
     animation_total_frames: ?u32 = null,
+    animation_length: ?u32 = null,
     move_phase: ?model.MovePhase = null,
     animation_to_move_delta: ?u32 = null,
     first_active_frame: ?u32 = null,

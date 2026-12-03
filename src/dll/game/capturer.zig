@@ -362,6 +362,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 .animation_id = if (player) |p| p.animation_id else null,
                 .animation_frame = if (player) |p| p.animation_frame else null,
                 .animation_total_frames = if (player) |p| p.animation_total_frames else null,
+                .animation_length = captureAnimationLength(player),
                 .attack_type = captureAttackType(player),
                 .hit_outcome = captureHitOutcome(player),
                 .combo_hits = if (match) |m| m.combo_hits else null,
@@ -753,6 +754,12 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
             } else {
                 return .available;
             }
+        }
+
+        fn captureAnimationLength(player_maybe: ?*const GamePlayer) ?u32 {
+            const player = player_maybe orelse return null;
+            const animation = player.animation.toConstPointer() orelse return null;
+            return animation.length;
         }
 
         fn captureFixedTurn(player_maybe: ?*const GamePlayer) ?model.FixedTurn {
@@ -2384,6 +2391,23 @@ test "should capture current animation total frames correctly" {
     }));
     try testing.expectEqual(123, frame.getPlayerById(.player_1).animation_total_frames);
     try testing.expectEqual(null, frame.getPlayerById(.player_2).animation_total_frames);
+}
+
+test "should capture current animation length correctly" {
+    const gm = game.Memory(.t8).testingInit;
+    var capturer = Capturer(.t8){};
+    const frame_1 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .animation = .fromPointer(&.{ .length = 123 }) },
+        .player_2 = &.{ .animation = .fromPointer(null) },
+    }));
+    const frame_2 = capturer.captureFrame(&gm(.{
+        .player_1 = null,
+        .player_2 = &.{ .animation = .fromPointer(&.{ .length = 456 }) },
+    }));
+    try testing.expectEqual(123, frame_1.getPlayerById(.player_1).animation_length);
+    try testing.expectEqual(null, frame_1.getPlayerById(.player_2).animation_length);
+    try testing.expectEqual(null, frame_2.getPlayerById(.player_1).animation_length);
+    try testing.expectEqual(456, frame_2.getPlayerById(.player_2).animation_length);
 }
 
 test "should capture attack type correctly" {
