@@ -387,6 +387,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 } else null,
                 .rage = captureRage(state, player),
                 .heat = captureHeat(player),
+                .root_position = if (player) |p| p.root_position.convert() else null,
                 .body_rotation = if (player) |p| p.body_rotation.convert() else null,
                 .movement_rotation = if (player) |p| p.movement_rotation.convert() else null,
                 .realignment = realignment,
@@ -3409,6 +3410,22 @@ test "should capture heat correctly in T8" {
     );
     try testing.expectEqual(.used_up, frame_2.getPlayerById(.player_1).heat);
     try testing.expectEqual(null, frame_2.getPlayerById(.player_2).heat);
+}
+
+test "should capture player root position correctly" {
+    const gm = game.Memory(.t8).testingInit;
+    var capturer = Capturer(.t8){};
+    const frame = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .root_position = .fromConverted(.fromArray(.{ 1, 2, 3 })),
+        },
+        .player_2 = null,
+    }));
+    try testing.expect(frame.getPlayerById(.player_1).root_position != null);
+    try testing.expectEqual(1, frame.getPlayerById(.player_1).root_position.?.x());
+    try testing.expectEqual(2, frame.getPlayerById(.player_1).root_position.?.y());
+    try testing.expectEqual(3, frame.getPlayerById(.player_1).root_position.?.z());
+    try testing.expectEqual(null, frame.getPlayerById(.player_2).root_position);
 }
 
 test "should capture player body rotation correctly" {

@@ -706,7 +706,7 @@ pub const Health = extern struct {
 
 pub fn Player(comptime game_id: build_info.Game) type {
     @setEvalBranchQuota(5000);
-    const Transform = Converted(sdk.math.Mat4, sdk.math.Mat4, game.matrixToUnrealSpace, game.matrixFromUnrealSpace);
+    const Point = Converted(sdk.math.Vec3, sdk.math.Vec3, game.pointToUnrealSpace, game.pointFromUnrealSpace);
     const FloorZ = Converted(f32, f32, game.scaleToUnrealSpace, game.scaleFromUnrealSpace);
     const Rotation = Converted(u16, f32, game.u16ToRadians, game.u16FromRadians);
     const HeatGauge = Converted(u32, f32, game.decryptHeatGauge, game.encryptHeatGauge);
@@ -717,7 +717,7 @@ pub fn Player(comptime game_id: build_info.Game) type {
             field(0x0004, "id", PlayerId, &.player_1),
             field(0x00D8, "character_id", u32, &0),
             field(0x00EE, "movement_rotation", Rotation, &.fromRaw(0)),
-            field(0x0130, "transform_matrix", Transform, &.fromRaw(.identity)),
+            field(0x0160, "root_position", Point, &.fromRaw(.zero)),
             field(0x01B0, "floor_z", FloorZ, &.fromRaw(0)),
             field(0x01BE, "body_rotation", Rotation, &.fromRaw(0)),
             field(0x01D4, "animation_frame", u32, &0),
@@ -760,7 +760,7 @@ pub fn Player(comptime game_id: build_info.Game) type {
             field(0x0004, "id", PlayerId, &.player_1),
             field(0x0168, "character_id", u32, &0),
             field(0x017E, "movement_rotation", Rotation, &.fromRaw(0)),
-            field(0x0200, "transform_matrix", Transform, &.fromRaw(.identity)),
+            field(0x0230, "root_position", Point, &.fromRaw(.zero)),
             field(0x0354, "floor_z", FloorZ, &.fromRaw(0)),
             field(0x0376, "body_rotation", Rotation, &.fromRaw(0)),
             field(0x0390, "animation_frame", u32, &0),
