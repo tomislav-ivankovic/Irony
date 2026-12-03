@@ -391,35 +391,39 @@ pub const Details = struct {
         null,
         drawCrushing,
     ) = .{},
-    realignment: Row(
-        "Realignment",
-        \\How the body turns towards the opponent. Class first, details in brackets.
+    realignment_mode: Row(
+        "Realignment Mode",
+        \\How the body turns towards the opponent. Family first, then the details.
         \\None - Does not turn.
         \\Face Movement - Body instantly faces the player's own movement direction.
         \\Post Active - Slowly turns during recovery.
         \\Finished - Turning has ended for the rest of the move.
-        \\Standard - Spreads the turn until the first active frame. Max degrees per frame early/later.
-        \\Slow - Like standard but with lower limits. Pauses while the opponent moves sideways.
-        \\Gradual - Turns a growing part of the angle each frame. Max degrees per frame.
+        \\Standard - Spreads the turn until the first active frame. Max 3 degrees per frame early, 14 later.
+        \\Slow - Like standard but with lower limits. Pauses while the opponent is starting a side movement.
+        \\Gradual - Turns a growing part of the angle each frame. The number is the max degrees per frame.
         \\Homing - Spreads the turn until the first active frame. Max 30 degrees per frame.
-        \\Arc - Movement curves away from the opponent by up to the given angle.
-        \\Proportional - Turns a fixed part of the angle each frame.
-        \\One-Sided - Like slow, then only follows the opponent to one side.
-        \\Capped - Spreads the turn until the first active frame. Max degrees per frame, halved later.
+        \\Arc - Movement curves away from the opponent. The number is the max angle in degrees.
+        \\Proportional - Turns the given part of the angle each frame.
+        \\One-Sided - Starts like slow, then only follows the opponent to one side.
+        \\Capped - Spreads the turn until the first active frame. The number is the max degrees per frame, halved later.
         \\Face World Origin - Turns towards the world origin, which is not necessarily the stage center.
+        \\Half - Halves the limits.
+        \\Plus - Raises the later limit.
         \\Back - Turns the back towards the opponent.
         \\Front Or Back - Turns the closer of front or back towards the opponent.
-        \\Movement - Also turns the direction of movement.
+        \\With Movement - Also turns the direction of movement.
         \\Far - Only turns when far from the opponent.
+        \\Offset - Aims 10 degrees off the opponent.
+        \\By Distance - The turned part depends on the distance to the opponent.
         \\Tracks Side Movement - Turns towards an opponent that starts moving sideways.
     ,
         model.Realignment,
         .none,
-        drawRealignment,
+        drawRealignmentMode,
     ) = .{},
     realignment_turns: Row(
         "Realignment Turns",
-        \\What the current realignment turns. One of the following:
+        \\What the current realignment mode turns. One of the following:
         \\Nothing - Does not turn anything.
         \\Body - Turns only the direction the body is facing. Movement direction stays the same.
         \\Body And Movement - Turns both the direction the body is facing and the movement direction.
@@ -430,7 +434,7 @@ pub const Details = struct {
     ) = .{},
     realignment_target: Row(
         "Realignment Target",
-        \\What the current realignment turns towards. One of the following:
+        \\What the current realignment mode turns towards. One of the following:
         \\None - Does not turn towards anything.
         \\Opponent - Turns towards the opponent.
         \\Movement - Turns towards the player's own movement direction.
@@ -443,7 +447,7 @@ pub const Details = struct {
     ) = .{},
     realignment_facing: Row(
         "Realignment Facing",
-        \\Which side of the body the current realignment turns towards the target. One of the following:
+        \\Which side of the body the current realignment mode turns towards the target. One of the following:
         \\None - Does not turn towards anything.
         \\Front - Turns the front of the body towards the target.
         \\Back - Turns the back of the body towards the target.
@@ -455,7 +459,7 @@ pub const Details = struct {
     ) = .{},
     realignment_speed: Row(
         "Realignment Speed",
-        \\How fast the current realignment turns towards the target. Angles are per frame.
+        \\How fast the current realignment mode turns towards the target. Angles are per frame.
         \\None - Does not turn.
         \\Instant - Turns all the way to the target every frame.
         \\Spread To Active - Spreads the remaining angle evenly over the frames left until the first active frame.
@@ -472,9 +476,11 @@ pub const Details = struct {
         .none,
         drawRealignmentSpeed,
     ) = .{},
-    realignment_side_movement_reaction: Row(
-        "Side Movement Reaction",
-        \\How the current realignment reacts to the opponent starting a sideways movement. One of the following:
+    realignment_reaction: Row(
+        "Realignment Reaction",
+        \\How the current realignment mode reacts to the opponent starting a sideways movement.
+        \\The opponent is starting a sideways movement while their "Starting Side Movement" is "Yes".
+        \\One of the following:
         \\None - Does not react.
         \\Fixed Turn - Turns towards the opponent's position at the moment the reaction happened, spread over the
         \\frames left until the first active frame.
@@ -489,6 +495,7 @@ pub const Details = struct {
     realignment_budget: Row(
         "Realignment Budget [°]",
         \\Used realignment angle / maximum realignment angle during the current move.
+        \\The maximum is set by the realignment mode.
         \\Used angle is negative when turning in the opposite direction. Turning back refunds the used angle.
         \\When the used angle reaches the maximum, the realignment stops.
     ,
@@ -498,7 +505,7 @@ pub const Details = struct {
     ) = .{},
     realignment_end: Row(
         "Realignment End",
-        \\When the current realignment stops on its own. One of the following:
+        \\When the current realignment mode stops on its own. One of the following:
         \\Move End - Keeps going until the move ends.
         \\At Active - Stops on the first active frame.
         \\3 Frames After Active - Stops 3 frames after the first active frame.
@@ -526,7 +533,7 @@ pub const Details = struct {
         "Starting Side Movement",
         \\Whether the player is in the first frames of a sideways movement.
         \\It normally occurs during sidesteps, side walks, side rolls and attacks with built-in sideways movement.
-        \\Opponent's attacks with side movement realignment react to it.
+        \\Opponent's attacks react to it as described in their "Realignment Reaction".
     ,
         bool,
         null,
@@ -814,7 +821,7 @@ pub const Details = struct {
         self.posture.processFrame(s, c1.posture, c2.posture);
         self.blocking.processFrame(s, c1.blocking, c2.blocking);
         self.crushing.processFrame(s, c1.crushing, c2.crushing);
-        self.realignment.processFrame(s, c1.realignment, c2.realignment);
+        self.realignment_mode.processFrame(s, c1.realignment, c2.realignment);
         self.realignment_turns.processFrame(
             s,
             if (c1.realignment) |r| r.getTurns() else null,
@@ -835,7 +842,7 @@ pub const Details = struct {
             if (c1.realignment) |r| r.getSpeed() else null,
             if (c2.realignment) |r| r.getSpeed() else null,
         );
-        self.realignment_side_movement_reaction.processFrame(
+        self.realignment_reaction.processFrame(
             s,
             if (c1.realignment) |r| r.getSideMovementReaction() else null,
             if (c2.realignment) |r| r.getSideMovementReaction() else null,
@@ -1495,60 +1502,60 @@ fn drawCrushing(value: model.Crushing, alpha: f32) void {
     }
 }
 
-fn drawRealignment(value: model.Realignment, alpha: f32) void {
+fn drawRealignmentMode(value: model.Realignment, alpha: f32) void {
     const text = switch (value) {
         .none => "None",
         .face_movement => "Face Movement",
         .post_active => "Post Active",
         .finished => "Finished",
-        .standard => "Standard (3°/14°)",
-        .standard_with_movement => "Standard (3°/14°, Movement)",
-        .standard_half => "Standard (1.5°/7°)",
-        .standard_back => "Standard (3°/14°, Back)",
-        .standard_half_back => "Standard (1.5°/7°, Back)",
-        .slow => "Slow (2°/3°)",
-        .slow_plus => "Slow (2°/7°)",
-        .gradual_front_or_back_5 => "Gradual (5°, Front Or Back)",
-        .gradual_front_or_back_10 => "Gradual (10°, Front Or Back)",
-        .gradual_12 => "Gradual (12°)",
-        .gradual_front_or_back_8_with_movement_far => "Gradual (8°, Front Or Back, Movement, Far)",
-        .homing_front_or_back_with_movement => "Homing (Front Or Back, Movement)",
+        .standard => "Standard",
+        .standard_with_movement => "Standard With Movement",
+        .standard_half => "Standard Half",
+        .standard_back => "Standard Back",
+        .standard_half_back => "Standard Half Back",
+        .slow => "Slow",
+        .slow_plus => "Slow Plus",
+        .gradual_front_or_back_5 => "Gradual Front Or Back 5",
+        .gradual_front_or_back_10 => "Gradual Front Or Back 10",
+        .gradual_12 => "Gradual 12",
+        .gradual_front_or_back_8_with_movement_far => "Gradual Front Or Back 8 With Movement Far",
+        .homing_front_or_back_with_movement => "Homing Front Or Back With Movement",
         .homing => "Homing",
-        .arc_front_or_back_25 => "Arc (25°, Front Or Back)",
-        .proportional_1_40th => "Proportional (1/40)",
-        .proportional_1_30th => "Proportional (1/30)",
-        .proportional_1_20th => "Proportional (1/20)",
-        .proportional_1_10th => "Proportional (1/10)",
-        .proportional_1_5th => "Proportional (1/5)",
-        .proportional_by_distance => "Proportional (By Distance)",
-        .proportional_offset_1_40th => "Proportional (1/40, 10° Offset)",
-        .proportional_offset_1_30th => "Proportional (1/30, 10° Offset)",
-        .proportional_offset_1_20th => "Proportional (1/20, 10° Offset)",
-        .proportional_offset_1_10th => "Proportional (1/10, 10° Offset)",
-        .proportional_offset_1_5th => "Proportional (1/5, 10° Offset)",
-        .proportional_offset_by_distance => "Proportional (By Distance, 10° Offset)",
-        .one_sided_left => "One-Sided (Left)",
-        .one_sided_right => "One-Sided (Right)",
-        .capped_3_tracks_side_movement => "Capped (3°, Tracks Side Movement)",
-        .capped_4_tracks_side_movement => "Capped (4°, Tracks Side Movement)",
-        .capped_7_tracks_side_movement => "Capped (7°, Tracks Side Movement)",
-        .capped_14_tracks_side_movement => "Capped (14°, Tracks Side Movement)",
-        .capped_23_tracks_side_movement => "Capped (23°, Tracks Side Movement)",
-        .capped_3 => "Capped (3°)",
-        .capped_4 => "Capped (4°)",
-        .capped_7 => "Capped (7°)",
-        .capped_14 => "Capped (14°)",
-        .capped_23 => "Capped (23°)",
-        .capped_3_with_movement_tracks_side_movement => "Capped (3°, Movement, Tracks Side Movement)",
-        .capped_4_with_movement_tracks_side_movement => "Capped (4°, Movement, Tracks Side Movement)",
-        .capped_7_with_movement_tracks_side_movement => "Capped (7°, Movement, Tracks Side Movement)",
-        .capped_14_with_movement_tracks_side_movement => "Capped (14°, Movement, Tracks Side Movement)",
-        .capped_23_with_movement_tracks_side_movement => "Capped (23°, Movement, Tracks Side Movement)",
-        .capped_3_with_movement => "Capped (3°, Movement)",
-        .capped_4_with_movement => "Capped (4°, Movement)",
-        .capped_7_with_movement => "Capped (7°, Movement)",
-        .capped_14_with_movement => "Capped (14°, Movement)",
-        .capped_23_with_movement => "Capped (23°, Movement)",
+        .arc_front_or_back_25 => "Arc Front Or Back 25",
+        .proportional_1_40th => "Proportional 1/40th",
+        .proportional_1_30th => "Proportional 1/30th",
+        .proportional_1_20th => "Proportional 1/20th",
+        .proportional_1_10th => "Proportional 1/10th",
+        .proportional_1_5th => "Proportional 1/5th",
+        .proportional_by_distance => "Proportional By Distance",
+        .proportional_offset_1_40th => "Proportional Offset 1/40th",
+        .proportional_offset_1_30th => "Proportional Offset 1/30th",
+        .proportional_offset_1_20th => "Proportional Offset 1/20th",
+        .proportional_offset_1_10th => "Proportional Offset 1/10th",
+        .proportional_offset_1_5th => "Proportional Offset 1/5th",
+        .proportional_offset_by_distance => "Proportional Offset By Distance",
+        .one_sided_left => "One-Sided Left",
+        .one_sided_right => "One-Sided Right",
+        .capped_3_tracks_side_movement => "Capped 3 Tracks Side Movement",
+        .capped_4_tracks_side_movement => "Capped 4 Tracks Side Movement",
+        .capped_7_tracks_side_movement => "Capped 7 Tracks Side Movement",
+        .capped_14_tracks_side_movement => "Capped 14 Tracks Side Movement",
+        .capped_23_tracks_side_movement => "Capped 23 Tracks Side Movement",
+        .capped_3 => "Capped 3",
+        .capped_4 => "Capped 4",
+        .capped_7 => "Capped 7",
+        .capped_14 => "Capped 14",
+        .capped_23 => "Capped 23",
+        .capped_3_with_movement_tracks_side_movement => "Capped 3 With Movement Tracks Side Movement",
+        .capped_4_with_movement_tracks_side_movement => "Capped 4 With Movement Tracks Side Movement",
+        .capped_7_with_movement_tracks_side_movement => "Capped 7 With Movement Tracks Side Movement",
+        .capped_14_with_movement_tracks_side_movement => "Capped 14 With Movement Tracks Side Movement",
+        .capped_23_with_movement_tracks_side_movement => "Capped 23 With Movement Tracks Side Movement",
+        .capped_3_with_movement => "Capped 3 With Movement",
+        .capped_4_with_movement => "Capped 4 With Movement",
+        .capped_7_with_movement => "Capped 7 With Movement",
+        .capped_14_with_movement => "Capped 14 With Movement",
+        .capped_23_with_movement => "Capped 23 With Movement",
         .face_world_origin => "Face World Origin",
     };
     drawText(text, alpha);
@@ -3565,7 +3572,7 @@ test "should draw crushing correctly" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
-test "should draw realignment correctly" {
+test "should draw realignment mode correctly" {
     const Test = struct {
         var settings = model.DetailsSettings{ .rows_enabled = .{} };
         var details = Details{};
@@ -3578,7 +3585,7 @@ test "should draw realignment correctly" {
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef("Window/table/Realignment");
+            ctx.setRef("Window/table/Realignment Mode");
 
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = null },
@@ -3594,22 +3601,22 @@ test "should draw realignment correctly" {
             } }, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Homing");
-            try ctx.expectItemExists("cell_2/Standard (1.5°\\/7°, Back)");
+            try ctx.expectItemExists("cell_2/Standard Half Back");
 
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .gradual_front_or_back_8_with_movement_far },
                 .{ .realignment = .proportional_offset_1_5th },
             } }, null);
             ctx.yield(1);
-            try ctx.expectItemExists("cell_1/Gradual (8°, Front Or Back, Movement, Far)");
-            try ctx.expectItemExists("cell_2/Proportional (1\\/5, 10° Offset)");
+            try ctx.expectItemExists("cell_1/Gradual Front Or Back 8 With Movement Far");
+            try ctx.expectItemExists("cell_2/Proportional Offset 1\\/5th");
 
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .capped_23_with_movement_tracks_side_movement },
                 .{ .realignment = .face_world_origin },
             } }, null);
             ctx.yield(1);
-            try ctx.expectItemExists("cell_1/Capped (23°, Movement, Tracks Side Movement)");
+            try ctx.expectItemExists("cell_1/Capped 23 With Movement Tracks Side Movement");
             try ctx.expectItemExists("cell_2/Face World Origin");
         }
     };
@@ -3817,7 +3824,7 @@ test "should draw realignment speed correctly" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
-test "should draw realignment side movement reaction correctly" {
+test "should draw realignment reaction correctly" {
     const Test = struct {
         var settings = model.DetailsSettings{ .rows_enabled = .{} };
         var details = Details{};
@@ -3830,7 +3837,7 @@ test "should draw realignment side movement reaction correctly" {
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef("Window/table/Side Movement Reaction");
+            ctx.setRef("Window/table/Realignment Reaction");
 
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = null },
