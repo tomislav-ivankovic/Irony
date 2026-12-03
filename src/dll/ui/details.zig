@@ -483,9 +483,10 @@ pub const Details = struct {
         \\One of the following:
         \\None - Does not react.
         \\Fixed Turn - Turns towards the opponent's position at the moment the reaction happened, spread over the
-        \\frames left until the first active frame.
-        \\Early Fixed Turn - Same as fixed turn but only during the first 8 frames of the move.
-        \\Pause - Stops turning while the opponent is starting the sideways movement.
+        \\frames left until the first active frame. The realignment mode becomes "Finished", so the turn does not
+        \\follow the opponent any more. The turn itself is shown in "Fixed Turn".
+        \\Early Fixed Turn - Same as fixed turn but can only be triggered during the first 8 frames of the move.
+        \\Pause - Stops turning while the opponent is starting sideways movement, then resumes turning normally.
         \\Reactions only happen during attacks.
     ,
         model.RealignmentSideMovementReaction,
