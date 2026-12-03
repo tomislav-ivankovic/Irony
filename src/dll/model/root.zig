@@ -45,6 +45,7 @@ pub const PlayerName = @import("player.zig").PlayerName;
 pub const Player = @import("player.zig").Player;
 pub const FixedTurn = @import("realignment.zig").FixedTurn;
 pub const FixedTurnTag = @import("realignment.zig").FixedTurnTag;
+pub const FixedTurnEffect = @import("realignment.zig").FixedTurnEffect;
 pub const Realignment = @import("realignment.zig").Realignment;
 pub const RealignmentBudget = @import("realignment.zig").RealignmentBudget;
 pub const RealignmentEnd = @import("realignment.zig").RealignmentEnd;

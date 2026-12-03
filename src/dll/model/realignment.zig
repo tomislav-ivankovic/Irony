@@ -719,6 +719,33 @@ pub const FixedTurn = union(FixedTurnTag) {
     };
 };
 
+pub const FixedTurnEffect = enum {
+    none,
+    sole,
+    combined,
+    overridden,
+
+    const Self = @This();
+
+    pub fn from(fixed_turn: FixedTurn, realignment: ?Realignment, distance: ?f32) ?Self {
+        if (fixed_turn == .none) {
+            return .none;
+        }
+        const mode = realignment orelse return null;
+        return switch (mode) {
+            .gradual_front_or_back_8_with_movement_far => {
+                const d = distance orelse return null;
+                return if (d >= 120.0) .overridden else .sole;
+            },
+            else => switch (mode.getFamily()) {
+                .none, .post_active, .finished, .slow, .one_sided => .sole,
+                .standard, .gradual, .homing, .arc, .capped => .combined,
+                .face_movement, .proportional, .face_world_origin => .overridden,
+            },
+        };
+    }
+};
+
 const testing = std.testing;
 
 test "Realignment.getFamily should return correct value" {
@@ -824,6 +851,31 @@ test "Realignment.getSideMovementReaction should return correct value" {
     try testing.expectEqual(.early_fixed_turn, Realignment.standard_back.getSideMovementReaction());
     try testing.expectEqual(.pause, Realignment.slow.getSideMovementReaction());
     try testing.expectEqual(.none, Realignment.homing.getSideMovementReaction());
+}
+
+test "FixedTurnEffect.from should return correct value" {
+    const ongoing = FixedTurn{ .ongoing = .{ .speed = 0.1, .remaining_frames = 10 } };
+    try testing.expectEqual(.none, FixedTurnEffect.from(.none, .face_movement, null));
+    try testing.expectEqual(.none, FixedTurnEffect.from(.none, null, null));
+    try testing.expectEqual(null, FixedTurnEffect.from(ongoing, null, 100));
+    try testing.expectEqual(.sole, FixedTurnEffect.from(ongoing, .none, null));
+    try testing.expectEqual(.sole, FixedTurnEffect.from(ongoing, .post_active, null));
+    try testing.expectEqual(.sole, FixedTurnEffect.from(ongoing, .finished, null));
+    try testing.expectEqual(.sole, FixedTurnEffect.from(ongoing, .slow_plus, null));
+    try testing.expectEqual(.sole, FixedTurnEffect.from(ongoing, .one_sided_right, null));
+    try testing.expectEqual(.combined, FixedTurnEffect.from(ongoing, .standard_half_back, null));
+    try testing.expectEqual(.combined, FixedTurnEffect.from(ongoing, .gradual_12, null));
+    try testing.expectEqual(.combined, FixedTurnEffect.from(ongoing, .homing, null));
+    try testing.expectEqual(.combined, FixedTurnEffect.from(ongoing, .arc_front_or_back_25, null));
+    try testing.expectEqual(.combined, FixedTurnEffect.from(ongoing, .capped_7_with_movement, null));
+    try testing.expectEqual(.overridden, FixedTurnEffect.from(ongoing, .face_movement, null));
+    try testing.expectEqual(.overridden, FixedTurnEffect.from(ongoing, .proportional_offset_by_distance, null));
+    try testing.expectEqual(.overridden, FixedTurnEffect.from(ongoing, .face_world_origin, null));
+    const far = Realignment.gradual_front_or_back_8_with_movement_far;
+    try testing.expectEqual(null, FixedTurnEffect.from(ongoing, far, null));
+    try testing.expectEqual(.sole, FixedTurnEffect.from(ongoing, far, 119.9));
+    try testing.expectEqual(.overridden, FixedTurnEffect.from(ongoing, far, 120));
+    try testing.expectEqual(.overridden, FixedTurnEffect.from(ongoing, far, 200));
 }
 
 test "Realignment.getEnd should return correct value" {

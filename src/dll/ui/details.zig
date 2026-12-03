@@ -528,6 +528,18 @@ pub const Details = struct {
         .none,
         drawFixedTurn,
     ) = .{},
+    fixed_turn_effect: Row(
+        "Fixed Turn Effect",
+        \\How the current realignment mode affects the fixed turn. One of the following:
+        \\None - There is no fixed turn.
+        \\Sole - The body turns exactly by the fixed turn. The realignment mode does not turn the body.
+        \\Combined - The realignment mode also turns the body. Both turns add up.
+        \\Overridden - The realignment mode sets the body direction every frame. The fixed turn has no effect.
+    ,
+        model.FixedTurnEffect,
+        .none,
+        drawFixedTurnEffect,
+    ) = .{},
     can_interact: Row(
         "Can Interact",
         "Whether the player is able to influence the game simulation using inputs.",
@@ -867,6 +879,7 @@ pub const Details = struct {
             if (c2.realignment) |r| r.getEnd() else null,
         );
         self.fixed_turn.processFrame(s, c1.fixed_turn, c2.fixed_turn);
+        self.fixed_turn_effect.processFrame(s, c1.getFixedTurnEffect(c2), c2.getFixedTurnEffect(c1));
         self.can_interact.processFrame(s, c1.can_interact, c2.can_interact);
         self.can_move.processFrame(s, c1.can_move, c2.can_move);
         self.starting_side_movement.processFrame(s, c1.starting_side_movement, c2.starting_side_movement);
@@ -1701,6 +1714,16 @@ fn drawFixedTurn(value: model.FixedTurn, alpha: f32) void {
             drawText(text, alpha);
         },
     }
+}
+
+fn drawFixedTurnEffect(value: model.FixedTurnEffect, alpha: f32) void {
+    const text = switch (value) {
+        .none => "None",
+        .sole => "Sole",
+        .combined => "Combined",
+        .overridden => "Overridden",
+    };
+    drawText(text, alpha);
 }
 
 fn drawInput(value: model.Input, alpha: f32) void {
@@ -3970,6 +3993,51 @@ test "should draw fixed turn correctly" {
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/0.00 (0.33 Frames Left)");
             try ctx.expectItemExists("cell_2/0.00 (3 Frames Left)");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw fixed turn effect correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Fixed Turn Effect");
+            const ongoing = model.FixedTurn{ .ongoing = .{ .speed = 0.1, .remaining_frames = 10 } };
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .fixed_turn = ongoing, .realignment = null },
+                .{ .fixed_turn = .none },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/None");
+            try ctx.expectItemExists("cell_2/None");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .fixed_turn = ongoing, .realignment = .post_active },
+                .{ .fixed_turn = ongoing, .realignment = .standard },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Sole");
+            try ctx.expectItemExists("cell_2/Combined");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .fixed_turn = ongoing, .realignment = .face_movement },
+                .{ .fixed_turn = ongoing, .realignment = .slow },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Overridden");
+            try ctx.expectItemExists("cell_2/Sole");
         }
     };
     const context = try sdk.ui.getTestingContext();

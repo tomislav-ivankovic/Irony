@@ -298,6 +298,11 @@ pub const Player = struct {
         return self_position.distanceTo(other_position);
     }
 
+    pub fn getFixedTurnEffect(self: *const Self, other: *const Self) ?model.FixedTurnEffect {
+        const fixed_turn = self.fixed_turn orelse return null;
+        return .from(fixed_turn, self.realignment, self.getCentroidDistanceTo(other));
+    }
+
     pub fn getAngleToBody(self: *const Self, other: *const Self) ?f32 {
         const self_position = self.getPosition() orelse return null;
         const other_position = other.getPosition() orelse return null;
@@ -887,6 +892,23 @@ test "Player.getCentroidDistanceTo should return correct value" {
     try testing.expectApproxEqAbs(5, player_2.getCentroidDistanceTo(&player_1).?, 0.00001);
     try testing.expectEqual(null, player_1.getCentroidDistanceTo(&Player{}));
     try testing.expectEqual(null, (Player{}).getCentroidDistanceTo(&player_2));
+}
+
+test "Player.getFixedTurnEffect should return correct value" {
+    const ongoing = model.FixedTurn{ .ongoing = .{ .speed = 0.1, .remaining_frames = 10 } };
+    const player = Player{
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .realignment = .gradual_front_or_back_8_with_movement_far,
+        .fixed_turn = ongoing,
+    };
+    const near_opponent = Player{ .root_position = .fromArray(.{ 60, 80, 0 }) };
+    const far_opponent = Player{ .root_position = .fromArray(.{ 90, 120, 0 }) };
+    try testing.expectEqual(.sole, player.getFixedTurnEffect(&near_opponent));
+    try testing.expectEqual(.overridden, player.getFixedTurnEffect(&far_opponent));
+    try testing.expectEqual(null, player.getFixedTurnEffect(&Player{}));
+    try testing.expectEqual(.combined, (Player{ .realignment = .homing, .fixed_turn = ongoing }).getFixedTurnEffect(&Player{}));
+    try testing.expectEqual(.none, (Player{ .fixed_turn = .none }).getFixedTurnEffect(&Player{}));
+    try testing.expectEqual(null, (Player{ .realignment = .homing }).getFixedTurnEffect(&far_opponent));
 }
 
 test "Player.getAngleToBody should return correct value" {
