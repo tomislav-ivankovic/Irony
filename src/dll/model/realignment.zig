@@ -704,6 +704,21 @@ pub const RealignmentBudget = struct {
     limit: f32,
 };
 
+pub const FixedTurnTag = enum(u1) {
+    none = 0,
+    ongoing = 1,
+};
+
+pub const FixedTurn = union(FixedTurnTag) {
+    none: void,
+    ongoing: Ongoing,
+
+    pub const Ongoing = struct {
+        speed: f32,
+        remaining_frames: f32,
+    };
+};
+
 const testing = std.testing;
 
 test "Realignment.getFamily should return correct value" {

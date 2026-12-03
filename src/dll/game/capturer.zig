@@ -392,6 +392,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 .movement_rotation = if (player) |p| p.movement_rotation.convert() else null,
                 .realignment = realignment,
                 .realignment_budget = captureRealignmentBudget(&state.realignment_state, player, realignment),
+                .fixed_turn = captureFixedTurn(player),
                 .hurt_cylinders = captureHurtCylinders(player),
                 .player_colliders = capturePlayerColliders(player),
                 .wall_colliders = captureWallColliders(player, wall_collider_radii, functions),
@@ -752,6 +753,18 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
             } else {
                 return .available;
             }
+        }
+
+        fn captureFixedTurn(player_maybe: ?*const GamePlayer) ?model.FixedTurn {
+            const player = player_maybe orelse return null;
+            const remaining_frames: f32 = player.fixed_turn_remaining_frames;
+            if (remaining_frames <= 0) {
+                return .none;
+            }
+            return .{ .ongoing = .{
+                .speed = player.fixed_turn_speed.convert(),
+                .remaining_frames = remaining_frames,
+            } };
         }
 
         fn captureRealignment(player_maybe: ?*const GamePlayer) ?model.Realignment {
@@ -3454,6 +3467,27 @@ test "should capture player movement rotation correctly" {
     try testing.expect(frame.getPlayerById(.player_1).movement_rotation != null);
     try testing.expectApproxEqAbs(-0.25 * std.math.pi, frame.getPlayerById(.player_1).movement_rotation.?, 0.0001);
     try testing.expectEqual(null, frame.getPlayerById(.player_2).movement_rotation);
+}
+
+test "should capture fixed turn correctly" {
+    const gm = game.Memory(.t8).testingInit;
+    var capturer = Capturer(.t8){};
+    const frame_1 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .fixed_turn_remaining_frames = 12.5, .fixed_turn_speed = .fromConverted(0.25) },
+        .player_2 = &.{ .fixed_turn_remaining_frames = 0, .fixed_turn_speed = .fromConverted(0.1) },
+    }));
+    const frame_2 = capturer.captureFrame(&gm(.{
+        .player_1 = null,
+        .player_2 = &.{ .fixed_turn_remaining_frames = -0.25, .fixed_turn_speed = .fromConverted(0.1) },
+    }));
+    const fixed_turn_1 = frame_1.getPlayerById(.player_1).fixed_turn;
+    try testing.expect(fixed_turn_1 != null);
+    try testing.expectEqual(.ongoing, std.meta.activeTag(fixed_turn_1.?));
+    try testing.expectApproxEqAbs(0.25, fixed_turn_1.?.ongoing.speed, 0.0001);
+    try testing.expectEqual(12.5, fixed_turn_1.?.ongoing.remaining_frames);
+    try testing.expectEqual(.none, frame_1.getPlayerById(.player_2).fixed_turn);
+    try testing.expectEqual(null, frame_2.getPlayerById(.player_1).fixed_turn);
+    try testing.expectEqual(.none, frame_2.getPlayerById(.player_2).fixed_turn);
 }
 
 test "should capture realignment correctly in T7" {

@@ -89,6 +89,7 @@ pub const Player = struct {
     movement_rotation: ?f32 = null,
     realignment: ?model.Realignment = null,
     realignment_budget: ?model.RealignmentBudget = null,
+    fixed_turn: ?model.FixedTurn = null,
     hurt_cylinders: ?model.HurtCylinders = null,
     player_colliders: ?model.PlayerColliders = null,
     wall_colliders: ?model.WallColliders = null,
