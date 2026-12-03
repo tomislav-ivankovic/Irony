@@ -190,6 +190,17 @@ pub const Details = struct {
         null,
         drawU32,
     ) = .{},
+    animation_length: Row(
+        "Animation Length",
+        \\Full length of the animation in frames.
+        \\For most animations, same as "Animation Total Frames".
+        \\For animations with delayed recovery, this number also includes the delayed recovery frames.
+        \\The game uses it in some realignment calculations.
+    ,
+        u32,
+        null,
+        drawU32,
+    ) = .{},
     move_phase: Row(
         "Move Phase",
         \\One of the following:
@@ -776,6 +787,7 @@ pub const Details = struct {
         self.animation_id.processFrame(s, c1.animation_id, c2.animation_id);
         self.animation_frame.processFrame(s, c1.animation_frame, c2.animation_frame);
         self.animation_total_frames.processFrame(s, c1.animation_total_frames, c2.animation_total_frames);
+        self.animation_length.processFrame(s, c1.animation_length, c2.animation_length);
         self.move_phase.processFrame(s, c1.move_phase, c2.move_phase);
         self.move_frame.processFrame(s, c1.getMoveFrame(), c2.getMoveFrame());
         self.startup_frames.processFrame(s, c1.getStartupFrames(), c2.getStartupFrames());
@@ -2693,6 +2705,42 @@ test "should draw animation total frames correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .animation_total_frames = 123 },
                 .{ .animation_total_frames = 456 },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/123");
+            try ctx.expectItemExists("cell_2/456");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw animation length correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Animation Length");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .animation_length = null },
+                .{ .animation_length = 0 },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/---");
+            try ctx.expectItemExists("cell_2/0");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .animation_length = 123 },
+                .{ .animation_length = 456 },
             } }, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");

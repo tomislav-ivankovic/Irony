@@ -450,6 +450,7 @@ pub const DetailsSettings = struct {
         map.max_health = false;
         map.rage = false;
         map.heat = false;
+        map.animation_length = false;
         map.speed_to_opponent = false;
         map.sideways_speed = false;
         map.body_rotation_speed = false;
