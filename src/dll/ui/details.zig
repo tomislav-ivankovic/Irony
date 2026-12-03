@@ -4461,10 +4461,7 @@ test "should draw distance to opponent correctly" {
 
             details.processFrame(&settings, &.{ .players = .{
                 .{
-                    .player_colliders = .initFill(.{
-                        .center = .fromArray(.{ 0, 0, 0 }),
-                        .radius = 0,
-                    }),
+                    .root_position = .fromArray(.{ 0, 0, 0 }),
                     .hurt_cylinders = .initFill(.{ .cylinder = .{
                         .center = .fromArray(.{ 0, 0, 0 }),
                         .radius = 0,
@@ -4472,10 +4469,7 @@ test "should draw distance to opponent correctly" {
                     } }),
                 },
                 .{
-                    .player_colliders = .initFill(.{
-                        .center = .fromArray(.{ 123.456, 0, 0 }),
-                        .radius = 0,
-                    }),
+                    .root_position = .fromArray(.{ 123.456, 0, 0 }),
                     .hurt_cylinders = .initFill(.{ .cylinder = .{
                         .center = .fromArray(.{ 123.456, 0, 0 }),
                         .radius = 0,
@@ -4498,7 +4492,7 @@ test "should draw speed to opponent correctly" {
         var details = Details{};
         const previous_frame = model.Frame{ .players = .{
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 0, 0, 0 }),
                 .hurt_cylinders = .initFill(.{ .cylinder = .{
                     .center = .fromArray(.{ 0, 0, 0 }),
                     .radius = 0,
@@ -4506,7 +4500,7 @@ test "should draw speed to opponent correctly" {
                 } }),
             },
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 150, 0, 0 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 150, 0, 0 }),
                 .hurt_cylinders = .initFill(.{ .cylinder = .{
                     .center = .fromArray(.{ 150, 0, 0 }),
                     .radius = 0,
@@ -4516,7 +4510,7 @@ test "should draw speed to opponent correctly" {
         } };
         const frame = model.Frame{ .players = .{
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 0, 0, 0 }),
                 .hurt_cylinders = .initFill(.{ .cylinder = .{
                     .center = .fromArray(.{ 0, 0, 0 }),
                     .radius = 0,
@@ -4524,7 +4518,7 @@ test "should draw speed to opponent correctly" {
                 } }),
             },
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 123.456, 0, 0 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 123.456, 0, 0 }),
                 .hurt_cylinders = .initFill(.{ .cylinder = .{
                     .center = .fromArray(.{ 123.456, 0, 0 }),
                     .radius = 0,
@@ -4563,12 +4557,12 @@ test "should draw sideways speed correctly" {
         var settings = model.DetailsSettings{ .rows_enabled = .{} };
         var details = Details{};
         const previous_frame = model.Frame{ .players = .{
-            .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) },
-            .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 100, 9, 0 }), .radius = 0 }) },
+            .{ .root_position = .fromArray(.{ 0, 0, 0 }) },
+            .{ .root_position = .fromArray(.{ 100, 9, 0 }) },
         } };
         const frame = model.Frame{ .players = .{
-            .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 4, 0 }), .radius = 0 }) },
-            .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 100, 4, 0 }), .radius = 0 }) },
+            .{ .root_position = .fromArray(.{ 0, 4, 0 }) },
+            .{ .root_position = .fromArray(.{ 100, 4, 0 }) },
         } };
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -4618,17 +4612,11 @@ test "should draw angle to body correctly" {
 
             details.processFrame(&settings, &.{ .players = .{
                 .{
-                    .player_colliders = .initFill(.{
-                        .center = .fromArray(.{ -1, 0, 0 }),
-                        .radius = 0.0,
-                    }),
+                    .root_position = .fromArray(.{ -1, 0, 0 }),
                     .body_rotation = 0,
                 },
                 .{
-                    .player_colliders = .initFill(.{
-                        .center = .fromArray(.{ 1, 0, 0 }),
-                        .radius = 0.0,
-                    }),
+                    .root_position = .fromArray(.{ 1, 0, 0 }),
                     .body_rotation = 0.5 * std.math.pi,
                 },
             } }, null);
@@ -4738,18 +4726,12 @@ test "should draw angle to movement correctly" {
 
             details.processFrame(&settings, &.{ .players = .{
                 .{
-                    .player_colliders = .initFill(.{
-                        .center = .fromArray(.{ -1, 0, 0 }),
-                        .radius = 0.0,
-                    }),
+                    .root_position = .fromArray(.{ -1, 0, 0 }),
                     .body_rotation = 0.1,
                     .movement_rotation = 0,
                 },
                 .{
-                    .player_colliders = .initFill(.{
-                        .center = .fromArray(.{ 1, 0, 0 }),
-                        .radius = 0.0,
-                    }),
+                    .root_position = .fromArray(.{ 1, 0, 0 }),
                     .body_rotation = 0.1,
                     .movement_rotation = 0.5 * std.math.pi,
                 },
@@ -4824,11 +4806,11 @@ test "should draw distance to wall correctly" {
                 &.{
                     .players = .{
                         .{
-                            .player_colliders = .initFill(.{ .center = .fromArray(.{ -100, 0, 0 }), .radius = 0 }),
+                            .root_position = .fromArray(.{ -100, 0, 0 }),
                             .wall_colliders = .initFill(.{ .center = .fromArray(.{ -100, 0, 0 }), .radius = 10 }),
                         },
                         .{
-                            .player_colliders = .initFill(.{ .center = .fromArray(.{ 100, 0, 0 }), .radius = 0 }),
+                            .root_position = .fromArray(.{ 100, 0, 0 }),
                             .wall_colliders = .initFill(.{ .center = .fromArray(.{ 100, 0, 0 }), .radius = 20 }),
                         },
                     },
@@ -4880,8 +4862,8 @@ test "should draw centroid distance to wall correctly" {
                 &settings,
                 &.{
                     .players = .{
-                        .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ -100, 0, 0 }), .radius = 0 }) },
-                        .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 100, 0, 0 }), .radius = 0 }) },
+                        .{ .root_position = .fromArray(.{ -100, 0, 0 }) },
+                        .{ .root_position = .fromArray(.{ 100, 0, 0 }) },
                     },
                     .walls = .{
                         .buffer = .{
@@ -4931,8 +4913,8 @@ test "should draw angle to wall correctly" {
                 &settings,
                 &.{
                     .players = .{
-                        .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ -1, 0, 0 }), .radius = 0 }) },
-                        .{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 0, 0 }), .radius = 0 }) },
+                        .{ .root_position = .fromArray(.{ -1, 0, 0 }) },
+                        .{ .root_position = .fromArray(.{ 1, 0, 0 }) },
                     },
                     .walls = .{
                         .buffer = .{

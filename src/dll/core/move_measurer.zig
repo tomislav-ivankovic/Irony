@@ -153,7 +153,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
             .{
                 .animation_frame = 99,
                 .animation_total_frames = 99,
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0.0 }),
+                .root_position = .fromArray(.{ 0, 0, 0 }),
                 .body_rotation = std.math.pi,
                 .hurt_cylinders = hurtCylinders(0),
                 .hit_lines = .empty,
@@ -172,7 +172,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
             .{
                 .animation_frame = 1,
                 .animation_total_frames = 5,
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
+                .root_position = .fromArray(.{ 0, 1, 0 }),
                 .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(1),
                 .hit_lines = .empty,
@@ -191,7 +191,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
             .{
                 .animation_frame = 2,
                 .animation_total_frames = 5,
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 2, 0 }), .radius = 0.0 }),
+                .root_position = .fromArray(.{ 0, 2, 0 }),
                 .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(2),
                 .hit_lines = .fromArray(.{
@@ -221,7 +221,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
             .{
                 .animation_frame = 3,
                 .animation_total_frames = 5,
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 3, 0 }), .radius = 0.0 }),
+                .root_position = .fromArray(.{ 0, 3, 0 }),
                 .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(3),
                 .hit_lines = .fromArray(.{
@@ -246,7 +246,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
             .{
                 .animation_frame = 4,
                 .animation_total_frames = 5,
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 2, 0 }), .radius = 0.0 }),
+                .root_position = .fromArray(.{ 0, 2, 0 }),
                 .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(2),
                 .hit_lines = .empty,
@@ -265,7 +265,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
             .{
                 .animation_frame = 5,
                 .animation_total_frames = 5,
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
+                .root_position = .fromArray(.{ 0, 1, 0 }),
                 .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(1),
                 .hit_lines = .empty,
@@ -284,7 +284,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
             .{
                 .animation_frame = 1,
                 .animation_total_frames = 2,
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
+                .root_position = .fromArray(.{ 0, 1, 0 }),
                 .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(1),
                 .hit_lines = .empty,
@@ -303,7 +303,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
             .{
                 .animation_frame = 2,
                 .animation_total_frames = 2,
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
+                .root_position = .fromArray(.{ 0, 1, 0 }),
                 .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(1),
                 .hit_lines = .empty,
@@ -322,7 +322,7 @@ test "should set min_attack_z, max_attack_z, attack_range, recovery_range to cor
             .{
                 .animation_frame = 1,
                 .animation_total_frames = 99,
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
+                .root_position = .fromArray(.{ 0, 1, 0 }),
                 .body_rotation = 0.5 * std.math.pi,
                 .hurt_cylinders = hurtCylinders(1),
                 .hit_lines = .empty,

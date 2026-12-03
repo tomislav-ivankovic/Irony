@@ -100,12 +100,12 @@ test "should draw lines correctly when direction is top" {
         .floor_z = 30,
         .players = .{
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 1, 2, 3 }),
                 .body_rotation = 0,
                 .movement_rotation = 0.5 * std.math.pi,
             },
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 4, 5, 6 }),
                 .body_rotation = 0.5 * std.math.pi,
                 .movement_rotation = std.math.pi,
             },
@@ -170,12 +170,12 @@ test "should not draw anything when shapes are 2D and direction is not top" {
         .floor_z = -1,
         .players = .{
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 1, 2, 3 }),
                 .body_rotation = 0,
                 .movement_rotation = 0,
             },
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 4, 5, 6 }),
                 .body_rotation = 0,
                 .movement_rotation = 0,
             },
@@ -233,12 +233,12 @@ test "should not draw the directions disabled in settings" {
         .floor_z = 0,
         .players = .{
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 1, 2, 3 }),
                 .body_rotation = 0,
                 .movement_rotation = 0.5 * std.math.pi,
             },
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 4, 5, 6 }),
                 .body_rotation = 0,
                 .movement_rotation = 0.5 * std.math.pi,
             },
@@ -309,12 +309,12 @@ test "should not draw anything for the player disabled in settings" {
         .floor_z = 0,
         .players = .{
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 2, 3 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 1, 2, 3 }),
                 .body_rotation = 0,
                 .movement_rotation = 0,
             },
             .{
-                .player_colliders = .initFill(.{ .center = .fromArray(.{ 4, 5, 6 }), .radius = 0 }),
+                .root_position = .fromArray(.{ 4, 5, 6 }),
                 .body_rotation = 0,
                 .movement_rotation = 0,
             },

@@ -102,6 +102,9 @@ pub const Player = struct {
     };
 
     pub fn getPosition(self: *const Self) ?sdk.math.Vec3 {
+        if (self.root_position) |position| {
+            return position;
+        }
         if (self.player_colliders) |*colliders| {
             return colliders.get(.lower_torso).center;
         }
@@ -520,68 +523,66 @@ test "PlayerRole.getOther should return correct value" {
 test "Player.getPosition should return correct value" {
     const zero_cylinder = model.HurtCylinder{ .cylinder = .{ .center = .zero, .half_height = 0.0, .radius = 0.0 } };
     const zero_sphere = model.PlayerCollider{ .center = .zero, .radius = 0.0 };
+    const cylinders = model.HurtCylinders.init(.{
+        .left_ankle = zero_cylinder,
+        .right_ankle = zero_cylinder,
+        .left_hand = zero_cylinder,
+        .right_hand = zero_cylinder,
+        .left_knee = zero_cylinder,
+        .right_knee = zero_cylinder,
+        .left_elbow = zero_cylinder,
+        .right_elbow = zero_cylinder,
+        .head = zero_cylinder,
+        .left_shoulder = zero_cylinder,
+        .right_shoulder = zero_cylinder,
+        .upper_torso = .{ .cylinder = .{
+            .center = .fromArray(.{ 7, 8, 9 }),
+            .radius = 0.0,
+            .half_height = 0.0,
+        } },
+        .left_pelvis = zero_cylinder,
+        .right_pelvis = zero_cylinder,
+    });
+    const colliders = model.PlayerColliders.init(.{
+        .neck = zero_sphere,
+        .left_elbow = zero_sphere,
+        .right_elbow = zero_sphere,
+        .lower_torso = .{
+            .center = .fromArray(.{ 4, 5, 6 }),
+            .radius = 0.0,
+        },
+        .left_knee = zero_sphere,
+        .right_knee = zero_sphere,
+        .left_ankle = zero_sphere,
+        .right_ankle = zero_sphere,
+    });
     const player_1 = model.Player{
-        .hurt_cylinders = .init(.{
-            .left_ankle = zero_cylinder,
-            .right_ankle = zero_cylinder,
-            .left_hand = zero_cylinder,
-            .right_hand = zero_cylinder,
-            .left_knee = zero_cylinder,
-            .right_knee = zero_cylinder,
-            .left_elbow = zero_cylinder,
-            .right_elbow = zero_cylinder,
-            .head = zero_cylinder,
-            .left_shoulder = zero_cylinder,
-            .right_shoulder = zero_cylinder,
-            .upper_torso = .{ .cylinder = .{
-                .center = .fromArray(.{ 4, 5, 6 }),
-                .radius = 0.0,
-                .half_height = 0.0,
-            } },
-            .left_pelvis = zero_cylinder,
-            .right_pelvis = zero_cylinder,
-        }),
-        .player_colliders = .init(.{
-            .neck = zero_sphere,
-            .left_elbow = zero_sphere,
-            .right_elbow = zero_sphere,
-            .lower_torso = .{
-                .center = .fromArray(.{ 4, 5, 6 }),
-                .radius = 0.0,
-            },
-            .left_knee = zero_sphere,
-            .right_knee = zero_sphere,
-            .left_ankle = zero_sphere,
-            .right_ankle = zero_sphere,
-        }),
+        .root_position = .fromArray(.{ 1, 2, 3 }),
+        .hurt_cylinders = cylinders,
+        .player_colliders = colliders,
     };
     const player_2 = model.Player{
-        .hurt_cylinders = .init(.{
-            .left_ankle = zero_cylinder,
-            .right_ankle = zero_cylinder,
-            .left_hand = zero_cylinder,
-            .right_hand = zero_cylinder,
-            .left_knee = zero_cylinder,
-            .right_knee = zero_cylinder,
-            .left_elbow = zero_cylinder,
-            .right_elbow = zero_cylinder,
-            .head = zero_cylinder,
-            .left_shoulder = zero_cylinder,
-            .right_shoulder = zero_cylinder,
-            .upper_torso = .{ .cylinder = .{
-                .center = .fromArray(.{ 7, 8, 9 }),
-                .half_height = 0.0,
-                .radius = 0.0,
-            } },
-            .left_pelvis = zero_cylinder,
-            .right_pelvis = zero_cylinder,
-        }),
+        .root_position = null,
+        .hurt_cylinders = cylinders,
+        .player_colliders = colliders,
+    };
+    const player_3 = model.Player{
+        .root_position = null,
+        .hurt_cylinders = cylinders,
+        .player_colliders = null,
+    };
+    const player_4 = model.Player{
+        .root_position = null,
+        .hurt_cylinders = null,
         .player_colliders = null,
     };
     try testing.expect(player_1.getPosition() != null);
-    try testing.expectEqual(.{ 4, 5, 6 }, player_1.getPosition().?.array);
+    try testing.expectEqual(.{ 1, 2, 3 }, player_1.getPosition().?.array);
     try testing.expect(player_2.getPosition() != null);
-    try testing.expectEqual(.{ 7, 8, 9 }, player_2.getPosition().?.array);
+    try testing.expectEqual(.{ 4, 5, 6 }, player_2.getPosition().?.array);
+    try testing.expect(player_3.getPosition() != null);
+    try testing.expectEqual(.{ 7, 8, 9 }, player_3.getPosition().?.array);
+    try testing.expectEqual(null, player_4.getPosition());
 }
 
 test "Player.getSkeleton should return correct value" {
@@ -820,7 +821,7 @@ test "Player.getFrameAdvantage should return correct value" {
 
 test "Player.getDistanceTo should return correct value" {
     const player_1 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ -5, 0, 0 }), .radius = 0.0 }),
+        .root_position = .fromArray(.{ -5, 0, 0 }),
         .hurt_cylinders = .init(.{
             .left_ankle = .{ .cylinder = .{ .center = .fromArray(.{ -5, 0, 0 }), .radius = 1, .half_height = 1 } },
             .right_ankle = .{ .cylinder = .{ .center = .fromArray(.{ -5, 0, 0 }), .radius = 1, .half_height = 1 } },
@@ -839,7 +840,7 @@ test "Player.getDistanceTo should return correct value" {
         }),
     };
     const player_2 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 5, 0, 0 }), .radius = 0.0 }),
+        .root_position = .fromArray(.{ 5, 0, 0 }),
         .hurt_cylinders = .init(.{
             .left_ankle = .{ .cylinder = .{ .center = .fromArray(.{ 5, 0, 0 }), .radius = 1, .half_height = 1 } },
             .right_ankle = .{ .cylinder = .{ .center = .fromArray(.{ 5, 0, 0 }), .radius = 1, .half_height = 1 } },
@@ -871,19 +872,19 @@ test "Player.getDistanceTo should return correct value" {
 
 test "Player.getAngleToBody should return correct value" {
     const player_1 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0.0 }),
+        .root_position = .fromArray(.{ 0, 0, 0 }),
         .body_rotation = 0,
     };
     const player_2 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 0, 0 }), .radius = 0.0 }),
+        .root_position = .fromArray(.{ 1, 0, 0 }),
         .body_rotation = -std.math.pi,
     };
     const player_3 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
+        .root_position = .fromArray(.{ 0, 1, 0 }),
         .body_rotation = -std.math.pi,
     };
     const player_4 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 1, 0 }), .radius = 0.0 }),
+        .root_position = .fromArray(.{ 1, 1, 0 }),
         .body_rotation = null,
     };
 
@@ -915,22 +916,22 @@ test "Player.getAngleToBody should return correct value" {
 
 test "Player.getAngleToMovement should return correct value" {
     const player_1 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0.0 }),
+        .root_position = .fromArray(.{ 0, 0, 0 }),
         .body_rotation = 0.1,
         .movement_rotation = 0,
     };
     const player_2 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 0, 0 }), .radius = 0.0 }),
+        .root_position = .fromArray(.{ 1, 0, 0 }),
         .body_rotation = 0.1,
         .movement_rotation = -std.math.pi,
     };
     const player_3 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 1, 0 }), .radius = 0.0 }),
+        .root_position = .fromArray(.{ 0, 1, 0 }),
         .body_rotation = 0.1,
         .movement_rotation = -std.math.pi,
     };
     const player_4 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 1, 1, 0 }), .radius = 0.0 }),
+        .root_position = .fromArray(.{ 1, 1, 0 }),
         .body_rotation = 0.1,
         .movement_rotation = null,
     };
@@ -963,19 +964,19 @@ test "Player.getAngleToMovement should return correct value" {
 
 test "Player.getSpeedTo should return correct value" {
     const previous_player_1 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }),
+        .root_position = .fromArray(.{ 0, 0, 0 }),
         .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0, .half_height = 0 } }),
     };
     const previous_player_2 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 150, 0, 0 }), .radius = 0 }),
+        .root_position = .fromArray(.{ 150, 0, 0 }),
         .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fromArray(.{ 150, 0, 0 }), .radius = 0, .half_height = 0 } }),
     };
     const player_1 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }),
+        .root_position = .fromArray(.{ 0, 0, 0 }),
         .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0, .half_height = 0 } }),
     };
     const player_2 = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 120, 0, 0 }), .radius = 0 }),
+        .root_position = .fromArray(.{ 120, 0, 0 }),
         .hurt_cylinders = .initFill(.{ .cylinder = .{ .center = .fromArray(.{ 120, 0, 0 }), .radius = 0, .half_height = 0 } }),
     };
     try testing.expectEqual(30, player_1.getSpeedTo(&player_2, &previous_player_1, &previous_player_2));
@@ -986,10 +987,10 @@ test "Player.getSpeedTo should return correct value" {
 }
 
 test "Player.getSidewaysSpeedTo should return correct value" {
-    const previous_player_1 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) };
-    const previous_player_2 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 100, 9, 0 }), .radius = 0 }) };
-    const player_1 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 4, 0 }), .radius = 0 }) };
-    const player_2 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 100, 4, 0 }), .radius = 0 }) };
+    const previous_player_1 = Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const previous_player_2 = Player{ .root_position = .fromArray(.{ 100, 9, 0 }) };
+    const player_1 = Player{ .root_position = .fromArray(.{ 0, 4, 0 }) };
+    const player_2 = Player{ .root_position = .fromArray(.{ 100, 4, 0 }) };
     try testing.expectApproxEqAbs(4, player_1.getSidewaysSpeedTo(&player_2, &previous_player_1).?, 0.0001);
     try testing.expectApproxEqAbs(5, player_2.getSidewaysSpeedTo(&player_1, &previous_player_2).?, 0.0001);
     try testing.expectEqual(null, player_1.getSidewaysSpeedTo(&player_1, &previous_player_1));
@@ -1026,12 +1027,12 @@ test "Player.getAngleToWall should return correct value" {
         .{ .edge_1 = .fromArray(.{ -1, 1.5 }), .edge_2_index = 1 },
         .{ .edge_1 = .fromArray(.{ -1, -1.5 }), .edge_2_index = 0 },
     };
-    const player = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) };
-    const opponent_1 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 2, 0, 0 }), .radius = 0 }) };
-    const opponent_2 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 2, 2, 0 }), .radius = 0 }) };
-    const opponent_3 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 2, -2, 0 }), .radius = 0 }) };
-    const opponent_4 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 2, 4, 0 }), .radius = 0 }) };
-    const opponent_5 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 2, -4, 0 }), .radius = 0 }) };
+    const player = Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const opponent_1 = Player{ .root_position = .fromArray(.{ 2, 0, 0 }) };
+    const opponent_2 = Player{ .root_position = .fromArray(.{ 2, 2, 0 }) };
+    const opponent_3 = Player{ .root_position = .fromArray(.{ 2, -2, 0 }) };
+    const opponent_4 = Player{ .root_position = .fromArray(.{ 2, 4, 0 }) };
+    const opponent_5 = Player{ .root_position = .fromArray(.{ 2, -4, 0 }) };
 
     try testing.expect(player.getAngleToWall(&opponent_1, &walls) != null);
     try testing.expect(player.getAngleToWall(&opponent_2, &walls) != null);
@@ -1056,7 +1057,7 @@ test "Player.getDistanceToWall should return correct value" {
         }
     }.call;
     const player = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }),
+        .root_position = .fromArray(.{ 0, 0, 0 }),
         .wall_colliders = .init(.{
             .lower_torso = collider(0, 0, 1),
             .left_ankle = collider(0, 0, 1),
@@ -1067,13 +1068,13 @@ test "Player.getDistanceToWall should return correct value" {
         }),
     };
     const opponent_behind_player = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 10, 0, 0 }), .radius = 0 }),
+        .root_position = .fromArray(.{ 10, 0, 0 }),
     };
     const opponent_between_player_and_wall = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ -5, 0, 0 }), .radius = 0 }),
+        .root_position = .fromArray(.{ -5, 0, 0 }),
     };
     const player_without_wall_colliders = Player{
-        .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }),
+        .root_position = .fromArray(.{ 0, 0, 0 }),
     };
 
     try testing.expectApproxEqAbs(3, player.getDistanceToWall(&opponent_behind_player, &walls).?, 0.00001);
@@ -1089,11 +1090,11 @@ test "Player.getCentroidDistanceToWall should return correct value" {
         .{ .edge_1 = .fromArray(.{ -1, 0.5 }), .edge_2_index = 1 },
         .{ .edge_1 = .fromArray(.{ -1, -2.5 }), .edge_2_index = 0 },
     };
-    const player = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 0, 0, 0 }), .radius = 0 }) };
-    const opponent_1 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 2, 0, 0 }), .radius = 0 }) };
-    const opponent_2 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 2, 2, 0 }), .radius = 0 }) };
-    const opponent_3 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 2, 4, 0 }), .radius = 0 }) };
-    const opponent_4 = Player{ .player_colliders = .initFill(.{ .center = .fromArray(.{ 2, 6, 0 }), .radius = 0 }) };
+    const player = Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const opponent_1 = Player{ .root_position = .fromArray(.{ 2, 0, 0 }) };
+    const opponent_2 = Player{ .root_position = .fromArray(.{ 2, 2, 0 }) };
+    const opponent_3 = Player{ .root_position = .fromArray(.{ 2, 4, 0 }) };
+    const opponent_4 = Player{ .root_position = .fromArray(.{ 2, 6, 0 }) };
 
     try testing.expect(player.getCentroidDistanceToWall(&opponent_1, &walls) != null);
     try testing.expect(player.getCentroidDistanceToWall(&opponent_2, &walls) != null);

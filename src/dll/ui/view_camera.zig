@@ -403,6 +403,7 @@ test "should project correctly when follow target is players" {
     const Test = struct {
         const frame = model.Frame{ .players = .{
             .{
+                .root_position = testPoint(-3, 0, 0),
                 .player_colliders = .init(.{
                     .neck = testSphere(-3, 0, 3, 1),
                     .left_elbow = testSphere(-6, 0, 0, 1),
@@ -431,6 +432,7 @@ test "should project correctly when follow target is players" {
                 }),
             },
             .{
+                .root_position = testPoint(3, 0, 0),
                 .player_colliders = .init(.{
                     .neck = testSphere(3, 0, 3, 1),
                     .left_elbow = testSphere(6, 0, 0, 1),
@@ -549,6 +551,7 @@ test "should project correctly when follow target is ingame camera" {
             },
             .players = .{
                 .{
+                    .root_position = testPoint(-3, 0, 0),
                     .player_colliders = .init(.{
                         .neck = testSphere(-3, 0, 3, 1),
                         .left_elbow = testSphere(-6, 0, 0, 1),
@@ -577,6 +580,7 @@ test "should project correctly when follow target is ingame camera" {
                     }),
                 },
                 .{
+                    .root_position = testPoint(3, 0, 0),
                     .player_colliders = .init(.{
                         .neck = testSphere(3, 0, 3, 1),
                         .left_elbow = testSphere(6, 0, 0, 1),
@@ -779,6 +783,7 @@ test "should zoom in/out on the point that the mouse pointer is pointing when mo
     const Test = struct {
         const frame = model.Frame{ .players = .{
             .{
+                .root_position = testPoint(-3, 0, 0),
                 .player_colliders = .init(.{
                     .neck = testSphere(-3, 0, 3, 1),
                     .left_elbow = testSphere(-6, 0, 0, 1),
@@ -807,6 +812,7 @@ test "should zoom in/out on the point that the mouse pointer is pointing when mo
                 }),
             },
             .{
+                .root_position = testPoint(3, 0, 0),
                 .player_colliders = .init(.{
                     .neck = testSphere(3, 0, 3, 1),
                     .left_elbow = testSphere(6, 0, 0, 1),
@@ -930,6 +936,7 @@ test "should translate the view when the view is right mouse button dragged with
     const Test = struct {
         const frame = model.Frame{ .players = .{
             .{
+                .root_position = testPoint(-3, 0, 0),
                 .player_colliders = .init(.{
                     .neck = testSphere(-3, 0, 3, 1),
                     .left_elbow = testSphere(-6, 0, 0, 1),
@@ -958,6 +965,7 @@ test "should translate the view when the view is right mouse button dragged with
                 }),
             },
             .{
+                .root_position = testPoint(3, 0, 0),
                 .player_colliders = .init(.{
                     .neck = testSphere(3, 0, 3, 1),
                     .left_elbow = testSphere(6, 0, 0, 1),
@@ -1084,6 +1092,7 @@ test "should rotate the view when the view is right mouse button dragged with a 
     const Test = struct {
         const frame = model.Frame{ .players = .{
             .{
+                .root_position = testPoint(-3, 0, 0),
                 .player_colliders = .init(.{
                     .neck = testSphere(-3, 0, 3, 1),
                     .left_elbow = testSphere(-6, 0, 0, 1),
@@ -1112,6 +1121,7 @@ test "should rotate the view when the view is right mouse button dragged with a 
                 }),
             },
             .{
+                .root_position = testPoint(3, 0, 0),
                 .player_colliders = .init(.{
                     .neck = testSphere(3, 0, 3, 1),
                     .left_elbow = testSphere(6, 0, 0, 1),
