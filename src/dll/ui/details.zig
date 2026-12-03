@@ -515,6 +515,19 @@ pub const Details = struct {
         .move_end,
         drawRealignmentEnd,
     ) = .{},
+    fixed_turn: Row(
+        "Fixed Turn [°/f]",
+        \\Turn by a fixed angle every frame, for a fixed number of frames. Works independently of the realignment mode.
+        \\Started by realignment reactions, "Post Active" realignment and some moves at the start of the move.
+        \\It keeps turning even when the realignment mode is "None" or "Finished".
+        \\Some realignment modes override it, others turn on top of it.
+        \\Positive value indicates turning left.
+        \\Negative value indicates turning right.
+    ,
+        model.FixedTurn,
+        .none,
+        drawFixedTurn,
+    ) = .{},
     can_interact: Row(
         "Can Interact",
         "Whether the player is able to influence the game simulation using inputs.",
@@ -853,6 +866,7 @@ pub const Details = struct {
             if (c1.realignment) |r| r.getEnd() else null,
             if (c2.realignment) |r| r.getEnd() else null,
         );
+        self.fixed_turn.processFrame(s, c1.fixed_turn, c2.fixed_turn);
         self.can_interact.processFrame(s, c1.can_interact, c2.can_interact);
         self.can_move.processFrame(s, c1.can_move, c2.can_move);
         self.starting_side_movement.processFrame(s, c1.starting_side_movement, c2.starting_side_movement);
@@ -1673,6 +1687,20 @@ fn drawRealignmentBudget(value: model.RealignmentBudget, alpha: f32) void {
         std.math.radiansToDegrees(value.limit),
     }, 0) catch error_string;
     drawText(text, alpha);
+}
+
+fn drawFixedTurn(value: model.FixedTurn, alpha: f32) void {
+    switch (value) {
+        .none => drawText("None", alpha),
+        .ongoing => |ongoing| {
+            var buffer: [string_buffer_size]u8 = undefined;
+            const text = std.mem.printSentinel(&buffer, "{d:.2} ({d} Frames Left)", .{
+                std.math.radiansToDegrees(ongoing.speed),
+                @round(100 * ongoing.remaining_frames) / 100,
+            }, 0) catch error_string;
+            drawText(text, alpha);
+        },
+    }
 }
 
 fn drawInput(value: model.Input, alpha: f32) void {
@@ -3898,6 +3926,50 @@ test "should draw realignment budget correctly" {
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/-90.00 \\/ 120.00");
             try ctx.expectItemExists("cell_2/0.00 \\/ 20.00");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw fixed turn correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Fixed Turn [°\\/f]");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .fixed_turn = null },
+                .{ .fixed_turn = .none },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/None");
+            try ctx.expectItemExists("cell_2/None");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .fixed_turn = .{ .ongoing = .{ .speed = 0.25 * std.math.pi, .remaining_frames = 12 } } },
+                .{ .fixed_turn = .{ .ongoing = .{ .speed = -std.math.pi / 180.0, .remaining_frames = 11.75 } } },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/45.00 (12 Frames Left)");
+            try ctx.expectItemExists("cell_2/-1.00 (11.75 Frames Left)");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .fixed_turn = .{ .ongoing = .{ .speed = 0, .remaining_frames = 1.0 / 3.0 } } },
+                .{ .fixed_turn = .{ .ongoing = .{ .speed = 0, .remaining_frames = 2.999 } } },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/0.00 (0.33 Frames Left)");
+            try ctx.expectItemExists("cell_2/0.00 (3 Frames Left)");
         }
     };
     const context = try sdk.ui.getTestingContext();
