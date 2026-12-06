@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const imgui = @import("imgui");
 const build_info = @import("build_info");
 const sdk = @import("../../sdk/root.zig");
@@ -84,6 +85,16 @@ pub const MainWindow = struct {
 
         const render_content = imgui.igBegin(title, &ui_instance.is_open, imgui.ImGuiWindowFlags_MenuBar);
         defer imgui.igEnd();
+        if (builtin.is_test) {
+            const rect = imgui.ImRect{
+                .Min = imgui.igGetItemRectMin(),
+                .Max = imgui.igGetItemRectMax(),
+            };
+            const visible_title = title[0 .. std.mem.indexOf(u8, title, "###") orelse title.len];
+            const id = imgui.igGetID_StrStr(visible_title.ptr, visible_title.ptr + visible_title.len);
+            imgui.teItemAdd(imgui.igGetCurrentContext(), id, &rect, null);
+        }
+        handleWindowToggleShortcuts(ui_instance);
         if (!render_content) {
             return;
         }
@@ -191,7 +202,7 @@ pub const MainWindow = struct {
         self.menu_bar_right_side_width = right_side_end_x - right_side_start_x;
     }
 
-    fn drawWindowMenu(ui_instance: *ui.Ui) void {
+    fn handleWindowToggleShortcuts(ui_instance: *ui.Ui) void {
         handleWindowToggleShortcut(
             imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T,
             &ui_instance.tai_window.is_open,
@@ -204,7 +215,9 @@ pub const MainWindow = struct {
             imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D,
             &ui_instance.details_window.is_open,
         );
+    }
 
+    fn drawWindowMenu(ui_instance: *ui.Ui) void {
         if (!imgui.igBeginMenu("Window", true)) {
             return;
         }
@@ -309,4 +322,502 @@ fn openLink(url: [:0]const u8) !void {
         sdk.misc.error_context.new("Platform_OpenInShellFn returned false.", .{});
         return error.LinkOpenError;
     }
+}
+
+const testing = std.testing;
+
+test "should show file name and unsaved changes indicator in window title" {
+    const Test = struct {
+        var ui_instance: ui.Ui = undefined;
+        var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
+        var controller: core.Controller = undefined;
+        var camera_director: core.CameraDirector = .{};
+        var settings: model.Settings = .{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            ui_instance.main_window.draw(
+                &ui_instance,
+                testing.io,
+                file_dialog_context,
+                &controller,
+                &camera_director,
+                &settings,
+                .loading,
+                0,
+            );
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("###main_window");
+
+            try ctx.expectItemExists(build_info.display_name ++ " - Untitled");
+
+            controller.contains_unsaved_changes = true;
+            ctx.yield(1);
+            try ctx.expectItemExists(build_info.display_name ++ " - *Untitled");
+
+            controller.file_path = .fromArray("C:\\recordings\\recording.irony".*);
+            ctx.yield(1);
+            try ctx.expectItemExists(build_info.display_name ++ " - *recording.irony");
+
+            controller.contains_unsaved_changes = false;
+            ctx.yield(1);
+            try ctx.expectItemExists(build_info.display_name ++ " - recording.irony");
+        }
+    };
+    Test.ui_instance = .init(testing.allocator);
+    defer Test.ui_instance.deinit();
+    Test.file_dialog_context = imgui.IGFD_Create() orelse @panic("Failed to create file dialog context.");
+    defer imgui.IGFD_Destroy(Test.file_dialog_context);
+    Test.controller = .init(testing.allocator);
+    defer Test.controller.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should close the UI when window close button is clicked" {
+    const Test = struct {
+        var ui_instance: ui.Ui = undefined;
+        var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
+        var controller: core.Controller = undefined;
+        var camera_director: core.CameraDirector = .{};
+        var settings: model.Settings = .{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            if (!ui_instance.is_open) {
+                return;
+            }
+            ui_instance.main_window.draw(
+                &ui_instance,
+                testing.io,
+                file_dialog_context,
+                &controller,
+                &camera_director,
+                &settings,
+                .loading,
+                0,
+            );
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            try testing.expectEqual(true, ui_instance.is_open);
+            ctx.windowClose("###main_window");
+            try testing.expectEqual(false, ui_instance.is_open);
+        }
+    };
+    Test.ui_instance = .init(testing.allocator);
+    defer Test.ui_instance.deinit();
+    Test.ui_instance.is_open = true;
+    Test.file_dialog_context = imgui.IGFD_Create() orelse @panic("Failed to create file dialog context.");
+    defer imgui.IGFD_Destroy(Test.file_dialog_context);
+    Test.controller = .init(testing.allocator);
+    defer Test.controller.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should open windows when window menu items are clicked" {
+    const Test = struct {
+        var ui_instance: ui.Ui = undefined;
+        var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
+        var controller: core.Controller = undefined;
+        var camera_director: core.CameraDirector = .{};
+        var settings: model.Settings = .{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            ui_instance.main_window.draw(
+                &ui_instance,
+                testing.io,
+                file_dialog_context,
+                &controller,
+                &camera_director,
+                &settings,
+                .loading,
+                0,
+            );
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("###main_window");
+
+            try testing.expectEqual(false, ui_instance.tai_window.is_open);
+            ctx.menuClick("Window/Tool Assisted Input");
+            try testing.expectEqual(true, ui_instance.tai_window.is_open);
+
+            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+            ctx.menuClick("Window/Settings");
+            try testing.expectEqual(true, ui_instance.settings_window.is_open);
+
+            try testing.expectEqual(false, ui_instance.details_window.is_open);
+            ctx.menuClick("Window/Details");
+            try testing.expectEqual(true, ui_instance.details_window.is_open);
+
+            try testing.expectEqual(false, ui_instance.game_memory_window.is_open);
+            ctx.menuClick("Window/Game Memory");
+            try testing.expectEqual(true, ui_instance.game_memory_window.is_open);
+
+            try testing.expectEqual(false, ui_instance.frame_window.is_open);
+            ctx.menuClick("Window/Captured Frame");
+            try testing.expectEqual(true, ui_instance.frame_window.is_open);
+        }
+    };
+    Test.ui_instance = .init(testing.allocator);
+    defer Test.ui_instance.deinit();
+    Test.file_dialog_context = imgui.IGFD_Create() orelse @panic("Failed to create file dialog context.");
+    defer imgui.IGFD_Destroy(Test.file_dialog_context);
+    Test.controller = .init(testing.allocator);
+    defer Test.controller.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should focus already open window when its window menu item is clicked" {
+    const Test = struct {
+        var ui_instance: ui.Ui = undefined;
+        var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
+        var controller: core.Controller = undefined;
+        var camera_director: core.CameraDirector = .{};
+        var settings: model.Settings = .{};
+        var is_details_window_focused = false;
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            ui_instance.main_window.draw(
+                &ui_instance,
+                testing.io,
+                file_dialog_context,
+                &controller,
+                &camera_director,
+                &settings,
+                .loading,
+                0,
+            );
+            ui_instance.details_window.draw(&ui_instance.main_window.details, &settings.details);
+            _ = imgui.igBegin(ui.DetailsWindow.name, null, 0);
+            is_details_window_focused = imgui.igIsWindowFocused(0);
+            imgui.igEnd();
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("###main_window");
+            ctx.windowFocus("", 0);
+            try testing.expectEqual(false, is_details_window_focused);
+
+            ctx.menuClick("Window/Details");
+            try testing.expectEqual(true, is_details_window_focused);
+        }
+    };
+    Test.ui_instance = .init(testing.allocator);
+    defer Test.ui_instance.deinit();
+    Test.ui_instance.details_window.is_open = true;
+    Test.file_dialog_context = imgui.IGFD_Create() orelse @panic("Failed to create file dialog context.");
+    defer imgui.IGFD_Destroy(Test.file_dialog_context);
+    Test.controller = .init(testing.allocator);
+    defer Test.controller.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should toggle windows when window keyboard shortcuts are pressed" {
+    const Test = struct {
+        var ui_instance: ui.Ui = undefined;
+        var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
+        var controller: core.Controller = undefined;
+        var camera_director: core.CameraDirector = .{};
+        var settings: model.Settings = .{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            ui_instance.main_window.draw(
+                &ui_instance,
+                testing.io,
+                file_dialog_context,
+                &controller,
+                &camera_director,
+                &settings,
+                .loading,
+                0,
+            );
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            try testing.expectEqual(false, ui_instance.tai_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
+            try testing.expectEqual(true, ui_instance.tai_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
+            try testing.expectEqual(false, ui_instance.tai_window.is_open);
+
+            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
+            try testing.expectEqual(true, ui_instance.settings_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
+            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+
+            try testing.expectEqual(false, ui_instance.details_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
+            try testing.expectEqual(true, ui_instance.details_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
+            try testing.expectEqual(false, ui_instance.details_window.is_open);
+        }
+    };
+    Test.ui_instance = .init(testing.allocator);
+    defer Test.ui_instance.deinit();
+    Test.file_dialog_context = imgui.IGFD_Create() orelse @panic("Failed to create file dialog context.");
+    defer imgui.IGFD_Destroy(Test.file_dialog_context);
+    Test.controller = .init(testing.allocator);
+    defer Test.controller.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should toggle windows when window keyboard shortcuts are pressed while main window is collapsed" {
+    const Test = struct {
+        var ui_instance: ui.Ui = undefined;
+        var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
+        var controller: core.Controller = undefined;
+        var camera_director: core.CameraDirector = .{};
+        var settings: model.Settings = .{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            ui_instance.main_window.draw(
+                &ui_instance,
+                testing.io,
+                file_dialog_context,
+                &controller,
+                &camera_director,
+                &settings,
+                .loading,
+                0,
+            );
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.windowCollapse("###main_window", true);
+            defer ctx.windowCollapse("###main_window", false);
+
+            try testing.expectEqual(false, ui_instance.tai_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
+            try testing.expectEqual(true, ui_instance.tai_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
+            try testing.expectEqual(false, ui_instance.tai_window.is_open);
+
+            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
+            try testing.expectEqual(true, ui_instance.settings_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
+            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+
+            try testing.expectEqual(false, ui_instance.details_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
+            try testing.expectEqual(true, ui_instance.details_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
+            try testing.expectEqual(false, ui_instance.details_window.is_open);
+        }
+    };
+    Test.ui_instance = .init(testing.allocator);
+    defer Test.ui_instance.deinit();
+    Test.file_dialog_context = imgui.IGFD_Create() orelse @panic("Failed to create file dialog context.");
+    defer imgui.IGFD_Destroy(Test.file_dialog_context);
+    Test.controller = .init(testing.allocator);
+    defer Test.controller.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should not toggle windows when window keyboard shortcuts are pressed while a modal popup is open" {
+    const Test = struct {
+        var ui_instance: ui.Ui = undefined;
+        var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
+        var controller: core.Controller = undefined;
+        var camera_director: core.CameraDirector = .{};
+        var settings: model.Settings = .{};
+        var open_modal = false;
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            ui_instance.main_window.draw(
+                &ui_instance,
+                testing.io,
+                file_dialog_context,
+                &controller,
+                &camera_director,
+                &settings,
+                .loading,
+                0,
+            );
+            if (open_modal) {
+                _ = imgui.igOpenPopup_Str("Modal", 0);
+                open_modal = false;
+            }
+            if (imgui.igBeginPopupModal("Modal", null, 0)) {
+                imgui.igEndPopup();
+            }
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            open_modal = true;
+            ctx.yield(1);
+
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
+            try testing.expectEqual(false, ui_instance.tai_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
+            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
+            try testing.expectEqual(false, ui_instance.details_window.is_open);
+
+            ctx.popupCloseAll();
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
+            try testing.expectEqual(true, ui_instance.tai_window.is_open);
+        }
+    };
+    Test.ui_instance = .init(testing.allocator);
+    defer Test.ui_instance.deinit();
+    Test.file_dialog_context = imgui.IGFD_Create() orelse @panic("Failed to create file dialog context.");
+    defer imgui.IGFD_Destroy(Test.file_dialog_context);
+    Test.controller = .init(testing.allocator);
+    defer Test.controller.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should open windows when help menu items are clicked" {
+    const Test = struct {
+        var ui_instance: ui.Ui = undefined;
+        var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
+        var controller: core.Controller = undefined;
+        var camera_director: core.CameraDirector = .{};
+        var settings: model.Settings = .{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            ui_instance.main_window.draw(
+                &ui_instance,
+                testing.io,
+                file_dialog_context,
+                &controller,
+                &camera_director,
+                &settings,
+                .loading,
+                0,
+            );
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("###main_window");
+
+            try testing.expectEqual(false, ui_instance.logs_window.is_open);
+            ctx.menuClick("Help/Logs");
+            try testing.expectEqual(true, ui_instance.logs_window.is_open);
+
+            try testing.expectEqual(false, ui_instance.about_window.is_open);
+            ctx.menuClick("Help/About");
+            try testing.expectEqual(true, ui_instance.about_window.is_open);
+        }
+    };
+    Test.ui_instance = .init(testing.allocator);
+    defer Test.ui_instance.deinit();
+    Test.file_dialog_context = imgui.IGFD_Create() orelse @panic("Failed to create file dialog context.");
+    defer imgui.IGFD_Destroy(Test.file_dialog_context);
+    Test.controller = .init(testing.allocator);
+    defer Test.controller.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw memory usage and version info only when enabled in settings" {
+    const Test = struct {
+        var ui_instance: ui.Ui = undefined;
+        var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
+        var controller: core.Controller = undefined;
+        var camera_director: core.CameraDirector = .{};
+        var settings: model.Settings = .{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            ui_instance.main_window.draw(
+                &ui_instance,
+                testing.io,
+                file_dialog_context,
+                &controller,
+                &camera_director,
+                &settings,
+                .loading,
+                123,
+            );
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("###main_window");
+
+            settings.general.ui.show_memory_usage = true;
+            settings.general.ui.show_version_info = true;
+            ctx.yield(1);
+            try ctx.expectItemExists("##MenuBar/123 B");
+            try ctx.expectItemExists("##MenuBar/v" ++ build_info.version);
+
+            settings.general.ui.show_memory_usage = false;
+            settings.general.ui.show_version_info = true;
+            ctx.yield(3); // Test engine caches item lookups for 2 frames.
+            try ctx.expectItemNotExists("##MenuBar/123 B");
+            try ctx.expectItemExists("##MenuBar/v" ++ build_info.version);
+
+            settings.general.ui.show_memory_usage = true;
+            settings.general.ui.show_version_info = false;
+            ctx.yield(3); // Test engine caches item lookups for 2 frames.
+            try ctx.expectItemExists("##MenuBar/123 B");
+            try ctx.expectItemNotExists("##MenuBar/v" ++ build_info.version);
+
+            settings.general.ui.show_memory_usage = false;
+            settings.general.ui.show_version_info = false;
+            ctx.yield(3); // Test engine caches item lookups for 2 frames.
+            try ctx.expectItemNotExists("##MenuBar/123 B");
+            try ctx.expectItemNotExists("##MenuBar/v" ++ build_info.version);
+        }
+    };
+    Test.ui_instance = .init(testing.allocator);
+    defer Test.ui_instance.deinit();
+    Test.file_dialog_context = imgui.IGFD_Create() orelse @panic("Failed to create file dialog context.");
+    defer imgui.IGFD_Destroy(Test.file_dialog_context);
+    Test.controller = .init(testing.allocator);
+    defer Test.controller.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw match bar only when enabled in settings" {
+    const Test = struct {
+        var ui_instance: ui.Ui = undefined;
+        var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
+        var controller: core.Controller = undefined;
+        var camera_director: core.CameraDirector = .{};
+        var settings: model.Settings = .{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            ui_instance.main_window.draw(
+                &ui_instance,
+                testing.io,
+                file_dialog_context,
+                &controller,
+                &camera_director,
+                &settings,
+                .loading,
+                0,
+            );
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("###main_window");
+
+            settings.match_bar.enabled = true;
+            ctx.yield(1);
+            try ctx.expectItemExists("match_bar");
+
+            settings.match_bar.enabled = false;
+            ctx.yield(3); // Test engine caches item lookups for 2 frames.
+            try ctx.expectItemNotExists("match_bar");
+        }
+    };
+    Test.ui_instance = .init(testing.allocator);
+    defer Test.ui_instance.deinit();
+    Test.file_dialog_context = imgui.IGFD_Create() orelse @panic("Failed to create file dialog context.");
+    defer imgui.IGFD_Destroy(Test.file_dialog_context);
+    Test.controller = .init(testing.allocator);
+    defer Test.controller.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
