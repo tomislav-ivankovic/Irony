@@ -372,7 +372,8 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 .crushing = captureCrushing(player),
                 .can_interact = captureCanInteract(player),
                 .can_move = if (player) |p| p.can_move.toBool() else null,
-                .starting_side_movement = if (player) |p| p.side_movement_frames > 0 else null,
+                .starting_side_movement_frames_left = if (player) |p| p.starting_side_movement_frames_left else null,
+                .starting_side_movement_cooldown = if (player) |p| p.starting_side_movement_cooldown else null,
                 .throw_escape = captureThrowEscape(player, cancel_requirements),
                 .input = captureInput(player),
                 .effective_input = captureEffectiveInput(player),
@@ -2958,21 +2959,38 @@ test "should capture can move correctly" {
     try testing.expectEqual(null, frame_2.getPlayerById(.player_2).can_move);
 }
 
-test "should capture starting side movement correctly" {
+test "should capture starting side movement frames left correctly" {
     const gm = game.Memory(.t8).testingInit;
     var capturer = Capturer(.t8){};
     const frame_1 = capturer.captureFrame(&gm(.{
-        .player_1 = &.{ .side_movement_frames = 0 },
-        .player_2 = &.{ .side_movement_frames = 9 },
+        .player_1 = &.{ .starting_side_movement_frames_left = 0 },
+        .player_2 = &.{ .starting_side_movement_frames_left = 9 },
     }));
     const frame_2 = capturer.captureFrame(&gm(.{
         .player_1 = null,
-        .player_2 = &.{ .side_movement_frames = -1 },
+        .player_2 = &.{ .starting_side_movement_frames_left = 1 },
     }));
-    try testing.expectEqual(false, frame_1.getPlayerById(.player_1).starting_side_movement);
-    try testing.expectEqual(true, frame_1.getPlayerById(.player_2).starting_side_movement);
-    try testing.expectEqual(null, frame_2.getPlayerById(.player_1).starting_side_movement);
-    try testing.expectEqual(false, frame_2.getPlayerById(.player_2).starting_side_movement);
+    try testing.expectEqual(0, frame_1.getPlayerById(.player_1).starting_side_movement_frames_left);
+    try testing.expectEqual(9, frame_1.getPlayerById(.player_2).starting_side_movement_frames_left);
+    try testing.expectEqual(null, frame_2.getPlayerById(.player_1).starting_side_movement_frames_left);
+    try testing.expectEqual(1, frame_2.getPlayerById(.player_2).starting_side_movement_frames_left);
+}
+
+test "should capture starting side movement cooldown correctly" {
+    const gm = game.Memory(.t8).testingInit;
+    var capturer = Capturer(.t8){};
+    const frame_1 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .starting_side_movement_cooldown = 0 },
+        .player_2 = &.{ .starting_side_movement_cooldown = 30 },
+    }));
+    const frame_2 = capturer.captureFrame(&gm(.{
+        .player_1 = null,
+        .player_2 = &.{ .starting_side_movement_cooldown = 1 },
+    }));
+    try testing.expectEqual(0, frame_1.getPlayerById(.player_1).starting_side_movement_cooldown);
+    try testing.expectEqual(30, frame_1.getPlayerById(.player_2).starting_side_movement_cooldown);
+    try testing.expectEqual(null, frame_2.getPlayerById(.player_1).starting_side_movement_cooldown);
+    try testing.expectEqual(1, frame_2.getPlayerById(.player_2).starting_side_movement_cooldown);
 }
 
 test "should capture input and effective input correctly in T7" {

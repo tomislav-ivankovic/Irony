@@ -493,6 +493,17 @@ pub const Details = struct {
         .none,
         drawRealignmentSideMovementReaction,
     ) = .{},
+    starting_side_movement: Row(
+        "Starting Side Movement",
+        \\Whether the player is in the first frames of a sideways movement and, if "Yes", how many of those frames are left.
+        \\It normally occurs during sidesteps, side walks, side rolls and attacks with built-in sideways movement.
+        \\Opponent's attacks react to it as described in their "Realignment Reaction".
+        \\When the value is "No", the remaining cooldown, if any, before it can be set to "Yes" again is displayed.
+    ,
+        StartingSideMovement,
+        null,
+        drawStartingSideMovement,
+    ) = .{},
     realignment_budget: Row(
         "Realignment Budget [°]",
         \\Used realignment angle / maximum realignment angle during the current move.
@@ -551,16 +562,6 @@ pub const Details = struct {
     can_move: Row(
         "Can Move",
         "Whether the player is free to move using normal directional input.",
-        bool,
-        null,
-        drawYesNo,
-    ) = .{},
-    starting_side_movement: Row(
-        "Starting Side Movement",
-        \\Whether the player is in the first frames of a sideways movement.
-        \\It normally occurs during sidesteps, side walks, side rolls and attacks with built-in sideways movement.
-        \\Opponent's attacks react to it as described in their "Realignment Reaction".
-    ,
         bool,
         null,
         drawYesNo,
@@ -873,6 +874,7 @@ pub const Details = struct {
             if (c1.realignment) |r| r.getSideMovementReaction() else null,
             if (c2.realignment) |r| r.getSideMovementReaction() else null,
         );
+        self.starting_side_movement.processFrame(s, .fromPlayer(c1), .fromPlayer(c2));
         self.realignment_budget.processFrame(s, c1.realignment_budget, c2.realignment_budget);
         self.realignment_end.processFrame(
             s,
@@ -883,7 +885,6 @@ pub const Details = struct {
         self.fixed_turn_effect.processFrame(s, c1.getFixedTurnEffect(c2), c2.getFixedTurnEffect(c1));
         self.can_interact.processFrame(s, c1.can_interact, c2.can_interact);
         self.can_move.processFrame(s, c1.can_move, c2.can_move);
-        self.starting_side_movement.processFrame(s, c1.starting_side_movement, c2.starting_side_movement);
         self.throw_escape_phase.processFrame(
             s,
             if (c1.throw_escape) |*t| t.phase else null,
@@ -1708,13 +1709,35 @@ fn drawFixedTurn(value: model.FixedTurn, alpha: f32) void {
         .none => drawText("None", alpha),
         .ongoing => |ongoing| {
             var buffer: [string_buffer_size]u8 = undefined;
-            const text = std.mem.printSentinel(&buffer, "{d:.2} ({d} Frames Left)", .{
+            const text = std.mem.printSentinel(&buffer, "{d:.2} ({d}f Left)", .{
                 std.math.radiansToDegrees(ongoing.speed),
                 @round(100 * ongoing.remaining_frames) / 100,
             }, 0) catch error_string;
             drawText(text, alpha);
         },
     }
+}
+
+const StartingSideMovement = struct {
+    frames_left: u32,
+    cooldown: ?u32,
+
+    fn fromPlayer(player: *const model.Player) ?StartingSideMovement {
+        const frames_left = player.starting_side_movement_frames_left orelse return null;
+        return .{ .frames_left = frames_left, .cooldown = player.starting_side_movement_cooldown };
+    }
+};
+
+fn drawStartingSideMovement(value: StartingSideMovement, alpha: f32) void {
+    var buffer: [string_buffer_size]u8 = undefined;
+    const text = switch (value.frames_left) {
+        0 => switch (value.cooldown orelse 0) {
+            0 => "No",
+            else => |cooldown| std.mem.printSentinel(&buffer, "No ({}f Cooldown)", .{cooldown}, 0) catch error_string,
+        },
+        else => |frames_left| std.mem.printSentinel(&buffer, "Yes ({}f Left)", .{frames_left}, 0) catch error_string,
+    };
+    drawText(text, alpha);
 }
 
 fn drawFixedTurnEffect(value: model.FixedTurnEffect, alpha: f32) void {
@@ -3920,6 +3943,58 @@ test "should draw realignment reaction correctly" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
+test "should draw starting side movement correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Starting Side Movement");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .starting_side_movement_frames_left = null, .starting_side_movement_cooldown = 0 },
+                .{ .starting_side_movement_frames_left = 0, .starting_side_movement_cooldown = null },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/---");
+            try ctx.expectItemExists("cell_2/No");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .starting_side_movement_frames_left = 9, .starting_side_movement_cooldown = 21 },
+                .{ .starting_side_movement_frames_left = 1, .starting_side_movement_cooldown = null },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Yes (9f Left)");
+            try ctx.expectItemExists("cell_2/Yes (1f Left)");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .starting_side_movement_frames_left = 0, .starting_side_movement_cooldown = 21 },
+                .{ .starting_side_movement_frames_left = 0, .starting_side_movement_cooldown = 1 },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/No (21f Cooldown)");
+            try ctx.expectItemExists("cell_2/No (1f Cooldown)");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .starting_side_movement_frames_left = 0, .starting_side_movement_cooldown = 0 },
+                .{ .starting_side_movement_frames_left = 0, .starting_side_movement_cooldown = 0 },
+            } }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/No");
+            try ctx.expectItemExists("cell_2/No");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
 test "should draw realignment budget correctly" {
     const Test = struct {
         var settings = model.DetailsSettings{ .rows_enabled = .{} };
@@ -3984,16 +4059,16 @@ test "should draw fixed turn correctly" {
                 .{ .fixed_turn = .{ .ongoing = .{ .speed = -std.math.pi / 180.0, .remaining_frames = 11.75 } } },
             } }, null);
             ctx.yield(1);
-            try ctx.expectItemExists("cell_1/45.00 (12 Frames Left)");
-            try ctx.expectItemExists("cell_2/-1.00 (11.75 Frames Left)");
+            try ctx.expectItemExists("cell_1/45.00 (12f Left)");
+            try ctx.expectItemExists("cell_2/-1.00 (11.75f Left)");
 
             details.processFrame(&settings, &.{ .players = .{
                 .{ .fixed_turn = .{ .ongoing = .{ .speed = 0, .remaining_frames = 1.0 / 3.0 } } },
                 .{ .fixed_turn = .{ .ongoing = .{ .speed = 0, .remaining_frames = 2.999 } } },
             } }, null);
             ctx.yield(1);
-            try ctx.expectItemExists("cell_1/0.00 (0.33 Frames Left)");
-            try ctx.expectItemExists("cell_2/0.00 (3 Frames Left)");
+            try ctx.expectItemExists("cell_1/0.00 (0.33f Left)");
+            try ctx.expectItemExists("cell_2/0.00 (3f Left)");
         }
     };
     const context = try sdk.ui.getTestingContext();
@@ -4381,42 +4456,6 @@ test "should draw can move correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .can_move = true },
                 .{ .can_move = false },
-            } }, null);
-            ctx.yield(1);
-            try ctx.expectItemExists("cell_1/Yes");
-            try ctx.expectItemExists("cell_2/No");
-        }
-    };
-    const context = try sdk.ui.getTestingContext();
-    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
-}
-
-test "should draw starting side movement correctly" {
-    const Test = struct {
-        var settings = model.DetailsSettings{ .rows_enabled = .{} };
-        var details = Details{};
-
-        fn guiFunction(_: sdk.ui.TestContext) !void {
-            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
-            _ = imgui.igBegin("Window", null, 0);
-            defer imgui.igEnd();
-            details.draw(&settings);
-        }
-
-        fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef("Window/table/Starting Side Movement");
-
-            details.processFrame(&settings, &.{ .players = .{
-                .{ .starting_side_movement = null },
-                .{ .starting_side_movement = false },
-            } }, null);
-            ctx.yield(1);
-            try ctx.expectItemExists("cell_1/---");
-            try ctx.expectItemExists("cell_2/No");
-
-            details.processFrame(&settings, &.{ .players = .{
-                .{ .starting_side_movement = true },
-                .{ .starting_side_movement = false },
             } }, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Yes");
