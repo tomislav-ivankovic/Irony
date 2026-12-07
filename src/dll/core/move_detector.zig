@@ -14,9 +14,9 @@ pub const MoveDetector = struct {
         other_previous_animation_frame: ?u32 = null,
         phase: ?model.MovePhase = null,
         move_frame: ?u32 = null,
-        first_active_frame: ?u32 = null,
-        last_active_frame: ?u32 = null,
-        connected_frame: ?u32 = null,
+        move_active_start: ?u32 = null,
+        move_active_end: ?u32 = null,
+        move_connected_frame: ?u32 = null,
         previous_projectile_ids: ProjectileIds = .empty,
     };
     const ProjectileIds = sdk.misc.BoundedArray(model.Projectiles.max_len, u32, 0, false);
@@ -113,17 +113,17 @@ pub const MoveDetector = struct {
                 },
                 .start_up => if (is_attacking) {
                     state.phase = .active;
-                    state.first_active_frame = move_frame;
+                    state.move_active_start = move_frame;
                 },
                 .active => if (!is_attacking) {
                     state.phase = .recovery;
-                    state.last_active_frame = move_frame -| 1;
-                } else if (state.connected_frame != null) {
+                    state.move_active_end = move_frame -| 1;
+                } else if (state.move_connected_frame != null) {
                     state.phase = .active_recovery;
                 },
                 .active_recovery => if (!is_attacking) {
                     state.phase = .recovery;
-                    state.last_active_frame = move_frame -| 1;
+                    state.move_active_end = move_frame -| 1;
                 },
                 .recovery => if (can_move) {
                     state.phase = .neutral;
@@ -131,13 +131,13 @@ pub const MoveDetector = struct {
             }
         }
         if (state.phase == .active and other_player.hit_outcome != null and other_player.hit_outcome != .none) {
-            state.connected_frame = move_frame;
+            state.move_connected_frame = move_frame;
         }
         player.move_phase = state.phase;
         player.animation_to_move_delta = animation_frame -| move_frame;
-        player.first_active_frame = state.first_active_frame;
-        player.last_active_frame = state.last_active_frame;
-        player.connected_frame = state.connected_frame;
+        player.move_active_start = state.move_active_start;
+        player.move_active_end = state.move_active_end;
+        player.move_connected_frame = state.move_connected_frame;
     }
 
     fn hasSpawnedProjectile(state: *const PlayerState, player: *const model.Player) bool {
@@ -160,7 +160,7 @@ pub const MoveDetector = struct {
 
 const testing = std.testing;
 
-test "should set move_phase, animation_to_move_delta, first_active_frame, last_active_frame, connected_frame to correct value at correct frame" {
+test "should set move_phase, animation_to_move_delta, move_active_start, move_active_end, move_connected_frame to correct value at correct frame" {
     var frame = model.Frame{};
     var detector = MoveDetector{};
 
@@ -187,14 +187,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(null, frame.players[0].move_phase);
     try testing.expectEqual(null, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[0].first_active_frame);
-    try testing.expectEqual(null, frame.players[0].connected_frame);
-    try testing.expectEqual(null, frame.players[0].last_active_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_start);
+    try testing.expectEqual(null, frame.players[0].move_connected_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_end);
     try testing.expectEqual(null, frame.players[1].move_phase);
     try testing.expectEqual(null, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 
     frame = .{ // defender's neutral animation starts
         .players = .{
@@ -219,14 +219,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(null, frame.players[0].move_phase);
     try testing.expectEqual(null, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[0].first_active_frame);
-    try testing.expectEqual(null, frame.players[0].connected_frame);
-    try testing.expectEqual(null, frame.players[0].last_active_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_start);
+    try testing.expectEqual(null, frame.players[0].move_connected_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_end);
     try testing.expectEqual(.neutral, frame.players[1].move_phase);
     try testing.expectEqual(0, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 
     frame = .{ // attack animation starts
         .players = .{
@@ -251,14 +251,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(.start_up, frame.players[0].move_phase);
     try testing.expectEqual(0, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[0].first_active_frame);
-    try testing.expectEqual(null, frame.players[0].connected_frame);
-    try testing.expectEqual(null, frame.players[0].last_active_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_start);
+    try testing.expectEqual(null, frame.players[0].move_connected_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_end);
     try testing.expectEqual(.neutral, frame.players[1].move_phase);
     try testing.expectEqual(0, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 
     frame = .{ // normal startup frame
         .players = .{
@@ -283,14 +283,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(.start_up, frame.players[0].move_phase);
     try testing.expectEqual(0, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[0].first_active_frame);
-    try testing.expectEqual(null, frame.players[0].connected_frame);
-    try testing.expectEqual(null, frame.players[0].last_active_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_start);
+    try testing.expectEqual(null, frame.players[0].move_connected_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_end);
     try testing.expectEqual(.neutral, frame.players[1].move_phase);
     try testing.expectEqual(0, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 
     frame = .{ // frame where defender is frozen in time while attacker's animation advances
         .players = .{
@@ -315,14 +315,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(.start_up, frame.players[0].move_phase);
     try testing.expectEqual(1, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[0].first_active_frame);
-    try testing.expectEqual(null, frame.players[0].connected_frame);
-    try testing.expectEqual(null, frame.players[0].last_active_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_start);
+    try testing.expectEqual(null, frame.players[0].move_connected_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_end);
     try testing.expectEqual(.neutral, frame.players[1].move_phase);
     try testing.expectEqual(0, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 
     frame = .{ // first active frame
         .players = .{
@@ -347,14 +347,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(.active, frame.players[0].move_phase);
     try testing.expectEqual(1, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(3, frame.players[0].first_active_frame);
-    try testing.expectEqual(null, frame.players[0].connected_frame);
-    try testing.expectEqual(null, frame.players[0].last_active_frame);
+    try testing.expectEqual(3, frame.players[0].move_active_start);
+    try testing.expectEqual(null, frame.players[0].move_connected_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_end);
     try testing.expectEqual(.neutral, frame.players[1].move_phase);
     try testing.expectEqual(0, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 
     frame = .{ // attack gets blocked
         .players = .{
@@ -379,14 +379,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(.active, frame.players[0].move_phase);
     try testing.expectEqual(1, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(3, frame.players[0].first_active_frame);
-    try testing.expectEqual(4, frame.players[0].connected_frame);
-    try testing.expectEqual(null, frame.players[0].last_active_frame);
+    try testing.expectEqual(3, frame.players[0].move_active_start);
+    try testing.expectEqual(4, frame.players[0].move_connected_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_end);
     try testing.expectEqual(.neutral, frame.players[1].move_phase);
     try testing.expectEqual(0, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 
     frame = .{ // last active frame (active-recovery)
         .players = .{
@@ -411,14 +411,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(.active_recovery, frame.players[0].move_phase);
     try testing.expectEqual(1, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(3, frame.players[0].first_active_frame);
-    try testing.expectEqual(4, frame.players[0].connected_frame);
-    try testing.expectEqual(null, frame.players[0].last_active_frame);
+    try testing.expectEqual(3, frame.players[0].move_active_start);
+    try testing.expectEqual(4, frame.players[0].move_connected_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_end);
     try testing.expectEqual(.recovery, frame.players[1].move_phase);
     try testing.expectEqual(0, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 
     frame = .{ // attack starts recovering
         .players = .{
@@ -443,14 +443,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(.recovery, frame.players[0].move_phase);
     try testing.expectEqual(1, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(3, frame.players[0].first_active_frame);
-    try testing.expectEqual(4, frame.players[0].connected_frame);
-    try testing.expectEqual(5, frame.players[0].last_active_frame);
+    try testing.expectEqual(3, frame.players[0].move_active_start);
+    try testing.expectEqual(4, frame.players[0].move_connected_frame);
+    try testing.expectEqual(5, frame.players[0].move_active_end);
     try testing.expectEqual(.recovery, frame.players[1].move_phase);
     try testing.expectEqual(0, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 
     frame = .{ // frame where attacker is frozen in time while defenders's animation advances
         .players = .{
@@ -475,14 +475,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(.recovery, frame.players[0].move_phase);
     try testing.expectEqual(1, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(3, frame.players[0].first_active_frame);
-    try testing.expectEqual(4, frame.players[0].connected_frame);
-    try testing.expectEqual(5, frame.players[0].last_active_frame);
+    try testing.expectEqual(3, frame.players[0].move_active_start);
+    try testing.expectEqual(4, frame.players[0].move_connected_frame);
+    try testing.expectEqual(5, frame.players[0].move_active_end);
     try testing.expectEqual(.recovery, frame.players[1].move_phase);
     try testing.expectEqual(1, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 
     frame = .{ // defender recovered
         .players = .{
@@ -507,14 +507,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(.recovery, frame.players[0].move_phase);
     try testing.expectEqual(1, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(3, frame.players[0].first_active_frame);
-    try testing.expectEqual(4, frame.players[0].connected_frame);
-    try testing.expectEqual(5, frame.players[0].last_active_frame);
+    try testing.expectEqual(3, frame.players[0].move_active_start);
+    try testing.expectEqual(4, frame.players[0].move_connected_frame);
+    try testing.expectEqual(5, frame.players[0].move_active_end);
     try testing.expectEqual(.neutral, frame.players[1].move_phase);
     try testing.expectEqual(0, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 
     frame = .{ // attacker recovered
         .players = .{
@@ -539,14 +539,14 @@ test "should set move_phase, animation_to_move_delta, first_active_frame, last_a
     detector.detect(&frame);
     try testing.expectEqual(.neutral, frame.players[0].move_phase);
     try testing.expectEqual(0, frame.players[0].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[0].first_active_frame);
-    try testing.expectEqual(null, frame.players[0].connected_frame);
-    try testing.expectEqual(null, frame.players[0].last_active_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_start);
+    try testing.expectEqual(null, frame.players[0].move_connected_frame);
+    try testing.expectEqual(null, frame.players[0].move_active_end);
     try testing.expectEqual(.neutral, frame.players[1].move_phase);
     try testing.expectEqual(0, frame.players[1].animation_to_move_delta);
-    try testing.expectEqual(null, frame.players[1].first_active_frame);
-    try testing.expectEqual(null, frame.players[1].connected_frame);
-    try testing.expectEqual(null, frame.players[1].last_active_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_start);
+    try testing.expectEqual(null, frame.players[1].move_connected_frame);
+    try testing.expectEqual(null, frame.players[1].move_active_end);
 }
 
 test "should detect the active frame of a projectile spawning move from the frame the projectile spawns" {
@@ -592,14 +592,14 @@ test "should detect the active frame of a projectile spawning move from the fram
     current = frame(11, 3, false, &.{7}); // projectile spawns
     detector.detect(&current);
     try testing.expectEqual(.active, current.players[0].move_phase);
-    try testing.expectEqual(2, current.players[0].first_active_frame);
+    try testing.expectEqual(2, current.players[0].move_active_start);
     current = frame(11, 4, false, &.{7}); // projectile lives on
     detector.detect(&current);
     try testing.expectEqual(.recovery, current.players[0].move_phase);
-    try testing.expectEqual(2, current.players[0].last_active_frame);
+    try testing.expectEqual(2, current.players[0].move_active_end);
     current = frame(11, 5, false, &.{ 7, 8 }); // another projectile spawns during recovery
     detector.detect(&current);
     try testing.expectEqual(.recovery, current.players[0].move_phase);
-    try testing.expectEqual(2, current.players[0].first_active_frame);
-    try testing.expectEqual(2, current.players[0].last_active_frame);
+    try testing.expectEqual(2, current.players[0].move_active_start);
+    try testing.expectEqual(2, current.players[0].move_active_end);
 }

@@ -2943,16 +2943,16 @@ test "should draw startup frames correctly" {
             ctx.setRef("Window/table/Startup Frames");
 
             details.processFrame(&settings, &.{ .players = .{
-                .{ .first_active_frame = null, .connected_frame = null, .last_active_frame = null },
-                .{ .first_active_frame = 1, .connected_frame = null, .last_active_frame = null },
+                .{ .move_active_start = null, .move_connected_frame = null, .move_active_end = null },
+                .{ .move_active_start = 1, .move_connected_frame = null, .move_active_end = null },
             } }, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/--- (--- - ---)");
             try ctx.expectItemExists("cell_2/--- (1 - ---)");
 
             details.processFrame(&settings, &.{ .players = .{
-                .{ .first_active_frame = 1, .connected_frame = 2, .last_active_frame = null },
-                .{ .first_active_frame = 1, .connected_frame = 2, .last_active_frame = 3 },
+                .{ .move_active_start = 1, .move_connected_frame = 2, .move_active_end = null },
+                .{ .move_active_start = 1, .move_connected_frame = 2, .move_active_end = 3 },
             } }, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/2 (1 - ---)");
@@ -2979,16 +2979,16 @@ test "should draw active frames correctly" {
             ctx.setRef("Window/table/Active Frames");
 
             details.processFrame(&settings, &.{ .players = .{
-                .{ .first_active_frame = null, .connected_frame = null, .last_active_frame = null },
-                .{ .first_active_frame = 1, .connected_frame = null, .last_active_frame = null },
+                .{ .move_active_start = null, .move_connected_frame = null, .move_active_end = null },
+                .{ .move_active_start = 1, .move_connected_frame = null, .move_active_end = null },
             } }, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/--- (---)");
             try ctx.expectItemExists("cell_2/--- (---)");
 
             details.processFrame(&settings, &.{ .players = .{
-                .{ .first_active_frame = 1, .connected_frame = 2, .last_active_frame = null },
-                .{ .first_active_frame = 1, .connected_frame = 2, .last_active_frame = 3 },
+                .{ .move_active_start = 1, .move_connected_frame = 2, .move_active_end = null },
+                .{ .move_active_start = 1, .move_connected_frame = 2, .move_active_end = 3 },
             } }, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/2 (---)");
@@ -3018,16 +3018,16 @@ test "should draw recovery frames correctly" {
                 .{
                     .animation_total_frames = 5,
                     .animation_to_move_delta = 0,
-                    .first_active_frame = null,
-                    .connected_frame = null,
-                    .last_active_frame = null,
+                    .move_active_start = null,
+                    .move_connected_frame = null,
+                    .move_active_end = null,
                 },
                 .{
                     .animation_total_frames = 5,
                     .animation_to_move_delta = 0,
-                    .first_active_frame = 1,
-                    .connected_frame = null,
-                    .last_active_frame = null,
+                    .move_active_start = 1,
+                    .move_connected_frame = null,
+                    .move_active_end = null,
                 },
             } }, null);
             ctx.yield(1);
@@ -3038,16 +3038,16 @@ test "should draw recovery frames correctly" {
                 .{
                     .animation_total_frames = 5,
                     .animation_to_move_delta = 0,
-                    .first_active_frame = 1,
-                    .connected_frame = 2,
-                    .last_active_frame = null,
+                    .move_active_start = 1,
+                    .move_connected_frame = 2,
+                    .move_active_end = null,
                 },
                 .{
                     .animation_total_frames = 5,
                     .animation_to_move_delta = 0,
-                    .first_active_frame = 1,
-                    .connected_frame = 2,
-                    .last_active_frame = 3,
+                    .move_active_start = 1,
+                    .move_connected_frame = 2,
+                    .move_active_end = 3,
                 },
             } }, null);
             ctx.yield(1);
@@ -3126,9 +3126,9 @@ test "should draw frame advantage correctly" {
                 .{
                     .move_phase = .recovery,
                     .attack_type = .mid,
-                    .first_active_frame = 1,
-                    .connected_frame = 2,
-                    .last_active_frame = 3,
+                    .move_active_start = 1,
+                    .move_connected_frame = 2,
+                    .move_active_end = 3,
                     .animation_frame = 5,
                     .animation_to_move_delta = 1,
                     .animation_total_frames = 6,
@@ -3136,9 +3136,9 @@ test "should draw frame advantage correctly" {
                 .{
                     .move_phase = .recovery,
                     .attack_type = .not_attack,
-                    .first_active_frame = null,
-                    .connected_frame = null,
-                    .last_active_frame = null,
+                    .move_active_start = null,
+                    .move_connected_frame = null,
+                    .move_active_end = null,
                     .animation_frame = 3,
                     .animation_to_move_delta = 1,
                     .animation_total_frames = 6,

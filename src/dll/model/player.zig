@@ -55,13 +55,15 @@ pub const Player = struct {
     character_id: ?u32 = null,
     animation_id: ?u32 = null,
     animation_frame: ?u32 = null,
+    animation_active_start: ?u32 = null,
+    animation_active_end: ?u32 = null,
     animation_total_frames: ?u32 = null,
     animation_length: ?u32 = null,
     move_phase: ?model.MovePhase = null,
     animation_to_move_delta: ?u32 = null,
-    first_active_frame: ?u32 = null,
-    last_active_frame: ?u32 = null,
-    connected_frame: ?u32 = null,
+    move_active_start: ?u32 = null,
+    move_active_end: ?u32 = null,
+    move_connected_frame: ?u32 = null,
     attack_type: ?model.AttackType = null,
     min_attack_z: ?f32 = null,
     max_attack_z: ?f32 = null,
@@ -100,6 +102,9 @@ pub const Player = struct {
 
     const Self = @This();
     pub const field_aliases: sdk.misc.FieldAliases(Self) = .{
+        .move_active_start = &.{"first_active_frame"},
+        .move_active_end = &.{"last_active_frame"},
+        .move_connected_frame = &.{"connected_frame"},
         .body_rotation = &.{"rotation"},
         .player_colliders = &.{"collision_spheres"},
     };
@@ -156,21 +161,21 @@ pub const Player = struct {
 
     pub fn getStartupFrames(self: *const Self) model.U32ActualMinMax {
         return .{
-            .actual = self.connected_frame,
-            .min = self.first_active_frame,
-            .max = self.last_active_frame,
+            .actual = self.move_connected_frame,
+            .min = self.move_active_start,
+            .max = self.move_active_end,
         };
     }
 
     pub fn getActiveFrames(self: *const Self) model.U32ActualMax {
-        const first_active_frame = self.first_active_frame orelse return .{
+        const move_active_start = self.move_active_start orelse return .{
             .actual = null,
             .max = null,
         };
-        const connected_or_whiffed_frame = self.connected_frame orelse self.last_active_frame;
+        const connected_or_whiffed_frame = self.move_connected_frame orelse self.move_active_end;
         return .{
-            .actual = if (connected_or_whiffed_frame) |frame| 1 + frame -| first_active_frame else null,
-            .max = if (self.last_active_frame) |frame| 1 + frame -| first_active_frame else null,
+            .actual = if (connected_or_whiffed_frame) |frame| 1 + frame -| move_active_start else null,
+            .max = if (self.move_active_end) |frame| 1 + frame -| move_active_start else null,
         };
     }
 
@@ -187,11 +192,11 @@ pub const Player = struct {
                 .max = total,
             };
         }
-        const connected_or_whiffed_frame = self.connected_frame orelse self.last_active_frame;
+        const connected_or_whiffed_frame = self.move_connected_frame orelse self.move_active_end;
         return .{
             .actual = if (connected_or_whiffed_frame) |frame| total -| frame else null,
-            .min = if (self.last_active_frame) |frame| total -| frame else null,
-            .max = if (self.first_active_frame) |frame| total -| frame else null,
+            .min = if (self.move_active_end) |frame| total -| frame else null,
+            .max = if (self.move_active_start) |frame| total -| frame else null,
         };
     }
 
@@ -689,47 +694,47 @@ test "Player.getMoveFrame should return correct value" {
 
 test "Player.getStartupFrames should return correct value" {
     try testing.expectEqual(model.U32ActualMinMax{ .actual = 2, .min = 1, .max = 3 }, (Player{
-        .first_active_frame = 1,
-        .connected_frame = 2,
-        .last_active_frame = 3,
+        .move_active_start = 1,
+        .move_connected_frame = 2,
+        .move_active_end = 3,
     }).getStartupFrames());
     try testing.expectEqual(model.U32ActualMinMax{ .actual = 2, .min = null, .max = 3 }, (Player{
-        .first_active_frame = null,
-        .connected_frame = 2,
-        .last_active_frame = 3,
+        .move_active_start = null,
+        .move_connected_frame = 2,
+        .move_active_end = 3,
     }).getStartupFrames());
     try testing.expectEqual(model.U32ActualMinMax{ .actual = null, .min = 1, .max = 3 }, (Player{
-        .first_active_frame = 1,
-        .connected_frame = null,
-        .last_active_frame = 3,
+        .move_active_start = 1,
+        .move_connected_frame = null,
+        .move_active_end = 3,
     }).getStartupFrames());
     try testing.expectEqual(model.U32ActualMinMax{ .actual = 2, .min = 1, .max = null }, (Player{
-        .first_active_frame = 1,
-        .connected_frame = 2,
-        .last_active_frame = null,
+        .move_active_start = 1,
+        .move_connected_frame = 2,
+        .move_active_end = null,
     }).getStartupFrames());
 }
 
 test "Player.getActiveFrames should return correct value" {
     try testing.expectEqual(model.U32ActualMax{ .actual = 2, .max = 3 }, (Player{
-        .first_active_frame = 1,
-        .connected_frame = 2,
-        .last_active_frame = 3,
+        .move_active_start = 1,
+        .move_connected_frame = 2,
+        .move_active_end = 3,
     }).getActiveFrames());
     try testing.expectEqual(model.U32ActualMax{ .actual = null, .max = null }, (Player{
-        .first_active_frame = null,
-        .connected_frame = 2,
-        .last_active_frame = 3,
+        .move_active_start = null,
+        .move_connected_frame = 2,
+        .move_active_end = 3,
     }).getActiveFrames());
     try testing.expectEqual(model.U32ActualMax{ .actual = 3, .max = 3 }, (Player{
-        .first_active_frame = 1,
-        .connected_frame = null,
-        .last_active_frame = 3,
+        .move_active_start = 1,
+        .move_connected_frame = null,
+        .move_active_end = 3,
     }).getActiveFrames());
     try testing.expectEqual(model.U32ActualMax{ .actual = 2, .max = null }, (Player{
-        .first_active_frame = 1,
-        .connected_frame = 2,
-        .last_active_frame = null,
+        .move_active_start = 1,
+        .move_connected_frame = 2,
+        .move_active_end = null,
     }).getActiveFrames());
 }
 
@@ -737,9 +742,9 @@ test "Player.getRecoveryFrames should return correct value" {
     try testing.expectEqual(model.U32ActualMinMax{ .actual = 3, .min = 2, .max = 4 }, (Player{
         .move_phase = .recovery,
         .attack_type = .mid,
-        .first_active_frame = 1,
-        .connected_frame = 2,
-        .last_active_frame = 3,
+        .move_active_start = 1,
+        .move_connected_frame = 2,
+        .move_active_end = 3,
         .animation_frame = 5,
         .animation_to_move_delta = 1,
         .animation_total_frames = 6,
@@ -747,9 +752,9 @@ test "Player.getRecoveryFrames should return correct value" {
     try testing.expectEqual(model.U32ActualMinMax{ .actual = 3, .min = 2, .max = null }, (Player{
         .move_phase = .recovery,
         .attack_type = .mid,
-        .first_active_frame = null,
-        .connected_frame = 2,
-        .last_active_frame = 3,
+        .move_active_start = null,
+        .move_connected_frame = 2,
+        .move_active_end = 3,
         .animation_frame = 5,
         .animation_to_move_delta = 1,
         .animation_total_frames = 6,
@@ -757,9 +762,9 @@ test "Player.getRecoveryFrames should return correct value" {
     try testing.expectEqual(model.U32ActualMinMax{ .actual = 2, .min = 2, .max = 4 }, (Player{
         .move_phase = .recovery,
         .attack_type = .mid,
-        .first_active_frame = 1,
-        .connected_frame = null,
-        .last_active_frame = 3,
+        .move_active_start = 1,
+        .move_connected_frame = null,
+        .move_active_end = 3,
         .animation_frame = 5,
         .animation_to_move_delta = 1,
         .animation_total_frames = 6,
@@ -767,9 +772,9 @@ test "Player.getRecoveryFrames should return correct value" {
     try testing.expectEqual(model.U32ActualMinMax{ .actual = 3, .min = null, .max = 4 }, (Player{
         .move_phase = .recovery,
         .attack_type = .mid,
-        .first_active_frame = 1,
-        .connected_frame = 2,
-        .last_active_frame = null,
+        .move_active_start = 1,
+        .move_connected_frame = 2,
+        .move_active_end = null,
         .animation_frame = 5,
         .animation_to_move_delta = 1,
         .animation_total_frames = 6,
@@ -777,9 +782,9 @@ test "Player.getRecoveryFrames should return correct value" {
     try testing.expectEqual(model.U32ActualMinMax{ .actual = null, .min = null, .max = null }, (Player{
         .move_phase = .recovery,
         .attack_type = .mid,
-        .first_active_frame = 1,
-        .connected_frame = 2,
-        .last_active_frame = 3,
+        .move_active_start = 1,
+        .move_connected_frame = 2,
+        .move_active_end = 3,
         .animation_frame = 5,
         .animation_to_move_delta = 1,
         .animation_total_frames = null,
@@ -787,9 +792,9 @@ test "Player.getRecoveryFrames should return correct value" {
     try testing.expectEqual(model.U32ActualMinMax{ .actual = 5, .min = 5, .max = 5 }, (Player{
         .move_phase = .recovery,
         .attack_type = .not_attack,
-        .first_active_frame = null,
-        .connected_frame = null,
-        .last_active_frame = null,
+        .move_active_start = null,
+        .move_connected_frame = null,
+        .move_active_end = null,
         .animation_frame = 5,
         .animation_to_move_delta = 1,
         .animation_total_frames = 6,
@@ -815,9 +820,9 @@ test "Player.getFrameAdvantage should return correct value" {
     const player_1 = Player{
         .move_phase = .recovery,
         .attack_type = .mid,
-        .first_active_frame = 1,
-        .connected_frame = 2,
-        .last_active_frame = 3,
+        .move_active_start = 1,
+        .move_connected_frame = 2,
+        .move_active_end = 3,
         .animation_frame = 5,
         .animation_to_move_delta = 1,
         .animation_total_frames = 6,
@@ -825,9 +830,9 @@ test "Player.getFrameAdvantage should return correct value" {
     const player_2 = Player{
         .move_phase = .recovery,
         .attack_type = .not_attack,
-        .first_active_frame = null,
-        .connected_frame = null,
-        .last_active_frame = null,
+        .move_active_start = null,
+        .move_connected_frame = null,
+        .move_active_end = null,
         .animation_frame = 3,
         .animation_to_move_delta = 1,
         .animation_total_frames = 6,
