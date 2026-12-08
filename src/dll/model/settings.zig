@@ -287,9 +287,9 @@ pub const ForwardDirectionSettings = struct {
         .thickness = 1.0,
         .height = 5.0,
     },
-    fixed_turn_target: Direction = .{
+    predicted_body_direction: Direction = .{
         .enabled = true,
-        .color = .fromArray(.{ 0.5, 0.5, 0.5, 1.0 }),
+        .color = .fromArray(.{ 1.0, 0.6, 1.0, 1.0 }),
         .length = 100.0,
         .thickness = 1.0,
         .height = 5.0,

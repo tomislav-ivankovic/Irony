@@ -24,6 +24,7 @@ pub const MainWindow = struct {
         self: *Self,
         settings: *const model.Settings,
         frame: ?*const model.Frame,
+        previous_frame: ?*const model.Frame,
     };
 
     pub fn processFrame(
@@ -133,6 +134,7 @@ pub const MainWindow = struct {
                     .self = self,
                     .settings = settings,
                     .frame = controller.getCurrentFrame(),
+                    .previous_frame = controller.getPreviousFrame(),
                 };
                 self.quadrant_layout.draw(context, &.{
                     .top_left = .{ .id = "front", .content = drawFrontView, .window_flags = imgui.ImGuiWindowFlags_NoMove },
@@ -158,7 +160,7 @@ pub const MainWindow = struct {
         controller: *const core.Controller,
     ) void {
         const frame = controller.getCurrentFrame() orelse return;
-        self.view.draw3D(shape_renderer, settings, frame);
+        self.view.draw3D(shape_renderer, settings, frame, controller.getPreviousFrame());
     }
 
     fn drawMenuBar(
@@ -294,17 +296,17 @@ pub const MainWindow = struct {
 
     fn drawFrontView(context: QuadrantContext) void {
         const frame = context.frame orelse return;
-        context.self.view.draw(context.settings, frame, .front);
+        context.self.view.draw(context.settings, frame, context.previous_frame, .front);
     }
 
     fn drawSideView(context: QuadrantContext) void {
         const frame = context.frame orelse return;
-        context.self.view.draw(context.settings, frame, .side);
+        context.self.view.draw(context.settings, frame, context.previous_frame, .side);
     }
 
     fn drawTopView(context: QuadrantContext) void {
         const frame = context.frame orelse return;
-        context.self.view.draw(context.settings, frame, .top);
+        context.self.view.draw(context.settings, frame, context.previous_frame, .top);
     }
 
     fn drawDetails(context: QuadrantContext) void {

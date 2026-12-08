@@ -8,6 +8,7 @@ pub fn drawForwardDirections(
     shapes: *const ui.Shapes,
     settings: *const model.PlayerSettings(model.ForwardDirectionSettings),
     frame: *const model.Frame,
+    previous_frame: ?*const model.Frame,
 ) void {
     if (shapes.* == ._2d and shapes._2d.direction != .top) {
         return;
@@ -19,11 +20,9 @@ pub fn drawForwardDirections(
         }
         const player = frame.getPlayerById(player_id);
         const opponent = frame.getPlayerById(player_id.getOther());
-        const rotation = switch (player.getFixedTurnEffect(opponent) orelse .none) {
-            .none, .overridden => null,
-            .sole, .combined => player.getFixedTurnTarget(),
-        };
-        drawDirection(shapes, &player_settings.fixed_turn_target, frame, player, rotation);
+        const previous_player = if (previous_frame) |f| f.getPlayerById(player_id) else null;
+        const rotation = if (previous_player) |p| player.predictBodyRotation(opponent, p) else null;
+        drawDirection(shapes, &player_settings.predicted_body_direction, frame, player, rotation);
     }
     for (model.PlayerId.all) |player_id| {
         const player_settings = settings.getById(frame, player_id);
@@ -124,7 +123,7 @@ test "should draw lines correctly when direction is top" {
             },
         },
     };
-    drawForwardDirections(&shapes, &settings, &frame);
+    drawForwardDirections(&shapes, &settings, &frame, null);
 
     try testing.expectEqual(4, ui.testing_shapes.getAll().len);
     const body_line_1 = ui.testing_shapes.findLineWithWorldPoints(
@@ -161,7 +160,7 @@ test "should draw lines correctly when direction is top" {
     try testing.expectEqual(8, movement_line_2.?.thickness);
 }
 
-test "should draw fixed turn direction only when fixed turn is not overridden" {
+test "should draw predicted body direction when previous frame is available" {
     ui.testing_shapes.begin(testing.allocator);
     defer ui.testing_shapes.end();
 
@@ -179,7 +178,7 @@ test "should draw fixed turn direction only when fixed turn is not overridden" {
             .{
                 .body_direction = direction,
                 .movement_direction = direction,
-                .fixed_turn_target = .{
+                .predicted_body_direction = .{
                     .enabled = true,
                     .color = .fromArray(.{ 0.1, 0.2, 0.3, 0.4 }),
                     .length = 2,
@@ -190,25 +189,43 @@ test "should draw fixed turn direction only when fixed turn is not overridden" {
             .{},
         },
     };
-    const fixed_turn = model.FixedTurn{ .ongoing = .{ .speed = 0.05 * std.math.pi, .remaining_frames = 10 } };
-    const frame_1 = model.Frame{
+    const frame = model.Frame{
         .floor_z = 20,
         .players = .{
             .{
                 .root_position = .fromArray(.{ 1, 2, 3 }),
                 .body_rotation = 0,
-                .realignment = .finished,
-                .fixed_turn = fixed_turn,
+                .movement_rotation = 0,
+                .realignment = .none,
+                .fixed_turn = .{ .ongoing = .{ .speed = 0.05 * std.math.pi, .remaining_frames = 10 } },
+                .posture = .standing,
+                .animation_frame = 1,
+                .animation_active_start = 0,
+                .animation_total_frames = 40,
+                .animation_length = 40,
             },
             .{
                 .root_position = .fromArray(.{ 4, 5, 6 }),
-                .body_rotation = 0,
-                .realignment = .standard,
-                .fixed_turn = fixed_turn,
+                .body_rotation = 0.5 * std.math.pi,
+                .movement_rotation = 0,
+                .realignment = .face_movement,
+                .fixed_turn = .none,
+                .posture = .standing,
+                .animation_frame = 1,
+                .animation_active_start = 0,
+                .animation_total_frames = 40,
+                .animation_length = 40,
             },
         },
     };
-    drawForwardDirections(&shapes, &settings, &frame_1);
+    const previous_frame = model.Frame{
+        .players = .{
+            .{ .root_position = .fromArray(.{ 1, 2, 3 }) },
+            .{ .root_position = .fromArray(.{ 4, 5, 6 }) },
+        },
+    };
+
+    drawForwardDirections(&shapes, &settings, &frame, &previous_frame);
 
     try testing.expectEqual(2, ui.testing_shapes.getAll().len);
     const line_1 = ui.testing_shapes.findLineWithWorldPoints(
@@ -218,7 +235,7 @@ test "should draw fixed turn direction only when fixed turn is not overridden" {
     );
     const line_2 = ui.testing_shapes.findLineWithWorldPoints(
         .fromArray(.{ 4, 5, 30 }),
-        .fromArray(.{ 4, 7, 30 }),
+        .fromArray(.{ 6, 5, 30 }),
         0.0001,
     );
     try testing.expect(line_1 != null);
@@ -227,24 +244,7 @@ test "should draw fixed turn direction only when fixed turn is not overridden" {
     try testing.expectEqual(3, line_1.?.thickness);
 
     ui.testing_shapes.clear();
-    const frame_2 = model.Frame{
-        .floor_z = 20,
-        .players = .{
-            .{
-                .root_position = .fromArray(.{ 1, 2, 3 }),
-                .body_rotation = 0,
-                .realignment = .face_movement,
-                .fixed_turn = fixed_turn,
-            },
-            .{
-                .root_position = .fromArray(.{ 4, 5, 6 }),
-                .body_rotation = 0,
-                .realignment = .standard,
-                .fixed_turn = .none,
-            },
-        },
-    };
-    drawForwardDirections(&shapes, &settings, &frame_2);
+    drawForwardDirections(&shapes, &settings, &frame, null);
 
     try testing.expectEqual(0, ui.testing_shapes.getAll().len);
 }
@@ -282,8 +282,8 @@ test "should not draw anything when shapes are 2D and direction is not top" {
             },
         },
     };
-    drawForwardDirections(&front_shapes, &settings, &frame);
-    drawForwardDirections(&side_shapes, &settings, &frame);
+    drawForwardDirections(&front_shapes, &settings, &frame, null);
+    drawForwardDirections(&side_shapes, &settings, &frame, null);
 
     try testing.expectEqual(0, ui.testing_shapes.getAll().len);
 }
@@ -345,7 +345,7 @@ test "should not draw the directions disabled in settings" {
             },
         },
     };
-    drawForwardDirections(&shapes, &settings, &frame);
+    drawForwardDirections(&shapes, &settings, &frame, null);
 
     try testing.expectEqual(2, ui.testing_shapes.getAll().len);
     const body_line_1 = ui.testing_shapes.findLineWithWorldPoints(
@@ -421,7 +421,7 @@ test "should not draw anything for the player disabled in settings" {
             },
         },
     };
-    drawForwardDirections(&shapes, &settings, &frame);
+    drawForwardDirections(&shapes, &settings, &frame, null);
 
     try testing.expectEqual(1, ui.testing_shapes.getAll().len);
     const line_1 = ui.testing_shapes.findLineWithWorldPoints(

@@ -39,6 +39,7 @@ pub const View = struct {
         self: *Self,
         settings: *const model.Settings,
         frame: *const model.Frame,
+        previous_frame: ?*const model.Frame,
         direction: ViewDirection,
     ) void {
         self.camera.measureWindow(direction);
@@ -61,7 +62,7 @@ pub const View = struct {
         ui.drawColliders(&shapes, &settings.colliders, frame);
         self.hurt_cylinders.draw(&shapes, &settings.hurt_cylinders, frame);
         ui.drawStage(&shapes_2d, &settings.stage, frame);
-        ui.drawForwardDirections(&shapes, &settings.forward_directions, frame);
+        ui.drawForwardDirections(&shapes, &settings.forward_directions, frame, previous_frame);
         ui.drawSkeletons(&shapes, &settings.skeletons, frame);
         self.hit_lines.draw(&shapes, &settings.hit_lines, frame);
         self.projectiles.draw(&shapes, &settings.hit_lines, frame);
@@ -74,6 +75,7 @@ pub const View = struct {
         shape_renderer: *rendering.Shapes,
         settings: *const model.Settings,
         frame: *const model.Frame,
+        previous_frame: ?*const model.Frame,
     ) void {
         const shapes = ui.Shapes{ ._3d = .{
             .renderer = shape_renderer,
@@ -84,7 +86,7 @@ pub const View = struct {
         ui.drawIngameCamera(&shapes, &settings.ingame_camera, frame, display_size);
         ui.drawColliders(&shapes, &settings.colliders, frame);
         self.hurt_cylinders.draw(&shapes, &settings.hurt_cylinders, frame);
-        ui.drawForwardDirections(&shapes, &settings.forward_directions, frame);
+        ui.drawForwardDirections(&shapes, &settings.forward_directions, frame, previous_frame);
         ui.drawSkeletons(&shapes, &settings.skeletons, frame);
         self.hit_lines.draw(&shapes, &settings.hit_lines, frame);
         self.projectiles.draw(&shapes, &settings.hit_lines, frame);
