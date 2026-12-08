@@ -51,6 +51,7 @@ pub const RealignmentBudget = @import("realignment.zig").RealignmentBudget;
 pub const RealignmentEnd = @import("realignment.zig").RealignmentEnd;
 pub const RealignmentFacing = @import("realignment.zig").RealignmentFacing;
 pub const RealignmentFamily = @import("realignment.zig").RealignmentFamily;
+pub const predictBodyRotation = @import("realignment.zig").predictBodyRotation;
 pub const RealignmentSideMovementReaction = @import("realignment.zig").RealignmentSideMovementReaction;
 pub const RealignmentSpeed = @import("realignment.zig").RealignmentSpeed;
 pub const RealignmentTarget = @import("realignment.zig").RealignmentTarget;

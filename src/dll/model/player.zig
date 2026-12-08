@@ -318,6 +318,10 @@ pub const Player = struct {
         return .from(fixed_turn, self.realignment, self.getCentroidDistanceTo(other));
     }
 
+    pub fn predictBodyRotation(self: *const Self, other: *const Self, previous_self: *const Self) ?f32 {
+        return model.predictBodyRotation(self, other, previous_self);
+    }
+
     pub fn getAngleToBody(self: *const Self, other: *const Self) ?f32 {
         const self_position = self.getPosition() orelse return null;
         const other_position = other.getPosition() orelse return null;

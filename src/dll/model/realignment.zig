@@ -1,4 +1,5 @@
 const std = @import("std");
+const model = @import("root.zig");
 
 pub const Realignment = enum(u6) {
     none = 0,
@@ -600,9 +601,9 @@ pub const Realignment = enum(u6) {
         };
     }
 
-    pub fn getModeAfterEnd(self: Self) ?Self {
+    pub fn getModeAfterEnd(self: Self) Self {
         return switch (self.getFamily()) {
-            .standard, .slow => .post_active,
+            .standard, .slow, .one_sided => .post_active,
             .homing => switch (self) {
                 .homing => .finished,
                 else => .post_active,
@@ -615,9 +616,8 @@ pub const Realignment = enum(u6) {
             .gradual,
             .arc,
             .proportional,
-            .one_sided,
             .face_world_origin,
-            => null,
+            => self,
         };
     }
 };
@@ -741,6 +741,219 @@ pub const FixedTurnEffect = enum {
                 .none, .post_active, .finished, .slow, .one_sided => .sole,
                 .standard, .gradual, .homing, .arc, .capped => .combined,
                 .face_movement, .proportional, .face_world_origin => .overridden,
+            },
+        };
+    }
+};
+
+pub fn predictBodyRotation(
+    player: *const model.Player,
+    opponent: *const model.Player,
+    previous_player: *const model.Player,
+) ?f32 {
+    const max_ticks = 1000;
+    const position = if (player.getPosition()) |p| p.swizzle("xy") else return null;
+    const opponent_position = if (opponent.getPosition()) |p| p.swizzle("xy") else return null;
+    const animation_frame = player.animation_frame orelse return null;
+    const active_start = player.animation_active_start orelse return null;
+    const total_frames = player.animation_total_frames orelse return null;
+    const length = player.animation_length orelse return null;
+    const sideways_speed = player.getSidewaysSpeedTo(opponent, previous_player) orelse return null;
+    const to_opponent = opponent_position.subtract(position);
+    const distance = to_opponent.length();
+    if (!std.math.isFinite(distance)) {
+        return null;
+    }
+    var simulation = Simulation{
+        .mode = player.realignment orelse return null,
+        .budget_used = if (player.realignment_budget) |budget| budget.used else 0,
+        .fixed_turn = player.fixed_turn orelse return null,
+        .body = player.body_rotation orelse return null,
+        .movement = player.movement_rotation orelse return null,
+        .opponent = std.math.atan2(to_opponent.y(), to_opponent.x()),
+        .world_origin = std.math.atan2(-position.y(), -position.x()),
+        .distance = distance,
+        .target_offset_direction = if (sideways_speed > 0) -1 else 1,
+        .is_airborne = (player.posture orelse return null) == .airborne,
+        .active_start = active_start,
+        .length = length,
+    };
+    const recovery_end_frame = if (animation_frame <= total_frames) total_frames else length;
+    const end_frame = switch (active_start) {
+        0 => recovery_end_frame,
+        else => if (animation_frame < active_start) active_start else recovery_end_frame,
+    };
+    var frame = animation_frame;
+    while (frame < @min(end_frame, animation_frame +| max_ticks)) {
+        frame += 1;
+        simulation.tick(frame);
+    }
+    return std.math.wrap(simulation.body, std.math.pi);
+}
+
+const Simulation = struct {
+    mode: Realignment,
+    budget_used: f32,
+    fixed_turn: FixedTurn,
+    body: f32,
+    movement: f32,
+    opponent: f32,
+    world_origin: f32,
+    distance: f32,
+    target_offset_direction: f32,
+    is_airborne: bool,
+    active_start: u32,
+    length: u32,
+
+    const Self = @This();
+
+    fn tick(self: *Self, frame: u32) void {
+        self.applyFixedTurn();
+        switch (self.mode.getFamily()) {
+            .none, .finished => {},
+            .face_movement => self.body = self.movement,
+            .post_active => self.reaimPostActive(frame),
+            .standard, .slow, .homing, .one_sided, .capped => self.spreadToActive(frame),
+            .gradual => self.gradual(frame),
+            .arc => self.arc(frame),
+            .proportional => self.proportional(),
+            .face_world_origin => {
+                self.movement += std.math.wrap(self.getAimRotation() - self.movement, std.math.pi) / 5;
+                self.body = self.movement;
+            },
+        }
+    }
+
+    fn applyFixedTurn(self: *Self) void {
+        if (self.fixed_turn != .ongoing) {
+            return;
+        }
+        const ongoing = &self.fixed_turn.ongoing;
+        self.body += ongoing.speed;
+        ongoing.remaining_frames -= 1;
+        if (ongoing.remaining_frames <= 0) {
+            self.fixed_turn = .none;
+        }
+    }
+
+    fn reaimPostActive(self: *Self, frame: u32) void {
+        if (self.is_airborne or self.active_start == 0) {
+            return;
+        }
+        if (frame < self.active_start +| 5 or (frame - self.active_start) % 5 != 0) {
+            return;
+        }
+        const remaining: f32 = @floatFromInt(@max(self.length -| frame, 5));
+        const max_speed = std.math.degreesToRadians(3);
+        const gap = std.math.wrap(self.getAimRotation() - self.body, std.math.pi);
+        self.fixed_turn = .{ .ongoing = .{
+            .speed = std.math.clamp(gap / remaining, -max_speed, max_speed),
+            .remaining_frames = remaining,
+        } };
+    }
+
+    fn spreadToActive(self: *Self, frame: u32) void {
+        const speed = switch (self.mode.getSpeed()) {
+            .spread_to_active => |s| s,
+            else => return,
+        };
+        if (self.active_start == 0) {
+            return;
+        }
+        const frames_left: f32 = @floatFromInt(if (frame <= self.active_start) self.active_start - frame + 1 else 1);
+        const ground_max_step = if (frame <= speed.early_ticks) speed.early_max else speed.late_max;
+        const max_step = if (self.is_airborne) speed.airborne_max orelse ground_max_step else ground_max_step;
+        const gap = std.math.wrap(self.getAimRotation() - self.body, std.math.pi);
+        var step = std.math.clamp(gap / frames_left, -max_step, max_step);
+        var is_budget_reached = false;
+        if (self.mode.getBudgetLimit()) |limit| {
+            const budget_left = @max(limit - @abs(self.budget_used), 0);
+            if (@abs(step) > budget_left) {
+                step = std.math.copysign(budget_left, step);
+                is_budget_reached = true;
+            }
+        }
+        self.body += step;
+        self.budget_used += step;
+        if (self.mode.getTurns() == .body_and_movement) {
+            self.movement = self.body;
+        }
+        const is_end = switch (self.mode.getEnd()) {
+            .move_end => false,
+            .at_active => frame >= self.active_start,
+            .at_active_plus_3 => frame >= self.active_start +| 3,
+        };
+        if (is_end or is_budget_reached) {
+            self.mode = self.mode.getModeAfterEnd();
+        }
+    }
+
+    fn gradual(self: *Self, frame: u32) void {
+        const speed = switch (self.mode.getSpeed()) {
+            .gradual => |s| s,
+            else => return,
+        };
+        if (speed.ramp_frames == null and (self.length == 0 or frame > self.length)) {
+            return;
+        }
+        const ramp_frames: f32 = @floatFromInt(speed.ramp_frames orelse self.length);
+        const progress = @min(@as(f32, @floatFromInt(frame)) / ramp_frames, 1);
+        switch (self.mode) {
+            .gradual_front_or_back_8_with_movement_far => {
+                if (self.distance < 120) {
+                    return;
+                }
+                const gap = std.math.wrap(self.getAimRotation() - self.movement, std.math.pi);
+                self.movement += std.math.clamp(gap * progress, -speed.max, speed.max);
+                self.body = self.movement;
+            },
+            else => {
+                const gap = std.math.wrap(self.getAimRotation() - self.body, std.math.pi);
+                self.body += std.math.clamp(gap * progress, -speed.max, speed.max);
+            },
+        }
+    }
+
+    fn arc(self: *Self, frame: u32) void {
+        if (self.length == 0 or frame > self.length) {
+            return;
+        }
+        const aim = self.getAimRotation();
+        const side: f32 = if (std.math.wrap(self.body - aim, std.math.pi) < 0) -1 else 1;
+        const progress = @as(f32, @floatFromInt(frame)) / @as(f32, @floatFromInt(self.length));
+        self.movement = aim + side * std.math.degreesToRadians(25) * progress;
+        self.body += std.math.wrap(self.movement - self.body, std.math.pi) / 5;
+    }
+
+    fn proportional(self: *Self) void {
+        const fraction: u8 = switch (self.mode.getSpeed()) {
+            .fraction => |f| f,
+            .fraction_by_distance => RealignmentSpeed.getFractionByDistance(self.distance),
+            else => return,
+        };
+        self.body = self.movement;
+        if (fraction == 0) {
+            return;
+        }
+        const gap = std.math.wrap(self.getAimRotation() - self.movement, std.math.pi);
+        self.movement += gap / @as(f32, @floatFromInt(fraction));
+    }
+
+    fn getAimRotation(self: *const Self) f32 {
+        const target = switch (self.mode.getTarget()) {
+            .none => return self.body,
+            .opponent => self.opponent + self.target_offset_direction * self.mode.getTargetOffset(),
+            .movement => self.movement,
+            .world_origin => self.world_origin,
+        };
+        return switch (self.mode.getFacing()) {
+            .none, .front => target,
+            .back => target + std.math.pi,
+            .front_or_back => block: {
+                if (@abs(std.math.wrap(target - self.body, std.math.pi)) <= 0.5 * std.math.pi) {
+                    break :block target;
+                }
+                break :block target + std.math.pi;
             },
         };
     }
@@ -892,8 +1105,9 @@ test "Realignment.getModeAfterEnd should return correct value" {
     try testing.expectEqual(.post_active, Realignment.homing_front_or_back_with_movement.getModeAfterEnd());
     try testing.expectEqual(.finished, Realignment.homing.getModeAfterEnd());
     try testing.expectEqual(.finished, Realignment.capped_23.getModeAfterEnd());
-    try testing.expectEqual(null, Realignment.proportional_1_10th.getModeAfterEnd());
-    try testing.expectEqual(null, Realignment.none.getModeAfterEnd());
+    try testing.expectEqual(.post_active, Realignment.one_sided_left.getModeAfterEnd());
+    try testing.expectEqual(.proportional_1_10th, Realignment.proportional_1_10th.getModeAfterEnd());
+    try testing.expectEqual(.none, Realignment.none.getModeAfterEnd());
 }
 
 test "RealignmentSpeed.getFractionByDistance should return correct value" {
@@ -901,4 +1115,265 @@ test "RealignmentSpeed.getFractionByDistance should return correct value" {
     try testing.expectEqual(8, RealignmentSpeed.getFractionByDistance(100));
     try testing.expectEqual(7, RealignmentSpeed.getFractionByDistance(200));
     try testing.expectEqual(5, RealignmentSpeed.getFractionByDistance(400));
+}
+
+test "predictBodyRotation should return null when inputs are missing" {
+    const player = model.Player{
+        .realignment = .none,
+        .fixed_turn = .none,
+        .body_rotation = 0,
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 1,
+        .animation_active_start = 0,
+        .animation_total_frames = 40,
+        .animation_length = 40,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    try testing.expect(predictBodyRotation(&player, &opponent, &previous) != null);
+    try testing.expectEqual(null, predictBodyRotation(&.{}, &opponent, &previous));
+    try testing.expectEqual(null, predictBodyRotation(&player, &.{}, &previous));
+    try testing.expectEqual(null, predictBodyRotation(&player, &opponent, &.{}));
+}
+
+test "predictBodyRotation should keep body rotation when nothing turns" {
+    const player = model.Player{
+        .realignment = .none,
+        .fixed_turn = .none,
+        .body_rotation = std.math.degreesToRadians(30),
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 1,
+        .animation_active_start = 0,
+        .animation_total_frames = 40,
+        .animation_length = 40,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const prediction = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(30), prediction.?, 0.0001);
+}
+
+test "predictBodyRotation should spread standard realignment to land on opponent at active start" {
+    const player = model.Player{
+        .realignment = .standard,
+        .fixed_turn = .none,
+        .body_rotation = std.math.degreesToRadians(30),
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 1,
+        .animation_active_start = 11,
+        .animation_total_frames = 40,
+        .animation_length = 40,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const prediction = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(0, prediction.?, 0.0001);
+}
+
+test "predictBodyRotation should limit standard realignment by early and late caps" {
+    const player = model.Player{
+        .realignment = .standard,
+        .fixed_turn = .none,
+        .body_rotation = std.math.degreesToRadians(90),
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 1,
+        .animation_active_start = 11,
+        .animation_total_frames = 40,
+        .animation_length = 40,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    // Frames 2-7 turn 3° each, frames 8-11 turn 14° each: 90 - 18 - 56 = 16.
+    const prediction = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(16), prediction.?, 0.0001);
+}
+
+test "predictBodyRotation should stop standard realignment at budget limit" {
+    var player = model.Player{
+        .realignment = .standard,
+        .fixed_turn = .none,
+        .body_rotation = std.math.degreesToRadians(150),
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 7,
+        .animation_active_start = 30,
+        .animation_total_frames = 40,
+        .animation_length = 40,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const full_budget = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(30), full_budget.?, 0.0001);
+
+    player.realignment_budget = .{ .used = std.math.degreesToRadians(-100), .limit = std.math.degreesToRadians(120) };
+    const partial_budget = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(130), partial_budget.?, 0.0001);
+}
+
+test "predictBodyRotation should apply airborne cap" {
+    const player = model.Player{
+        .realignment = .standard,
+        .fixed_turn = .none,
+        .body_rotation = std.math.degreesToRadians(30),
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .airborne,
+        .animation_frame = 1,
+        .animation_active_start = 11,
+        .animation_total_frames = 40,
+        .animation_length = 40,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const prediction = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(20), prediction.?, 0.0001);
+}
+
+test "predictBodyRotation should apply full fixed turn step while remaining frames are positive" {
+    const player = model.Player{
+        .realignment = .none,
+        .fixed_turn = .{ .ongoing = .{ .speed = std.math.degreesToRadians(2), .remaining_frames = 4.5 } },
+        .body_rotation = 0,
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 1,
+        .animation_active_start = 0,
+        .animation_total_frames = 40,
+        .animation_length = 40,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const prediction = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(10), prediction.?, 0.0001);
+}
+
+test "predictBodyRotation should let face movement override fixed turn" {
+    const player = model.Player{
+        .realignment = .face_movement,
+        .fixed_turn = .{ .ongoing = .{ .speed = std.math.degreesToRadians(2), .remaining_frames = 5 } },
+        .body_rotation = 0,
+        .movement_rotation = std.math.degreesToRadians(45),
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 1,
+        .animation_active_start = 0,
+        .animation_total_frames = 40,
+        .animation_length = 40,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const prediction = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(45), prediction.?, 0.0001);
+}
+
+test "predictBodyRotation should pick proportional offset side from sideways speed" {
+    const player = model.Player{
+        .realignment = .proportional_offset_1_5th,
+        .fixed_turn = .none,
+        .body_rotation = 0,
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 1,
+        .animation_active_start = 0,
+        .animation_total_frames = 200,
+        .animation_length = 200,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous_positive = model.Player{ .root_position = .fromArray(.{ 0, -1, 0 }) };
+    const previous_negative = model.Player{ .root_position = .fromArray(.{ 0, 1, 0 }) };
+    const previous_standing = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const positive = predictBodyRotation(&player, &opponent, &previous_positive);
+    const negative = predictBodyRotation(&player, &opponent, &previous_negative);
+    const standing = predictBodyRotation(&player, &opponent, &previous_standing);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(-10), positive.?, 0.0001);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(10), negative.?, 0.0001);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(10), standing.?, 0.0001);
+}
+
+test "predictBodyRotation should simulate until active start during startup" {
+    const player = model.Player{
+        .realignment = .none,
+        .fixed_turn = .{ .ongoing = .{ .speed = std.math.degreesToRadians(2), .remaining_frames = 20 } },
+        .body_rotation = 0,
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 1,
+        .animation_active_start = 5,
+        .animation_total_frames = 40,
+        .animation_length = 40,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const prediction = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(8), prediction.?, 0.0001);
+}
+
+test "predictBodyRotation should simulate until total frames after startup" {
+    const player = model.Player{
+        .realignment = .none,
+        .fixed_turn = .{ .ongoing = .{ .speed = std.math.degreesToRadians(1), .remaining_frames = 100 } },
+        .body_rotation = 0,
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 6,
+        .animation_active_start = 5,
+        .animation_total_frames = 20,
+        .animation_length = 30,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const prediction = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(14), prediction.?, 0.0001);
+}
+
+test "predictBodyRotation should simulate until animation length in delayed recovery" {
+    const player = model.Player{
+        .realignment = .none,
+        .fixed_turn = .{ .ongoing = .{ .speed = std.math.degreesToRadians(1), .remaining_frames = 100 } },
+        .body_rotation = 0,
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 25,
+        .animation_active_start = 5,
+        .animation_total_frames = 20,
+        .animation_length = 30,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    const prediction = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(5), prediction.?, 0.0001);
+}
+
+test "predictBodyRotation should continue with post active after one sided budget runs out" {
+    const player = model.Player{
+        .realignment = .one_sided_left,
+        .fixed_turn = .none,
+        .body_rotation = std.math.degreesToRadians(30),
+        .movement_rotation = 0,
+        .root_position = .fromArray(.{ 0, 0, 0 }),
+        .posture = .standing,
+        .animation_frame = 10,
+        .animation_active_start = 10,
+        .animation_total_frames = 60,
+        .animation_length = 60,
+    };
+    const opponent = model.Player{ .root_position = .fromArray(.{ 100, 0, 0 }) };
+    const previous = model.Player{ .root_position = .fromArray(.{ 0, 0, 0 }) };
+    // Frames 11-17 use the 20° budget (body 10°), post active re-aims from frame 20 and drifts to the opponent by frame 60.
+    const prediction = predictBodyRotation(&player, &opponent, &previous);
+    try testing.expectApproxEqAbs(0, prediction.?, 0.0001);
 }
