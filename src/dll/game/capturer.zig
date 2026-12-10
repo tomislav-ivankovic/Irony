@@ -3575,7 +3575,7 @@ test "should capture realignment correctly in T7" {
         .player_2 = &.{ .realignment_mode = .one_sided_right },
     }));
     const frame_2 = capturer.captureFrame(&gm(.{
-        .player_1 = &.{ .realignment_mode = @enumFromInt(0x39) },
+        .player_1 = &.{ .realignment_mode = @fromBackingInt(@intCast(0x39)) },
         .player_2 = null,
     }));
     try testing.expectEqual(model.Realignment.homing, frame_1.getPlayerById(.player_1).realignment);
@@ -3608,7 +3608,7 @@ test "should capture realignment correctly in T8" {
         .player_2 = &.{ .realignment_mode = .finished },
     }));
     const frame_6 = capturer.captureFrame(&gm(.{
-        .player_1 = &.{ .realignment_mode = @enumFromInt(0x39) },
+        .player_1 = &.{ .realignment_mode = @fromBackingInt(@intCast(0x39)) },
         .player_2 = null,
     }));
     try testing.expectEqual(model.Realignment.standard_half_back, frame_1.getPlayerById(.player_1).realignment);

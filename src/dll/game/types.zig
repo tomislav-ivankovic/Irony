@@ -1345,6 +1345,20 @@ pub const UnrealObject = opaque {};
 // UE: TMap
 pub const GlobalsMap = opaque {};
 
+pub const SnapshotRing = extern struct {
+    virtual_table: *const SnapshotRingVirtualTable align(16),
+
+    comptime {
+        std.debug.assert(@alignOf(@This()) == 16);
+    }
+};
+
+pub const SnapshotRingVirtualTable = extern struct {
+    destruct: *const DestructSnapshotRingFunction,
+};
+
+pub const Snapshot = opaque {};
+
 pub fn TickFunction(comptime game_id: build_info.Game) type {
     return switch (game_id) {
         .t7 => fn (use_fixed_step: Bool, delta_time: f32) callconv(.c) void,
@@ -1419,3 +1433,24 @@ pub const FindGlobalAddressFunction = fn (map: *const GlobalsMap, key: *const Gl
 
 // T8: IsReplayMode
 pub const IsReplayFunction = fn (is_replay: *bool, is_pre_calculated: *bool) callconv(.c) void;
+
+pub const ConstructSnapshotRingFunction = fn (ring: *SnapshotRing) callconv(.c) *SnapshotRing;
+
+// Frees the ring itself when bit 0 of flags is set.
+pub const DestructSnapshotRingFunction = fn (ring: *SnapshotRing, flags: u32) callconv(.c) void;
+
+pub const ConstructSnapshotFunction = fn (snapshot: *align(16) Snapshot) callconv(.c) *align(16) Snapshot;
+
+pub const AllocateSnapshotBuffersFunction = fn (ring: *SnapshotRing, snapshot: *align(16) Snapshot) callconv(.c) void;
+
+pub fn SaveSnapshotFunction(comptime game_id: build_info.Game) type {
+    return switch (game_id) {
+        .t7 => fn (ring: *SnapshotRing, snapshot: *align(16) Snapshot) callconv(.c) void,
+        .t8 => fn (ring: *SnapshotRing, snapshot: *align(16) Snapshot, param_3: u64) callconv(.c) void,
+    };
+}
+
+pub const LoadSnapshotFunction = fn (ring: *SnapshotRing, snapshot: *align(16) const Snapshot) callconv(.c) void;
+
+// Does not free the snapshot itself.
+pub const DestructSnapshotFunction = fn (snapshot: *align(16) Snapshot) callconv(.c) void;

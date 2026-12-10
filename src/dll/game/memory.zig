@@ -22,6 +22,8 @@ pub fn Memory(comptime game_id: build_info.Game) type {
         original_view_info: Pointer(game.ViewInfo(game_id)),
         overridden_view_info: Pointer(game.ViewInfo(game_id)),
         wall_collider_radii: Pointer(game.WallColliderRadii),
+        snapshot_ring_size: ?usize,
+        snapshot_size: ?usize,
         walls: Array(max_walls, Pointer(game.Wall(game_id)), .fromPointer(null), false) = .empty,
         floors: Array(max_floors, Pointer(game.Floor(game_id)), .fromPointer(null), false) = .empty,
         player_starts: Array(max_player_starts, Pointer(game.PlayerStart(game_id)), .fromPointer(null), false) = .empty,
@@ -41,6 +43,12 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 findUnrealClass: ?*const game.FindUnrealClassFunction = null,
                 findUnrealObjectsOfClass: ?*const game.FindUnrealObjectsOfClassFunction = null,
                 getViewPoint: ?*const game.GetViewPointFunction(.t7) = null,
+                constructSnapshotRing: ?*const game.ConstructSnapshotRingFunction = null,
+                constructSnapshot: ?*const game.ConstructSnapshotFunction = null,
+                allocateSnapshotBuffers: ?*const game.AllocateSnapshotBuffersFunction = null,
+                saveSnapshot: ?*const game.SaveSnapshotFunction(.t7) = null,
+                loadSnapshot: ?*const game.LoadSnapshotFunction = null,
+                destructSnapshot: ?*const game.DestructSnapshotFunction = null,
             },
             .t8 => struct {
                 tick: ?*const game.TickFunction(.t8) = null,
@@ -55,6 +63,12 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 getWallColliderRadius: ?*const game.GetWallColliderRadiusFunction = null,
                 isReplay: ?*const game.IsReplayFunction = null,
                 getViewPoint: ?*const game.GetViewPointFunction(.t8) = null,
+                constructSnapshotRing: ?*const game.ConstructSnapshotRingFunction = null,
+                constructSnapshot: ?*const game.ConstructSnapshotFunction = null,
+                allocateSnapshotBuffers: ?*const game.AllocateSnapshotBuffersFunction = null,
+                saveSnapshot: ?*const game.SaveSnapshotFunction(.t8) = null,
+                loadSnapshot: ?*const game.LoadSnapshotFunction = null,
+                destructSnapshot: ?*const game.DestructSnapshotFunction = null,
             },
         };
         pub const UnrealClasses = struct {
@@ -177,6 +191,14 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     game.WallColliderRadii,
                     relativeOffset(i32, add(0x3, pattern(cache, "4C 8D 35 ?? ?? ?? ?? 44 89 A9"))),
                 ),
+                .snapshot_ring_size = integer("snapshot_ring_size", deref(u32, add(0xC, pattern(
+                    cache,
+                    "28 48 83 3D ?? ?? ?? ?? 00 75 ?? B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B C8 E8",
+                )))),
+                .snapshot_size = integer("snapshot_size", deref(u32, add(0x3, pattern(
+                    cache,
+                    "48 69 FB ?? ?? ?? ?? 48 03 FA 48 85 DB 74 ?? 90 48 81 EF ?? ?? ?? ?? 48 8B CF E8",
+                )))),
                 .functions = .{
                     .tick = functionPointer(
                         "tick",
@@ -218,6 +240,42 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                         "getViewPoint",
                         game.GetViewPointFunction(.t7),
                         pattern(cache, "48 89 5C 24 08 48 89 6C 24 20 56 57 41 56 48 83 EC 30 45 8B F0"),
+                    ),
+                    .constructSnapshotRing = functionPointer(
+                        "constructSnapshotRing",
+                        game.ConstructSnapshotRingFunction,
+                        relativeOffset(i32, add(0x1E, pattern(
+                            cache,
+                            "28 48 83 3D ?? ?? ?? ?? 00 75 ?? B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B C8 E8",
+                        ))),
+                    ),
+                    .constructSnapshot = functionPointer(
+                        "constructSnapshot",
+                        game.ConstructSnapshotFunction,
+                        add(-0x11, pattern(cache, "D9 BF 04 00 00 00 48")),
+                    ),
+                    .allocateSnapshotBuffers = functionPointer(
+                        "allocateSnapshotBuffers",
+                        game.AllocateSnapshotBuffersFunction,
+                        add(-0x19, pattern(cache, "DB 48 8D B2")),
+                    ),
+                    .saveSnapshot = functionPointer(
+                        "saveSnapshot",
+                        game.SaveSnapshotFunction(.t7),
+                        add(-0x1C, pattern(cache, "EC 20 4C 8B EA E8")),
+                    ),
+                    .loadSnapshot = functionPointer(
+                        "loadSnapshot",
+                        game.LoadSnapshotFunction,
+                        add(-0x28, pattern(cache, "8D 85 10 E1")),
+                    ),
+                    .destructSnapshot = functionPointer(
+                        "destructSnapshot",
+                        game.DestructSnapshotFunction,
+                        relativeOffset(i32, add(0x1B, pattern(
+                            cache,
+                            "48 69 FB ?? ?? ?? ?? 48 03 FA 48 85 DB 74 ?? 90 48 81 EF ?? ?? ?? ?? 48 8B CF E8",
+                        ))),
                     ),
                 },
             };
@@ -303,6 +361,14 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     @intFromPtr(&game_hooks.last_overridden_view_info),
                 ),
                 .wall_collider_radii = .fromPointer(null), // Never set. Use getWallColliderRadius instead.
+                .snapshot_ring_size = integer("snapshot_ring_size", deref(u32, add(0x1, pattern(
+                    cache,
+                    "B9 ?? ?? ?? ?? 48 8B D8 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B C8 E8",
+                )))),
+                .snapshot_size = integer("snapshot_size", deref(u32, add(0x6, pattern(
+                    cache,
+                    "E8 ?? ?? ?? ?? BA ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? C7 43",
+                )))),
                 .functions = .{
                     .tick = functionPointer(
                         "tick",
@@ -370,6 +436,42 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                         game.GetViewPointFunction(.t8),
                         pattern(cache, "48 8B C4 48 89 58 10 48 89 68 18 56 57 41 57 48 81 EC B0 00 00 00 0F 29 70 D8"),
                     ),
+                    .constructSnapshotRing = functionPointer(
+                        "constructSnapshotRing",
+                        game.ConstructSnapshotRingFunction,
+                        relativeOffset(i32, add(0x16, pattern(
+                            cache,
+                            "B9 ?? ?? ?? ?? 48 8B D8 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B C8 E8",
+                        ))),
+                    ),
+                    .constructSnapshot = functionPointer(
+                        "constructSnapshot",
+                        game.ConstructSnapshotFunction,
+                        add(-0x19, pattern(cache, "20 48 8B F1 E8 ?? ?? ?? ?? 48 8D 4E 40")),
+                    ),
+                    .allocateSnapshotBuffers = functionPointer(
+                        "allocateSnapshotBuffers",
+                        game.AllocateSnapshotBuffersFunction,
+                        add(-0x25, pattern(cache, "84 24 ?? ?? ?? ?? 4C 8B F1 0F")),
+                    ),
+                    .saveSnapshot = functionPointer(
+                        "saveSnapshot",
+                        game.SaveSnapshotFunction(.t8),
+                        add(-0x2B, pattern(cache, "44 38 41 22")),
+                    ),
+                    .loadSnapshot = functionPointer(
+                        "loadSnapshot",
+                        game.LoadSnapshotFunction,
+                        add(-0x10, pattern(cache, "79 ?? 00 4C 8B FA 0F 84")),
+                    ),
+                    .destructSnapshot = functionPointer(
+                        "destructSnapshot",
+                        game.DestructSnapshotFunction,
+                        relativeOffset(i32, add(0x1, pattern(
+                            cache,
+                            "E8 ?? ?? ?? ?? BA ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? C7 43",
+                        ))),
+                    ),
                 },
             };
         }
@@ -391,6 +493,8 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             original_view_info: ?*const game.ViewInfo(game_id) = null,
             overridden_view_info: ?*const game.ViewInfo(game_id) = null,
             wall_collider_radii: ?*const game.WallColliderRadii = null,
+            snapshot_ring_size: ?usize = null,
+            snapshot_size: ?usize = null,
             walls: []const game.Wall(game_id) = &.{},
             floors: []const game.Floor(game_id) = &.{},
             player_starts: []const game.PlayerStart(game_id) = &.{},
@@ -430,6 +534,8 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 .original_view_info = .fromPointer(params.original_view_info),
                 .overridden_view_info = .fromPointer(params.overridden_view_info),
                 .wall_collider_radii = .fromPointer(params.wall_collider_radii),
+                .snapshot_ring_size = params.snapshot_ring_size,
+                .snapshot_size = params.snapshot_size,
                 .walls = makePointerArray(game.Wall(game_id), max_walls, params.walls),
                 .floors = makePointerArray(game.Floor(game_id), max_floors, params.floors),
                 .player_starts = makePointerArray(game.PlayerStart(game_id), max_player_starts, params.player_starts),
@@ -617,6 +723,16 @@ fn pointer(name: []const u8, comptime Type: type, address: anyerror!usize) sdk.m
     return .{ .address = addr };
 }
 
+fn integer(name: []const u8, result: anyerror!usize) ?usize {
+    return result catch |err| {
+        if (!builtin.is_test) {
+            sdk.misc.error_context.append("Failed to resolve integer: {s}", .{name});
+            sdk.misc.error_context.logError(err);
+        }
+        return null;
+    };
+}
+
 fn functionPointer(name: []const u8, comptime Function: type, address: anyerror!usize) ?*const Function {
     const addr = address catch |err| {
         if (!builtin.is_test) {
@@ -709,6 +825,14 @@ test "pointer should return a pointer with the provided address when an address 
 test "pointer should return a pointer with zero address when error is provided" {
     const ptr = pointer("test", u32, error.Test);
     try testing.expectEqual(0, ptr.address);
+}
+
+test "integer should return the provided value when a value is provided" {
+    try testing.expectEqual(123, integer("test", 123));
+}
+
+test "integer should return null when error is provided" {
+    try testing.expectEqual(null, integer("test", error.Test));
 }
 
 test "functionPointer should return a function pointer when address is valid" {
