@@ -50,7 +50,7 @@ pub const Core = struct {
     }
 
     pub fn beforeTick(self: *Self, game_memory: *const game.Memory(build_info.game)) void {
-        self.save_states.beforeTick(game_memory);
+        self.save_states.beforeTick(game_memory, captureSource(game_memory));
     }
 
     pub fn afterTick(
@@ -94,16 +94,18 @@ pub const Core = struct {
     ) void {
         self.automation.update(&self.controller);
         self.controller.update(delta_time, context, processFrame);
-        self.save_states.update(game_memory_maybe);
-        const source = if (game_memory_maybe) |game_memory| block: {
-            break :block game.Capturer(build_info.game).captureSource(
-                game_memory.player_1.toConstPointer(),
-                game_memory.player_2.toConstPointer(),
-                game_memory.match.toConstPointer(),
-                game_memory.replay_mode.toConstPointer(),
-                &game_memory.functions,
-            );
-        } else null;
+        const source = if (game_memory_maybe) |game_memory| captureSource(game_memory) else null;
+        self.save_states.update(game_memory_maybe, source);
         self.camera_director.update(source, camera_override, self.controller.getCurrentFrame());
+    }
+
+    fn captureSource(game_memory: *const game.Memory(build_info.game)) ?model.Source {
+        return game.Capturer(build_info.game).captureSource(
+            game_memory.player_1.toConstPointer(),
+            game_memory.player_2.toConstPointer(),
+            game_memory.match.toConstPointer(),
+            game_memory.replay_mode.toConstPointer(),
+            &game_memory.functions,
+        );
     }
 };
