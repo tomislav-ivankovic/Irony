@@ -22,6 +22,7 @@ pub const Core = struct {
     controller: core.Controller,
     tai_recording_coordinator: core.TaiRecordingCoordinator,
     camera_director: core.CameraDirector,
+    save_states: core.SaveStates(.{}),
 
     const Self = @This();
 
@@ -38,15 +39,21 @@ pub const Core = struct {
             .controller = core.Controller.init(allocator),
             .tai_recording_coordinator = .{},
             .camera_director = .{},
+            .save_states = core.SaveStates(.{}).init(allocator),
         };
     }
 
     pub fn deinit(self: *Self) void {
+        self.save_states.deinit();
         self.controller.deinit();
         self.tool_assisted_input.deinit();
     }
 
-    pub fn tick(
+    pub fn beforeTick(self: *Self, game_memory: *const game.Memory(build_info.game)) void {
+        self.save_states.beforeTick(game_memory);
+    }
+
+    pub fn afterTick(
         self: *Self,
         io: std.Io,
         settings: *const model.Settings,
@@ -87,6 +94,7 @@ pub const Core = struct {
     ) void {
         self.automation.update(&self.controller);
         self.controller.update(delta_time, context, processFrame);
+        self.save_states.update(game_memory_maybe);
         const source = if (game_memory_maybe) |game_memory| block: {
             break :block game.Capturer(build_info.game).captureSource(
                 game_memory.player_1.toConstPointer(),

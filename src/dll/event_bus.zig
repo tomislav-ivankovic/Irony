@@ -199,10 +199,9 @@ pub const EventBus = struct {
         game_memory: *game.Memory(build_info.game),
         input_override: *game.InputOverride,
     ) void {
-        _ = self;
         _ = io;
-        _ = game_memory;
         _ = input_override;
+        self.core.beforeTick(game_memory);
     }
 
     pub fn afterTick(
@@ -213,7 +212,7 @@ pub const EventBus = struct {
     ) void {
         game_memory.updateAddresses();
         const settings = self.settings_task.peek() orelse return;
-        self.core.tick(io, settings, game_memory, input_override, self, processFrame);
+        self.core.afterTick(io, settings, game_memory, input_override, self, processFrame);
     }
 
     pub fn draw(
