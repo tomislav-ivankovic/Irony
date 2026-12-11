@@ -54,20 +54,14 @@ pub const ToolAssistedInput = struct {
         source_maybe: ?model.Source,
         save_states: *core.SaveStates(.{}),
     ) void {
-        const source = source_maybe orelse {
+        if (!isAllowed(source_maybe)) {
+            if (self.mode == .play) {
+                std.log.info("Stopped playing tool assisted inputs because they are not allowed here.", .{});
+            }
             input_override.player_1 = null;
             input_override.player_2 = null;
             self.mode = .idle;
             return;
-        };
-        switch (source) {
-            .practice, .replay_playback => {},
-            .live_game, .replay_loading => {
-                input_override.player_1 = null;
-                input_override.player_2 = null;
-                self.mode = .idle;
-                return;
-            },
         }
         switch (self.mode) {
             .idle => {
@@ -81,6 +75,7 @@ pub const ToolAssistedInput = struct {
                     if (config.repeat) {
                         mode.current_index = config.start_index;
                     } else {
+                        std.log.info("Finished playing tool assisted inputs.", .{});
                         self.mode = .idle;
                         input_override.player_1 = null;
                         input_override.player_2 = null;
@@ -108,7 +103,10 @@ pub const ToolAssistedInput = struct {
                 };
                 if (mode.restore_slot) |slot| {
                     if (save_states.states.get(slot) != null) {
+                        std.log.info("Requesting the restore of {s} before the first input.", .{slot.getName()});
                         save_states.request(.{ .slot = slot, .action = .restore });
+                    } else {
+                        std.log.info("Not restoring {s} before the first input because it is empty.", .{slot.getName()});
                     }
                     mode.restore_slot = null;
                 }
@@ -121,14 +119,37 @@ pub const ToolAssistedInput = struct {
         if (self.sequence.items.len == 0) {
             return;
         }
+        const config = &self.play_config;
+        std.log.info(
+            "Playing tool assisted inputs. (start: {}, length: {?}, player 1: {}, player 2: {}, repeat: {}, restore: {s})",
+            .{
+                config.start_index,
+                if (config.length == std.math.maxInt(usize)) null else config.length,
+                config.enable_player_1,
+                config.enable_player_2,
+                config.repeat,
+                if (config.restore_slot) |slot| slot.getName() else "none",
+            },
+        );
         self.mode = .{ .play = .{
-            .current_index = self.play_config.start_index,
-            .restore_slot = self.play_config.restore_slot,
+            .current_index = config.start_index,
+            .restore_slot = config.restore_slot,
         } };
     }
 
     pub fn stop(self: *Self) void {
+        if (self.mode == .play) {
+            std.log.info("Stopped playing tool assisted inputs.", .{});
+        }
         self.mode = .idle;
+    }
+
+    fn isAllowed(source_maybe: ?model.Source) bool {
+        const source = source_maybe orelse return false;
+        return switch (source) {
+            .practice, .replay_playback => true,
+            .live_game, .replay_loading => false,
+        };
     }
 };
 
