@@ -31,6 +31,7 @@ pub const composeConversions = @import("conversions.zig").composeConversions;
 pub const convertEachVectorElement = @import("conversions.zig").convertEachVectorElement;
 pub const FrameDetector = @import("frame_detector.zig").FrameDetector;
 pub const Hooks = @import("hooks.zig").Hooks;
+pub const SnapshotId = @import("snapshots.zig").SnapshotId;
 pub const Snapshots = @import("snapshots.zig").Snapshots;
 pub const InputOverride = @import("input_override.zig").InputOverride;
 pub const Memory = @import("memory.zig").Memory;

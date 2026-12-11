@@ -3,6 +3,8 @@ const build_info = @import("build_info");
 const sdk = @import("../../sdk/root.zig");
 const game = @import("root.zig");
 
+pub const SnapshotId = u64;
+
 pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) type {
     return struct {
         allocator: std.mem.Allocator,
@@ -12,11 +14,10 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
         ring: ?[]align(16) u8 = null,
         slots: [capacity]?Slot = @splat(null),
         save_count: u32 = 0,
-        next_id: Id = 0,
+        next_id: SnapshotId = 0,
         battle_generation: ?u64 = null,
 
         const Self = @This();
-        pub const Id = u64;
         const Functions = struct {
             constructSnapshotRing: *const game.ConstructSnapshotRingFunction,
             constructSnapshot: *const game.ConstructSnapshotFunction,
@@ -27,7 +28,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
         };
         const Slot = struct {
             memory: []align(16) u8,
-            id: ?Id,
+            id: ?SnapshotId,
             save_number: u32,
         };
         const max_save_age: ?u32 = switch (game_id) {
@@ -85,7 +86,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
             self.invalidate();
         }
 
-        pub fn save(self: *Self, battle_generation: u64) !Id {
+        pub fn save(self: *Self, battle_generation: u64) !SnapshotId {
             if (self.battle_generation != battle_generation) {
                 self.invalidate();
             }
@@ -114,7 +115,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
             return id;
         }
 
-        pub fn load(self: *Self, battle_generation: u64, id: Id) !void {
+        pub fn load(self: *Self, battle_generation: u64, id: SnapshotId) !void {
             if (self.battle_generation != battle_generation) {
                 self.invalidate();
             }
@@ -125,14 +126,14 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
             self.functions.loadSnapshot(ringPointer(self.ring.?), snapshotPointer(slot.memory));
         }
 
-        pub fn isValid(self: *const Self, battle_generation: u64, id: Id) bool {
+        pub fn isValid(self: *const Self, battle_generation: u64, id: SnapshotId) bool {
             if (self.battle_generation != battle_generation) {
                 return false;
             }
             return self.findValidSlot(id) != null;
         }
 
-        pub fn discard(self: *Self, id: Id) void {
+        pub fn discard(self: *Self, id: SnapshotId) void {
             for (&self.slots) |*maybe_slot| {
                 const slot = if (maybe_slot.*) |*slot| slot else continue;
                 if (slot.id == id) {
@@ -173,7 +174,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
             return null;
         }
 
-        fn findValidSlot(self: *const Self, id: Id) ?*const Slot {
+        fn findValidSlot(self: *const Self, id: SnapshotId) ?*const Slot {
             for (&self.slots) |*maybe_slot| {
                 const slot = if (maybe_slot.*) |*slot| slot else continue;
                 if (slot.id != id) {
@@ -230,67 +231,59 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
 const testing = std.testing;
 
 const MockGame = struct {
-    const Call = enum {
-        construct_ring,
-        destruct_ring,
-        construct_snapshot,
-        allocate_buffers,
-        save,
-        load,
-        destruct_snapshot,
+    const Call = union(enum) {
+        construct_ring: *game.SnapshotRing,
+        destruct_ring: *game.SnapshotRing,
+        construct_snapshot: *align(16) game.Snapshot,
+        allocate_buffers: struct { ring: *game.SnapshotRing, snapshot: *align(16) game.Snapshot },
+        save: struct { ring: *game.SnapshotRing, snapshot: *align(16) game.Snapshot },
+        load: struct { ring: *game.SnapshotRing, snapshot: *align(16) const game.Snapshot },
+        destruct_snapshot: *align(16) game.Snapshot,
     };
 
-    var calls: [128]Call = undefined;
-    var calls_len: usize = 0;
-    var last_saved: ?*anyopaque = null;
-    var last_loaded: ?*anyopaque = null;
+    var calls: sdk.misc.BoundedArray(128, Call, undefined, false) = .empty;
 
     const virtual_table = game.SnapshotRingVirtualTable{ .destruct = destructRing };
 
     fn reset() void {
-        calls_len = 0;
-        last_saved = null;
-        last_loaded = null;
+        calls = .empty;
     }
 
     fn record(call: Call) void {
-        calls[calls_len] = call;
-        calls_len += 1;
+        calls.append(call) catch @panic("Too many calls recorded.");
     }
 
     fn constructRing(ring: *game.SnapshotRing) callconv(.c) *game.SnapshotRing {
-        record(.construct_ring);
+        record(.{ .construct_ring = ring });
         ring.virtual_table = &virtual_table;
         return ring;
     }
 
-    fn destructRing(_: *game.SnapshotRing, flags: u32) callconv(.c) void {
+    fn destructRing(ring: *game.SnapshotRing, flags: u32) callconv(.c) void {
         std.debug.assert(flags == 0);
-        record(.destruct_ring);
+        record(.{ .destruct_ring = ring });
     }
 
     fn constructSnapshot(snapshot: *align(16) game.Snapshot) callconv(.c) *align(16) game.Snapshot {
-        record(.construct_snapshot);
+        record(.{ .construct_snapshot = snapshot });
         return snapshot;
     }
 
-    fn allocateBuffers(_: *game.SnapshotRing, _: *align(16) game.Snapshot) callconv(.c) void {
-        record(.allocate_buffers);
+    fn allocateBuffers(ring: *game.SnapshotRing, snapshot: *align(16) game.Snapshot) callconv(.c) void {
+        record(.{ .allocate_buffers = .{ .ring = ring, .snapshot = snapshot } });
     }
 
-    fn save(_: *game.SnapshotRing, snapshot: *align(16) game.Snapshot, param_3: u64) callconv(.c) void {
+    fn save(ring: *game.SnapshotRing, snapshot: *align(16) game.Snapshot, param_3: u64) callconv(.c) void {
         std.debug.assert(param_3 == 0);
-        record(.save);
-        last_saved = snapshot;
+        record(.{ .save = .{ .ring = ring, .snapshot = snapshot } });
     }
 
-    fn load(_: *game.SnapshotRing, snapshot: *align(16) const game.Snapshot) callconv(.c) void {
-        record(.load);
-        last_loaded = @constCast(snapshot);
+    fn load(ring: *game.SnapshotRing, snapshot: *align(16) const game.Snapshot) callconv(.c) void {
+        record(.{ .load = .{ .ring = ring, .snapshot = snapshot } });
     }
 
-    fn destructSnapshot(_: *align(16) game.Snapshot) callconv(.c) void {
-        record(.destruct_snapshot);
+    fn destructSnapshot(snapshot: *align(16) game.Snapshot) callconv(.c) void {
+        record(.{ .destruct_snapshot = snapshot });
     }
 
     fn memory() game.Memory(.t8) {
@@ -308,8 +301,17 @@ const MockGame = struct {
         });
     }
 
+    fn argument(
+        comptime tag: std.meta.Tag(Call),
+        index: usize,
+    ) !@FieldType(Call, @tagName(tag)) {
+        try testing.expect(index < calls.len);
+        try testing.expectEqual(tag, std.meta.activeTag(calls.asSlice()[index]));
+        return @field(calls.asSlice()[index], @tagName(tag));
+    }
+
     fn expectCalls(expected: []const Call) !void {
-        try testing.expectEqualSlices(Call, expected, calls[0..calls_len]);
+        try testing.expectEqualSlices(Call, expected, calls.asSlice());
     }
 };
 
@@ -321,14 +323,18 @@ test "save should create the ring once and a snapshot for every new slot" {
 
     _ = try snapshots.save(0);
     _ = try snapshots.save(0);
+    const ring = try MockGame.argument(.construct_ring, 0);
+    const snapshot_1 = try MockGame.argument(.construct_snapshot, 1);
+    const snapshot_2 = try MockGame.argument(.construct_snapshot, 4);
+    try testing.expect(snapshot_1 != snapshot_2);
     try MockGame.expectCalls(&.{
-        .construct_ring,
-        .construct_snapshot,
-        .allocate_buffers,
-        .save,
-        .construct_snapshot,
-        .allocate_buffers,
-        .save,
+        .{ .construct_ring = ring },
+        .{ .construct_snapshot = snapshot_1 },
+        .{ .allocate_buffers = .{ .ring = ring, .snapshot = snapshot_1 } },
+        .{ .save = .{ .ring = ring, .snapshot = snapshot_1 } },
+        .{ .construct_snapshot = snapshot_2 },
+        .{ .allocate_buffers = .{ .ring = ring, .snapshot = snapshot_2 } },
+        .{ .save = .{ .ring = ring, .snapshot = snapshot_2 } },
     });
 }
 
@@ -359,12 +365,12 @@ test "save should reuse the slot of a discarded snapshot without creating a new 
     defer snapshots.deinit();
 
     const id_1 = try snapshots.save(0);
-    const snapshot_1 = MockGame.last_saved;
+    const ring = try MockGame.argument(.construct_ring, 0);
+    const snapshot_1 = try MockGame.argument(.construct_snapshot, 1);
     snapshots.discard(id_1);
     MockGame.reset();
     _ = try snapshots.save(0);
-    try MockGame.expectCalls(&.{.save});
-    try testing.expectEqual(snapshot_1, MockGame.last_saved);
+    try MockGame.expectCalls(&.{.{ .save = .{ .ring = ring, .snapshot = snapshot_1 } }});
 }
 
 test "save should fail when all slots are in use" {
@@ -412,10 +418,12 @@ test "load should load the snapshot that was saved with the same ID" {
     defer snapshots.deinit();
 
     const id_1 = try snapshots.save(0);
-    const snapshot_1 = MockGame.last_saved;
+    const ring = try MockGame.argument(.construct_ring, 0);
+    const snapshot_1 = try MockGame.argument(.construct_snapshot, 1);
     _ = try snapshots.save(0);
+    MockGame.reset();
     try snapshots.load(0, id_1);
-    try testing.expectEqual(snapshot_1, MockGame.last_loaded);
+    try MockGame.expectCalls(&.{.{ .load = .{ .ring = ring, .snapshot = snapshot_1 } }});
 }
 
 test "load should fail when the snapshot was discarded" {
@@ -427,8 +435,9 @@ test "load should fail when the snapshot was discarded" {
     const id = try snapshots.save(0);
     snapshots.discard(id);
     _ = try snapshots.save(0);
+    MockGame.reset();
     try testing.expectError(error.InvalidSnapshot, snapshots.load(0, id));
-    try testing.expectEqual(null, MockGame.last_loaded);
+    try MockGame.expectCalls(&.{});
 }
 
 test "isValid should be true only for IDs of saved snapshots that were not discarded or invalidated" {
@@ -472,10 +481,17 @@ test "invalidate should destruct all snapshots before the ring" {
 
     const id_1 = try snapshots.save(0);
     _ = try snapshots.save(0);
+    const ring = try MockGame.argument(.construct_ring, 0);
+    const snapshot_1 = try MockGame.argument(.construct_snapshot, 1);
+    const snapshot_2 = try MockGame.argument(.construct_snapshot, 4);
     snapshots.discard(id_1);
     MockGame.reset();
     snapshots.invalidate();
-    try MockGame.expectCalls(&.{ .destruct_snapshot, .destruct_snapshot, .destruct_ring });
+    try MockGame.expectCalls(&.{
+        .{ .destruct_snapshot = snapshot_1 },
+        .{ .destruct_snapshot = snapshot_2 },
+        .{ .destruct_ring = ring },
+    });
 }
 
 test "save after invalidate should create the ring and the snapshot again" {
@@ -488,7 +504,14 @@ test "save after invalidate should create the ring and the snapshot again" {
     snapshots.invalidate();
     MockGame.reset();
     _ = try snapshots.save(0);
-    try MockGame.expectCalls(&.{ .construct_ring, .construct_snapshot, .allocate_buffers, .save });
+    const ring = try MockGame.argument(.construct_ring, 0);
+    const snapshot = try MockGame.argument(.construct_snapshot, 1);
+    try MockGame.expectCalls(&.{
+        .{ .construct_ring = ring },
+        .{ .construct_snapshot = snapshot },
+        .{ .allocate_buffers = .{ .ring = ring, .snapshot = snapshot } },
+        .{ .save = .{ .ring = ring, .snapshot = snapshot } },
+    });
 }
 
 test "deinit should destruct all snapshots before the ring" {
@@ -498,9 +521,16 @@ test "deinit should destruct all snapshots before the ring" {
 
     _ = try snapshots.save(0);
     _ = try snapshots.save(0);
+    const ring = try MockGame.argument(.construct_ring, 0);
+    const snapshot_1 = try MockGame.argument(.construct_snapshot, 1);
+    const snapshot_2 = try MockGame.argument(.construct_snapshot, 4);
     MockGame.reset();
     snapshots.deinit();
-    try MockGame.expectCalls(&.{ .destruct_snapshot, .destruct_snapshot, .destruct_ring });
+    try MockGame.expectCalls(&.{
+        .{ .destruct_snapshot = snapshot_1 },
+        .{ .destruct_snapshot = snapshot_2 },
+        .{ .destruct_ring = ring },
+    });
 }
 
 test "save should destruct old snapshots and save into a new ring when the battle generation changed" {
@@ -510,15 +540,19 @@ test "save should destruct old snapshots and save into a new ring when the battl
     defer snapshots.deinit();
 
     const old_id = try snapshots.save(0);
+    const old_ring = try MockGame.argument(.construct_ring, 0);
+    const old_snapshot = try MockGame.argument(.construct_snapshot, 1);
     MockGame.reset();
     const new_id = try snapshots.save(1);
+    const new_ring = try MockGame.argument(.construct_ring, 2);
+    const new_snapshot = try MockGame.argument(.construct_snapshot, 3);
     try MockGame.expectCalls(&.{
-        .destruct_snapshot,
-        .destruct_ring,
-        .construct_ring,
-        .construct_snapshot,
-        .allocate_buffers,
-        .save,
+        .{ .destruct_snapshot = old_snapshot },
+        .{ .destruct_ring = old_ring },
+        .{ .construct_ring = new_ring },
+        .{ .construct_snapshot = new_snapshot },
+        .{ .allocate_buffers = .{ .ring = new_ring, .snapshot = new_snapshot } },
+        .{ .save = .{ .ring = new_ring, .snapshot = new_snapshot } },
     });
     try testing.expectEqual(false, snapshots.isValid(1, old_id));
     try testing.expectEqual(true, snapshots.isValid(1, new_id));
@@ -531,10 +565,14 @@ test "load should fail and destruct all snapshots when the battle generation cha
     defer snapshots.deinit();
 
     const id = try snapshots.save(0);
+    const ring = try MockGame.argument(.construct_ring, 0);
+    const snapshot = try MockGame.argument(.construct_snapshot, 1);
     MockGame.reset();
     try testing.expectError(error.InvalidSnapshot, snapshots.load(1, id));
-    try MockGame.expectCalls(&.{ .destruct_snapshot, .destruct_ring });
-    try testing.expectEqual(null, MockGame.last_loaded);
+    try MockGame.expectCalls(&.{
+        .{ .destruct_snapshot = snapshot },
+        .{ .destruct_ring = ring },
+    });
 }
 
 test "isValid should be false when the battle generation changed" {
