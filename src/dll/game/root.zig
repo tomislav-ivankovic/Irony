@@ -114,6 +114,7 @@ pub const GetGlobalsMapFunction = @import("types.zig").GetGlobalsMapFunction;
 pub const FindGlobalAddressFunction = @import("types.zig").FindGlobalAddressFunction;
 pub const IsReplayFunction = @import("types.zig").IsReplayFunction;
 pub const GetViewPointFunction = @import("types.zig").GetViewPointFunction;
+pub const TearDownBattleFunction = @import("types.zig").TearDownBattleFunction;
 pub const GetWallColliderRadiusFunction = @import("types.zig").GetWallColliderRadiusFunction;
 pub const ConstructSnapshotRingFunction = @import("types.zig").ConstructSnapshotRingFunction;
 pub const DestructSnapshotRingFunction = @import("types.zig").DestructSnapshotRingFunction;

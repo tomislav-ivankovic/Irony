@@ -21,6 +21,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
         depth_buffer: Proxy(game.DepthBuffer(game_id)),
         original_view_info: Pointer(game.ViewInfo(game_id)),
         overridden_view_info: Pointer(game.ViewInfo(game_id)),
+        battle_generation: Pointer(u64),
         wall_collider_radii: Pointer(game.WallColliderRadii),
         snapshot_ring_size: ?usize,
         snapshot_size: ?usize,
@@ -43,6 +44,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 findUnrealClass: ?*const game.FindUnrealClassFunction = null,
                 findUnrealObjectsOfClass: ?*const game.FindUnrealObjectsOfClassFunction = null,
                 getViewPoint: ?*const game.GetViewPointFunction(.t7) = null,
+                tearDownBattle: ?*const game.TearDownBattleFunction(.t7) = null,
                 constructSnapshotRing: ?*const game.ConstructSnapshotRingFunction = null,
                 constructSnapshot: ?*const game.ConstructSnapshotFunction = null,
                 allocateSnapshotBuffers: ?*const game.AllocateSnapshotBuffersFunction = null,
@@ -63,6 +65,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 getWallColliderRadius: ?*const game.GetWallColliderRadiusFunction = null,
                 isReplay: ?*const game.IsReplayFunction = null,
                 getViewPoint: ?*const game.GetViewPointFunction(.t8) = null,
+                tearDownBattle: ?*const game.TearDownBattleFunction(.t8) = null,
                 constructSnapshotRing: ?*const game.ConstructSnapshotRingFunction = null,
                 constructSnapshot: ?*const game.ConstructSnapshotFunction = null,
                 allocateSnapshotBuffers: ?*const game.AllocateSnapshotBuffersFunction = null,
@@ -186,6 +189,11 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     game.ViewInfo(game_id),
                     @intFromPtr(&game_hooks.last_overridden_view_info),
                 ),
+                .battle_generation = pointer(
+                    "battle_generation",
+                    u64,
+                    @intFromPtr(&game_hooks.battle_generation),
+                ),
                 .wall_collider_radii = pointer(
                     "wall_collider_radii",
                     game.WallColliderRadii,
@@ -240,6 +248,11 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                         "getViewPoint",
                         game.GetViewPointFunction(.t7),
                         pattern(cache, "48 89 5C 24 08 48 89 6C 24 20 56 57 41 56 48 83 EC 30 45 8B F0"),
+                    ),
+                    .tearDownBattle = functionPointer(
+                        "tearDownBattle",
+                        game.TearDownBattleFunction(.t7),
+                        add(-0x11, pattern(cache, "C6 05 ?? ?? ?? ?? 01 8B DE 66")),
                     ),
                     .constructSnapshotRing = functionPointer(
                         "constructSnapshotRing",
@@ -360,6 +373,11 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     game.ViewInfo(game_id),
                     @intFromPtr(&game_hooks.last_overridden_view_info),
                 ),
+                .battle_generation = pointer(
+                    "battle_generation",
+                    u64,
+                    @intFromPtr(&game_hooks.battle_generation),
+                ),
                 .wall_collider_radii = .fromPointer(null), // Never set. Use getWallColliderRadius instead.
                 .snapshot_ring_size = integer("snapshot_ring_size", deref(u32, add(0x1, pattern(
                     cache,
@@ -436,6 +454,11 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                         game.GetViewPointFunction(.t8),
                         pattern(cache, "48 8B C4 48 89 58 10 48 89 68 18 56 57 41 57 48 81 EC B0 00 00 00 0F 29 70 D8"),
                     ),
+                    .tearDownBattle = functionPointer(
+                        "tearDownBattle",
+                        game.TearDownBattleFunction(.t8),
+                        add(-0x9, pattern(cache, "30 48 8B 05 ?? ?? ?? ?? 48 8B F9 8B 15")),
+                    ),
                     .constructSnapshotRing = functionPointer(
                         "constructSnapshotRing",
                         game.ConstructSnapshotRingFunction,
@@ -492,6 +515,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             depth_buffer: ?*const game.DepthBuffer(game_id) = null,
             original_view_info: ?*const game.ViewInfo(game_id) = null,
             overridden_view_info: ?*const game.ViewInfo(game_id) = null,
+            battle_generation: ?*const u64 = null,
             wall_collider_radii: ?*const game.WallColliderRadii = null,
             snapshot_ring_size: ?usize = null,
             snapshot_size: ?usize = null,
@@ -533,6 +557,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 .depth_buffer = .fromPointer(params.depth_buffer),
                 .original_view_info = .fromPointer(params.original_view_info),
                 .overridden_view_info = .fromPointer(params.overridden_view_info),
+                .battle_generation = .fromPointer(params.battle_generation),
                 .wall_collider_radii = .fromPointer(params.wall_collider_radii),
                 .snapshot_ring_size = params.snapshot_ring_size,
                 .snapshot_size = params.snapshot_size,

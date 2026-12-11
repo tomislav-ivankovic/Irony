@@ -1419,6 +1419,13 @@ pub fn GetViewPointFunction(comptime game_id: build_info.Game) type {
     };
 }
 
+pub fn TearDownBattleFunction(comptime game_id: build_info.Game) type {
+    return switch (game_id) {
+        .t7 => fn () callconv(.c) void,
+        .t8 => fn (param_1: u64) callconv(.c) void,
+    };
+}
+
 // UE5: FD3D12DescriptorCache::SetRenderTargets
 pub const SetRenderTargetsFunction = fn (this: usize, param_1: usize, param_2: u32, param_3: usize) callconv(.c) void;
 

@@ -17,6 +17,7 @@ pub fn Hooks(
         pub var camera_override: ?model.Camera = null;
         pub var last_original_view_info: game.ViewInfo(game_id) = .{};
         pub var last_overridden_view_info: game.ViewInfo(game_id) = .{};
+        pub var battle_generation: u64 = 0;
 
         const tick_hook = sdk.memory.Hook(game.TickFunction(game_id), switch (game_id) {
             .t7 => onT7Tick,
@@ -34,6 +35,10 @@ pub fn Hooks(
         const get_view_point_hook = sdk.memory.Hook(game.GetViewPointFunction(game_id), switch (game_id) {
             .t7 => onT7GetViewPoint,
             .t8 => onT8GetViewPoint,
+        });
+        const tear_down_battle_hook = sdk.memory.Hook(game.TearDownBattleFunction(game_id), switch (game_id) {
+            .t7 => onT7TearDownBattle,
+            .t8 => onT8TearDownBattle,
         });
 
         pub fn init(game_functions: *const game.Memory(game_id).Functions) void {
@@ -118,9 +123,35 @@ pub fn Hooks(
                 sdk.misc.error_context.append("Failed to initialize get view point hook.", .{});
                 sdk.misc.error_context.logError(error.NotFound);
             }
+
+            std.log.debug("Initializing tear down battle hook...", .{});
+            if (game_functions.tearDownBattle) |function| {
+                if (tear_down_battle_hook.init(function)) {
+                    std.log.info("Tear down battle hook initialized.", .{});
+                } else |err| {
+                    if (!builtin.is_test) {
+                        sdk.misc.error_context.append("Failed to initialize tear down battle hook.", .{});
+                        sdk.misc.error_context.logError(err);
+                    }
+                }
+            } else if (!builtin.is_test) {
+                sdk.misc.error_context.new("Tear down battle function not found.", .{});
+                sdk.misc.error_context.append("Failed to initialize tear down battle hook.", .{});
+                sdk.misc.error_context.logError(error.NotFound);
+            }
         }
 
         pub fn deinit(io: std.Io) void {
+            std.log.debug("De-initializing tear down battle hook...", .{});
+            if (!tear_down_battle_hook.isInitialized()) {
+                std.log.debug("Nothing to de-initialize.", .{});
+            } else if (tear_down_battle_hook.deinit(io)) {
+                std.log.info("Tear down battle hook de-initialized.", .{});
+            } else |err| {
+                sdk.misc.error_context.append("Failed to de-initialize tear down battle hook.", .{});
+                sdk.misc.error_context.logError(err);
+            }
+
             std.log.debug("De-initializing get view point hook...", .{});
             if (!get_view_point_hook.isInitialized()) {
                 std.log.debug("Nothing to de-initialize.", .{});
@@ -283,6 +314,16 @@ pub fn Hooks(
                 }
             }
             last_overridden_view_info = out_view_info.*;
+        }
+
+        fn onT7TearDownBattle() callconv(.c) void {
+            battle_generation +%= 1;
+            tear_down_battle_hook.original.?();
+        }
+
+        fn onT8TearDownBattle(param_1: u64) callconv(.c) void {
+            battle_generation +%= 1;
+            tear_down_battle_hook.original.?(param_1);
         }
     };
 }
@@ -914,4 +955,66 @@ test "should call original and apply camera override when get view point functio
         .desired_horizontal_fov = .fromRaw(8),
     }, hooks.last_original_view_info);
     try testing.expectEqual(view_info, hooks.last_overridden_view_info);
+}
+
+test "should increment battle_generation and call original when tear down battle function is called in T7" {
+    const TearDownBattle = struct {
+        var times_called: usize = 0;
+        fn call() callconv(.c) void {
+            times_called += 1;
+        }
+    };
+    const BeforeTick = struct {
+        fn call() void {}
+    };
+    const AfterTick = struct {
+        fn call() void {}
+    };
+    const hooks = Hooks(.t7, BeforeTick.call, AfterTick.call);
+
+    try sdk.memory.hooking.init();
+    defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
+    hooks.init(&.{ .tearDownBattle = TearDownBattle.call });
+    defer hooks.deinit(testing.io);
+
+    try testing.expectEqual(0, hooks.battle_generation);
+    TearDownBattle.call();
+    try testing.expectEqual(1, TearDownBattle.times_called);
+    try testing.expectEqual(1, hooks.battle_generation);
+    TearDownBattle.call();
+    try testing.expectEqual(2, TearDownBattle.times_called);
+    try testing.expectEqual(2, hooks.battle_generation);
+}
+
+test "should increment battle_generation and call original when tear down battle function is called in T8" {
+    const TearDownBattle = struct {
+        var times_called: usize = 0;
+        var last_param_1: ?u64 = null;
+        fn call(param_1: u64) callconv(.c) void {
+            times_called += 1;
+            last_param_1 = param_1;
+        }
+    };
+    const BeforeTick = struct {
+        fn call() void {}
+    };
+    const AfterTick = struct {
+        fn call() void {}
+    };
+    const hooks = Hooks(.t8, BeforeTick.call, AfterTick.call);
+
+    try sdk.memory.hooking.init();
+    defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
+    hooks.init(&.{ .tearDownBattle = TearDownBattle.call });
+    defer hooks.deinit(testing.io);
+
+    try testing.expectEqual(0, hooks.battle_generation);
+    TearDownBattle.call(123);
+    try testing.expectEqual(1, TearDownBattle.times_called);
+    try testing.expectEqual(123, TearDownBattle.last_param_1);
+    try testing.expectEqual(1, hooks.battle_generation);
+    TearDownBattle.call(456);
+    try testing.expectEqual(2, TearDownBattle.times_called);
+    try testing.expectEqual(456, TearDownBattle.last_param_1);
+    try testing.expectEqual(2, hooks.battle_generation);
 }
