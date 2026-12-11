@@ -156,6 +156,7 @@ test {
     _ = @import("dll/ui/navigation_layout.zig");
     _ = @import("dll/ui/projectiles.zig");
     _ = @import("dll/ui/quadrant_layout.zig");
+    _ = @import("dll/ui/save_states_window.zig");
     _ = @import("dll/ui/settings_window.zig");
     _ = @import("dll/ui/shapes.zig");
     _ = @import("dll/ui/skeletons.zig");

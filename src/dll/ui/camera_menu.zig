@@ -9,13 +9,13 @@ pub fn drawCameraMenu(camera_director: *core.CameraDirector) void {
         return;
     }
     defer imgui.igEndMenu();
-    if (imgui.igMenuItem_Bool("Live Camera", "Ctrl + 1", camera_director.mode == .live, true)) {
+    if (imgui.igMenuItem_Bool("Live Camera", "Alt + 1", camera_director.mode == .live, true)) {
         camera_director.mode = .live;
     }
-    if (imgui.igMenuItem_Bool("Recorded Camera", "Ctrl + 2", camera_director.mode == .recording, true)) {
+    if (imgui.igMenuItem_Bool("Recorded Camera", "Alt + 2", camera_director.mode == .recording, true)) {
         camera_director.mode = .recording;
     }
-    if (imgui.igMenuItem_Bool("Free Look Camera", "Ctrl + 3", camera_director.mode == .free_look, true)) {
+    if (imgui.igMenuItem_Bool("Free Look Camera", "Alt + 3", camera_director.mode == .free_look, true)) {
         camera_director.mode = .free_look;
     }
     if (imgui.igIsItemHovered(0)) {
@@ -28,13 +28,13 @@ pub fn handleCameraShortcuts(camera_director: *core.CameraDirector) void {
         return;
     }
     const route = imgui.ImGuiInputFlags_RouteGlobal;
-    if (imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_1, route)) {
+    if (imgui.igShortcut_Nil(imgui.ImGuiMod_Alt | imgui.ImGuiKey_1, route)) {
         camera_director.mode = .live;
     }
-    if (imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_2, route)) {
+    if (imgui.igShortcut_Nil(imgui.ImGuiMod_Alt | imgui.ImGuiKey_2, route)) {
         camera_director.mode = .recording;
     }
-    if (imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_3, route)) {
+    if (imgui.igShortcut_Nil(imgui.ImGuiMod_Alt | imgui.ImGuiKey_3, route)) {
         camera_director.mode = .free_look;
     }
 }
@@ -78,11 +78,11 @@ test "should change camera director mode when a camera keyboard shortcut is pres
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             try testing.expectEqual(core.CameraDirector.Mode.live, camera_director.mode);
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_2, 1);
+            ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_2, 1);
             try testing.expectEqual(core.CameraDirector.Mode.recording, camera_director.mode);
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_3, 1);
+            ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_3, 1);
             try testing.expectEqual(core.CameraDirector.Mode.free_look, camera_director.mode);
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_1, 1);
+            ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_1, 1);
             try testing.expectEqual(core.CameraDirector.Mode.live, camera_director.mode);
         }
     };

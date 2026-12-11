@@ -250,6 +250,7 @@ pub const EventBus = struct {
             &self.core.camera_director,
             &self.core.tool_assisted_input,
             &self.core.tai_recording_coordinator,
+            &self.core.save_states,
             latest_version,
             memory_usage,
         );

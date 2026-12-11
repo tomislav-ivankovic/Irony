@@ -106,6 +106,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             const frame_start_selection = self.editor.selection;
 
             if (imgui.igIsWindowFocused(imgui.ImGuiFocusedFlags_ChildWindows)) {
+                claimTypingKeys();
                 self.handleKeyboardSelect(tai.sequence.items.len);
                 self.handleSelectAllShortcut(tai.sequence.items.len);
                 self.handleClearValuesShortcut(tai.sequence.items.len);
@@ -840,6 +841,17 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 next_cell.index += 1;
             }
             selection.* = .{ .start = next_cell, .end = next_cell };
+        }
+
+        fn claimTypingKeys() void {
+            var key: imgui.ImGuiKeyChord = imgui.ImGuiKey_0;
+            while (key <= imgui.ImGuiKey_9) : (key += 1) {
+                _ = imgui.igShortcut_Nil(key, table_route);
+            }
+            key = imgui.ImGuiKey_A;
+            while (key <= imgui.ImGuiKey_Z) : (key += 1) {
+                _ = imgui.igShortcut_Nil(key, table_route);
+            }
         }
 
         fn handleEditShortcut(self: *Self, tai: *const core.ToolAssistedInput) void {
@@ -2372,6 +2384,51 @@ test "should edit cell starting with typed character and set values when pressin
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 1, .player_id = .player_1 },
             }, table.editor.selection);
+        }
+    };
+    defer Test.tai.deinit();
+    defer Test.table.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should not trigger global shortcuts of typed keys when editing cell by typing" {
+    const Test = struct {
+        var tai = core.ToolAssistedInput.init(testing.allocator);
+        var controller = MockController{};
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var enable_player_1 = true;
+        var enable_player_2 = true;
+        var global_shortcut_call_count: usize = 0;
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            if (imgui.igShortcut_Nil(imgui.ImGuiKey_1, imgui.ImGuiInputFlags_RouteGlobal)) {
+                global_shortcut_call_count += 1;
+            }
+            imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
+            defer imgui.igEnd();
+            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            try tai.sequence.appendNTimes(tai.allocator, .{}, 3);
+            ctx.yield(1); // Make sure the window exists.
+            ctx.setRef("Window");
+            ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
+            ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
+
+            table.editor.selection = .{
+                .start = .{ .index = 2, .player_id = .player_1 },
+                .end = .{ .index = 2, .player_id = .player_1 },
+            };
+            ctx.keyPress(imgui.ImGuiKey_1, 1);
+            ctx.keyChars("1");
+            ctx.yield(2);
+            try testing.expectEqual(ctx.getID("table/$$2/##input"), imgui.igGetActiveID());
+            try testing.expectEqual(0, global_shortcut_call_count);
+
+            ctx.keyPress(imgui.ImGuiKey_Escape, 1);
         }
     };
     defer Test.tai.deinit();

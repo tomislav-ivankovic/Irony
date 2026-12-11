@@ -206,12 +206,16 @@ pub const MainWindow = struct {
 
     fn handleWindowToggleShortcuts(ui_instance: *ui.Ui) void {
         handleWindowToggleShortcut(
+            imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S,
+            &ui_instance.settings_window.is_open,
+        );
+        handleWindowToggleShortcut(
             imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T,
             &ui_instance.tai_window.is_open,
         );
         handleWindowToggleShortcut(
-            imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S,
-            &ui_instance.settings_window.is_open,
+            imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L,
+            &ui_instance.save_states_window.is_open,
         );
         handleWindowToggleShortcut(
             imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D,
@@ -224,13 +228,18 @@ pub const MainWindow = struct {
             return;
         }
         defer imgui.igEndMenu();
+        if (imgui.igMenuItem_Bool(ui.SettingsWindow.name, "Ctrl + Alt + S", false, true)) {
+            ui_instance.settings_window.is_open = true;
+            imgui.igSetWindowFocus_Str(ui.SettingsWindow.name);
+        }
+        imgui.igSeparator();
         if (imgui.igMenuItem_Bool(ui.TaiWindow.name, "Ctrl + T", false, true)) {
             ui_instance.tai_window.is_open = true;
             imgui.igSetWindowFocus_Str(ui.TaiWindow.name);
         }
-        if (imgui.igMenuItem_Bool(ui.SettingsWindow.name, "Ctrl + Alt + S", false, true)) {
-            ui_instance.settings_window.is_open = true;
-            imgui.igSetWindowFocus_Str(ui.SettingsWindow.name);
+        if (imgui.igMenuItem_Bool(ui.SaveStatesWindow.name, "Ctrl + L", false, true)) {
+            ui_instance.save_states_window.is_open = true;
+            imgui.igSetWindowFocus_Str(ui.SaveStatesWindow.name);
         }
         if (imgui.igMenuItem_Bool(ui.DetailsWindow.name, "Ctrl + D", false, true)) {
             ui_instance.details_window.is_open = true;
@@ -442,13 +451,17 @@ test "should open windows when window menu items are clicked" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("###main_window");
 
+            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+            ctx.menuClick("Window/Settings");
+            try testing.expectEqual(true, ui_instance.settings_window.is_open);
+
             try testing.expectEqual(false, ui_instance.tai_window.is_open);
             ctx.menuClick("Window/Tool Assisted Input");
             try testing.expectEqual(true, ui_instance.tai_window.is_open);
 
-            try testing.expectEqual(false, ui_instance.settings_window.is_open);
-            ctx.menuClick("Window/Settings");
-            try testing.expectEqual(true, ui_instance.settings_window.is_open);
+            try testing.expectEqual(false, ui_instance.save_states_window.is_open);
+            ctx.menuClick("Window/Save States");
+            try testing.expectEqual(true, ui_instance.save_states_window.is_open);
 
             try testing.expectEqual(false, ui_instance.details_window.is_open);
             ctx.menuClick("Window/Details");
@@ -541,17 +554,23 @@ test "should toggle windows when window keyboard shortcuts are pressed" {
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
+            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
+            try testing.expectEqual(true, ui_instance.settings_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
+            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+
             try testing.expectEqual(false, ui_instance.tai_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
             try testing.expectEqual(true, ui_instance.tai_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
             try testing.expectEqual(false, ui_instance.tai_window.is_open);
 
-            try testing.expectEqual(false, ui_instance.settings_window.is_open);
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
-            try testing.expectEqual(true, ui_instance.settings_window.is_open);
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
-            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+            try testing.expectEqual(false, ui_instance.save_states_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
+            try testing.expectEqual(true, ui_instance.save_states_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
+            try testing.expectEqual(false, ui_instance.save_states_window.is_open);
 
             try testing.expectEqual(false, ui_instance.details_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
@@ -595,17 +614,23 @@ test "should toggle windows when window keyboard shortcuts are pressed while mai
             ctx.windowCollapse("###main_window", true);
             defer ctx.windowCollapse("###main_window", false);
 
+            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
+            try testing.expectEqual(true, ui_instance.settings_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
+            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+
             try testing.expectEqual(false, ui_instance.tai_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
             try testing.expectEqual(true, ui_instance.tai_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
             try testing.expectEqual(false, ui_instance.tai_window.is_open);
 
-            try testing.expectEqual(false, ui_instance.settings_window.is_open);
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
-            try testing.expectEqual(true, ui_instance.settings_window.is_open);
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
-            try testing.expectEqual(false, ui_instance.settings_window.is_open);
+            try testing.expectEqual(false, ui_instance.save_states_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
+            try testing.expectEqual(true, ui_instance.save_states_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
+            try testing.expectEqual(false, ui_instance.save_states_window.is_open);
 
             try testing.expectEqual(false, ui_instance.details_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
@@ -657,10 +682,12 @@ test "should not toggle windows when window keyboard shortcuts are pressed while
             open_modal = true;
             ctx.yield(1);
 
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
-            try testing.expectEqual(false, ui_instance.tai_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_S, 1);
             try testing.expectEqual(false, ui_instance.settings_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
+            try testing.expectEqual(false, ui_instance.tai_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
+            try testing.expectEqual(false, ui_instance.save_states_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
             try testing.expectEqual(false, ui_instance.details_window.is_open);
 

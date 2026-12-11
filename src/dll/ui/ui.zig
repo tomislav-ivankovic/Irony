@@ -13,8 +13,9 @@ pub const Ui = struct {
     is_first_draw: bool,
     is_open: bool,
     main_window: ui.MainWindow,
-    tai_window: ui.TaiWindow,
     settings_window: ui.SettingsWindow,
+    tai_window: ui.TaiWindow,
+    save_states_window: ui.SaveStatesWindow,
     details_window: ui.DetailsWindow,
     logs_window: ui.LogsWindow,
     game_memory_window: ui.GameMemoryWindow,
@@ -29,8 +30,9 @@ pub const Ui = struct {
             .is_first_draw = true,
             .is_open = false,
             .main_window = .{},
-            .tai_window = .init(allocator),
             .settings_window = .init(allocator),
+            .tai_window = .init(allocator),
+            .save_states_window = .{},
             .details_window = .{},
             .logs_window = .{},
             .game_memory_window = .{},
@@ -41,8 +43,8 @@ pub const Ui = struct {
     }
 
     pub fn deinit(self: *Self) void {
-        self.settings_window.deinit();
         self.tai_window.deinit();
+        self.settings_window.deinit();
     }
 
     pub fn processFrame(
@@ -70,6 +72,7 @@ pub const Ui = struct {
         camera_director: *core.CameraDirector,
         tai: *core.ToolAssistedInput,
         tai_coordinator: *core.TaiRecordingCoordinator,
+        save_states: *core.SaveStates(.{}),
         latest_version: ui.LatestVersion,
         memory_usage: usize,
     ) void {
@@ -108,6 +111,7 @@ pub const Ui = struct {
         self.main_window.handleKeybinds(controller);
         ui.TaiWindow.handleKeybinds(tai);
         ui.handleCameraShortcuts(camera_director);
+        ui.SaveStatesWindow.handleShortcuts(save_states);
         self.free_look_camera.processInput(camera_director, delta_time, &settings.free_look_camera);
 
         if (!self.is_open) {
@@ -126,8 +130,9 @@ pub const Ui = struct {
             latest_version,
             memory_usage,
         );
-        self.tai_window.draw(controller, tai, tai_coordinator);
         self.settings_window.draw(io, settings);
+        self.tai_window.draw(controller, tai, tai_coordinator);
+        self.save_states_window.draw(save_states);
         self.details_window.draw(&self.main_window.details, &settings.details);
         self.logs_window.draw(dll.buffer_logger);
         self.game_memory_window.draw(build_info.game, game_memory);
