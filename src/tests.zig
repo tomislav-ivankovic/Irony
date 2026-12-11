@@ -104,6 +104,7 @@ test {
     _ = @import("dll/game/hooks.zig");
     _ = @import("dll/game/input_override.zig");
     _ = @import("dll/game/memory.zig");
+    _ = @import("dll/game/snapshots.zig");
     _ = @import("dll/game/types.zig");
 
     _ = @import("dll/model/floor_gimmicks.zig");
