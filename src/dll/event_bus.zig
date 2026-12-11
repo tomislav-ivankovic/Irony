@@ -193,7 +193,19 @@ pub const EventBus = struct {
         self.ui.processFrame(settings, frame, previous_frame);
     }
 
-    pub fn tick(
+    pub fn beforeTick(
+        self: *Self,
+        io: std.Io,
+        game_memory: *game.Memory(build_info.game),
+        input_override: *game.InputOverride,
+    ) void {
+        _ = self;
+        _ = io;
+        _ = game_memory;
+        _ = input_override;
+    }
+
+    pub fn afterTick(
         self: *Self,
         io: std.Io,
         game_memory: *game.Memory(build_info.game),

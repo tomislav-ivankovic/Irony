@@ -28,7 +28,8 @@ const dx = switch (build_info.rendering_api) {
 const MemorySearchTask = sdk.misc.Task(dll.game.Memory(build_info.game));
 const Event = union(enum) {
     present: dx.HostContext,
-    tick: void,
+    before_tick: void,
+    after_tick: void,
     before_resize: dx.HostContext,
     after_resize: dx.HostContext,
     shut_down: void,
@@ -42,7 +43,7 @@ const main_allocator_kind: MainAllocatorKind = switch (builtin.mode) {
 };
 
 const dx_hooks = dx.Hooks(onPresent, beforeResize, afterResize);
-const game_hooks = dll.game.Hooks(build_info.game, onTick);
+const game_hooks = dll.game.Hooks(build_info.game, beforeTick, afterTick);
 const raw_input_hook = sdk.os.RawInputHook(getRawInputData);
 const window_procedure = sdk.os.WindowProcedure(processWindowMessage);
 
@@ -410,10 +411,16 @@ pub fn main() void {
                     break;
                 },
             },
-            .tick => {
+            .before_tick => {
                 if (event_bus) |*bus| {
                     const game_memory = memory_search_task.join();
-                    bus.tick(io, game_memory, &game_hooks.input_override);
+                    bus.beforeTick(io, game_memory, &game_hooks.input_override);
+                }
+            },
+            .after_tick => {
+                if (event_bus) |*bus| {
+                    const game_memory = memory_search_task.join();
+                    bus.afterTick(io, game_memory, &game_hooks.input_override);
                 }
             },
             .before_resize => |*host_context| {
@@ -535,8 +542,12 @@ fn onPresent(context: dx.HostContext) void {
     sendEvent(&.{ .present = context });
 }
 
-fn onTick() void {
-    sendEvent(&.tick);
+fn beforeTick() void {
+    sendEvent(&.before_tick);
+}
+
+fn afterTick() void {
+    sendEvent(&.after_tick);
 }
 
 fn beforeResize(context: dx.HostContext) void {
