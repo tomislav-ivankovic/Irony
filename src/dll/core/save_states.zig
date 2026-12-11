@@ -118,7 +118,13 @@ pub fn SaveStates(comptime config: SaveStatesConfig) type {
         ) void {
             self.is_allowed = isAllowed(source);
             if (!self.is_allowed) {
-                self.pending_request = null;
+                if (self.pending_request) |pending_request| {
+                    std.log.info(
+                        "Cancelled the pending request for {s} because save states are not allowed.",
+                        .{pending_request.slot.getName()},
+                    );
+                    self.pending_request = null;
+                }
             }
             const game_memory = game_memory_maybe orelse return;
             self.removeInvalidStates(game_memory);
@@ -179,6 +185,8 @@ pub fn SaveStates(comptime config: SaveStatesConfig) type {
                 return err;
             };
             self.states.set(slot, .{ .snapshot = id });
+            std.log.info("Snapshot {} taken into {s}.", .{ id, slot.getName() });
+            sdk.ui.toasts.send(.success, null, "Snapshot taken and stored inside {s}.", .{slot.getName()});
         }
 
         fn restore(self: *Self, game_memory: *const game.Memory(build_info.game), slot: SaveStateSlot) !void {
@@ -187,9 +195,12 @@ pub fn SaveStates(comptime config: SaveStatesConfig) type {
                 return error.EmptySlot;
             };
             switch (state) {
-                .snapshot => |id| self.restoreSnapshot(game_memory, id) catch |err| {
-                    sdk.misc.error_context.append("Failed to restore the snapshot.", .{});
-                    return err;
+                .snapshot => |id| {
+                    self.restoreSnapshot(game_memory, id) catch |err| {
+                        sdk.misc.error_context.append("Failed to restore the snapshot.", .{});
+                        return err;
+                    };
+                    std.log.info("Snapshot {} restored from {s}.", .{ id, slot.getName() });
                 },
             }
         }
@@ -229,6 +240,7 @@ pub fn SaveStates(comptime config: SaveStatesConfig) type {
                     .snapshot => |id| self.isSnapshotValid(battle_generation, id),
                 };
                 if (!is_valid) {
+                    std.log.info("Removed the state from {s} because it is no longer valid.", .{entry.key.getName()});
                     self.removeState(entry.key);
                 }
             }
@@ -250,6 +262,7 @@ pub fn SaveStates(comptime config: SaveStatesConfig) type {
                 .not_initialized => {},
             }
             if (config.Snapshots.init(self.allocator, game_memory)) |snapshots| {
+                std.log.info("Snapshots initialized.", .{});
                 self.snapshots = .{ .available = snapshots };
                 return &self.snapshots.available;
             } else |err| {

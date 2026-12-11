@@ -103,10 +103,12 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
                 sdk.misc.error_context.append("Failed to get or create snapshot slot {}.", .{slot_index});
                 return err;
             };
+            std.log.debug("Saving snapshot into snapshot slot {}...", .{slot_index});
             switch (game_id) {
                 .t7 => self.functions.saveSnapshot(ring, snapshotPointer(slot.memory)),
                 .t8 => self.functions.saveSnapshot(ring, snapshotPointer(slot.memory), 0),
             }
+            std.log.debug("Snapshot saved.", .{});
             const id = self.next_id;
             self.next_id += 1;
             self.save_count += 1;
@@ -123,7 +125,9 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
                 sdk.misc.error_context.new("No valid snapshot with ID {}.", .{id});
                 return error.InvalidSnapshot;
             };
+            std.log.debug("Loading snapshot {}...", .{id});
             self.functions.loadSnapshot(ringPointer(self.ring.?), snapshotPointer(slot.memory));
+            std.log.debug("Snapshot loaded.", .{});
         }
 
         pub fn isValid(self: *const Self, battle_generation: u64, id: SnapshotId) bool {
@@ -143,20 +147,29 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
         }
 
         pub fn invalidate(self: *Self) void {
-            for (&self.slots) |*maybe_slot| {
+            defer {
+                self.save_count = 0;
+                self.battle_generation = null;
+            }
+            if (self.ring == null) {
+                return;
+            }
+            std.log.info("Invalidating snapshots...", .{});
+            for (&self.slots, 0..) |*maybe_slot, index| {
                 const slot = maybe_slot.* orelse continue;
+                std.log.debug("Destructing the snapshot in snapshot slot {}...", .{index});
                 self.functions.destructSnapshot(snapshotPointer(slot.memory));
                 self.allocator.free(slot.memory);
                 maybe_slot.* = null;
             }
             if (self.ring) |memory| {
+                std.log.debug("Destructing the snapshot ring...", .{});
                 const ring = ringPointer(memory);
                 ring.virtual_table.destruct(ring, 0);
                 self.allocator.free(memory);
                 self.ring = null;
             }
-            self.save_count = 0;
-            self.battle_generation = null;
+            std.log.info("Snapshots invalidated.", .{});
         }
 
         fn findFreeSlot(self: *const Self) ?usize {
@@ -198,8 +211,10 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
                 sdk.misc.error_context.new("Failed to allocate {} bytes for the snapshot ring.", .{self.ring_size});
                 return err;
             };
+            std.log.debug("Constructing the snapshot ring...", .{});
             _ = self.functions.constructSnapshotRing(ringPointer(memory));
             self.ring = memory;
+            std.log.info("Snapshot ring created. ({} bytes)", .{self.ring_size});
             return ringPointer(memory);
         }
 
@@ -212,9 +227,12 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
                 return err;
             };
             const snapshot = snapshotPointer(memory);
+            std.log.debug("Constructing the snapshot for snapshot slot {}...", .{slot_index});
             _ = self.functions.constructSnapshot(snapshot);
+            std.log.debug("Allocating snapshot buffers...", .{});
             self.functions.allocateSnapshotBuffers(ring, snapshot);
             self.slots[slot_index] = .{ .memory = memory, .id = null, .save_number = 0 };
+            std.log.info("Snapshot slot {} created. ({} bytes)", .{ slot_index, self.snapshot_size });
             return &self.slots[slot_index].?;
         }
 
