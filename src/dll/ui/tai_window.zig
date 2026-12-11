@@ -35,6 +35,7 @@ pub const TaiWindow = struct {
         controller: *core.Controller,
         tai: *core.ToolAssistedInput,
         coordinator: *core.TaiRecordingCoordinator,
+        save_states: *const core.SaveStates(.{}),
     ) void {
         const display_size = imgui.igGetIO_Nil().*.DisplaySize;
         imgui.igSetNextWindowPos(
@@ -62,7 +63,7 @@ pub const TaiWindow = struct {
         imgui.igEndChild();
         if (imgui.igBeginChild_Str("controls", .{}, 0, 0)) {
             const start_y = imgui.igGetCursorPosY();
-            self.controls.draw(tai, coordinator, &self.table.editor.selection);
+            self.controls.draw(tai, coordinator, &self.table.editor.selection, save_states);
             self.controls_height = imgui.igGetCursorPosY() - start_y;
         }
         imgui.igEndChild();

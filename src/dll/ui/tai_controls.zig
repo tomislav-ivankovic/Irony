@@ -11,6 +11,7 @@ pub const TaiControls = struct {
     play_only_selection: bool = false,
     repeat: bool = false,
     record_mode: core.TaiRecordingCoordinator.Mode = .do_not_record,
+    restore_slot: ?core.SaveStateSlot = null,
 
     const Self = @This();
     const toggled_on_color = imgui.ImVec4{ .x = 0, .y = 0.4, .z = 0, .w = 1 };
@@ -26,11 +27,13 @@ pub const TaiControls = struct {
         tai: *core.ToolAssistedInput,
         coordinator: *core.TaiRecordingCoordinator,
         selection: *const ui.TaiEditor.Selection,
+        save_states: *const core.SaveStates(.{}),
     ) void {
         if (imgui.igIsWindowFocused(imgui.ImGuiFocusedFlags_RootAndChildWindows)) {
             self.handleRepeatShortcut();
             self.handleSelectionShortcut();
         }
+        self.clearRestoreSlotWhenEmpty(save_states);
 
         const spacing = imgui.igGetStyle().*.ItemSpacing.x;
 
@@ -39,9 +42,9 @@ pub const TaiControls = struct {
         drawStopButton(tai);
         imgui.igSameLine(0, 2 * spacing);
         self.drawRecordModeDropdown();
-        imgui.igSameLine(0, 2 * spacing);
-        drawInitialStateButton();
         imgui.igSameLine(0, spacing);
+        self.drawRestoreSlotDropdown(save_states);
+        imgui.igSameLine(0, 2 * spacing);
         self.drawRepeatButton();
         imgui.igSameLine(0, spacing);
         self.drawSelectionButton();
@@ -68,6 +71,7 @@ pub const TaiControls = struct {
             tai_config.length = std.math.maxInt(usize);
         }
         tai_config.repeat = self.repeat;
+        tai_config.restore_slot = self.restore_slot;
         coordinator.mode = self.record_mode;
     }
 
@@ -141,14 +145,56 @@ pub const TaiControls = struct {
                 }
             }
         }
+        if (imgui.igIsItemHovered(0)) {
+            imgui.igSetTooltip("Recording mode to use while playing.");
+        }
     }
 
-    fn drawInitialStateButton() void {
-        imgui.igBeginDisabled(true);
-        defer imgui.igEndDisabled();
-        _ = imgui.igButton(" 🯅 ###initial_state", .{});
-        if (imgui.igIsItemHovered(imgui.ImGuiHoveredFlags_AllowWhenDisabled)) {
-            imgui.igSetTooltip("Use Recorded Initial State (Not yet implemented.)");
+    fn clearRestoreSlotWhenEmpty(self: *Self, save_states: *const core.SaveStates(.{})) void {
+        const slot = self.restore_slot orelse return;
+        if (save_states.states.get(slot) == null) {
+            self.restore_slot = null;
+        }
+    }
+
+    fn drawRestoreSlotDropdown(self: *Self, save_states: *const core.SaveStates(.{})) void {
+        const no_restore_label = "Don't Restore";
+        var max_label_width = imgui.igCalcTextSize(no_restore_label, null, false, -1).x;
+        for (std.enums.values(core.SaveStateSlot)) |slot| {
+            var buffer: [32]u8 = undefined;
+            const label = std.mem.printSentinel(&buffer, "Restore {s}", .{slot.getName()}, 0) catch "error";
+            const size = imgui.igCalcTextSize(label, null, false, -1);
+            max_label_width = @max(max_label_width, size.x);
+        }
+        const width = imgui.igGetFrameHeight() + max_label_width + (2.0 * imgui.igGetStyle().*.FramePadding.x);
+        imgui.igSetNextItemWidth(width);
+        var preview_buffer: [32]u8 = undefined;
+        const preview = if (self.restore_slot) |slot| block: {
+            break :block std.mem.printSentinel(&preview_buffer, "Restore {s}", .{slot.getName()}, 0) catch "error";
+        } else no_restore_label;
+        if (imgui.igBeginCombo("###restore_slot", preview, 0)) {
+            defer imgui.igEndCombo();
+            if (imgui.igSelectable_Bool(no_restore_label, self.restore_slot == null, 0, .{})) {
+                self.restore_slot = null;
+            }
+            for (std.enums.values(core.SaveStateSlot)) |slot| {
+                const state = save_states.states.get(slot);
+                const state_name = if (state) |s| switch (s) {
+                    .snapshot => "Snapshot",
+                } else "Empty";
+                var buffer: [32]u8 = undefined;
+                const label = std.mem.printSentinel(&buffer, "{s} - {s}", .{ slot.getName(), state_name }, 0) catch "error";
+                const flags = switch (state == null) {
+                    true => imgui.ImGuiSelectableFlags_Disabled,
+                    false => 0,
+                };
+                if (imgui.igSelectable_Bool(label, self.restore_slot == slot, flags, .{})) {
+                    self.restore_slot = slot;
+                }
+            }
+        }
+        if (imgui.igIsItemHovered(0)) {
+            imgui.igSetTooltip("Save state to restore before playing.");
         }
     }
 
@@ -219,12 +265,13 @@ test "should put tai in play mode when play button is clicked or F10 key is pres
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
         var selection = ui.TaiEditor.Selection.initial;
+        var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
             TaiControls.handleKeybinds(&tai);
-            controls.draw(&tai, &coordinator, &selection);
+            controls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -244,6 +291,7 @@ test "should put tai in play mode when play button is clicked or F10 key is pres
         }
     };
     defer Test.tai.deinit();
+    defer Test.save_states.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -254,12 +302,13 @@ test "should put tai in idle mode when stop button is clicked or F11 key is pres
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
         var selection = ui.TaiEditor.Selection.initial;
+        var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
             TaiControls.handleKeybinds(&tai);
-            controls.draw(&tai, &coordinator, &selection);
+            controls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -279,6 +328,7 @@ test "should put tai in idle mode when stop button is clicked or F11 key is pres
         }
     };
     defer Test.tai.deinit();
+    defer Test.save_states.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -289,12 +339,13 @@ test "should put coordinator in selected mode when record mode dropdown is used"
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
         var selection = ui.TaiEditor.Selection.initial;
+        var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
             TaiControls.handleKeybinds(&tai);
-            controls.draw(&tai, &coordinator, &selection);
+            controls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -316,6 +367,7 @@ test "should put coordinator in selected mode when record mode dropdown is used"
         }
     };
     defer Test.tai.deinit();
+    defer Test.save_states.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -326,12 +378,13 @@ test "should toggle repeat when repeat button is clicked or Ctrl+R is pressed" {
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
         var selection = ui.TaiEditor.Selection.initial;
+        var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
             TaiControls.handleKeybinds(&tai);
-            controls.draw(&tai, &coordinator, &selection);
+            controls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -356,6 +409,7 @@ test "should toggle repeat when repeat button is clicked or Ctrl+R is pressed" {
         }
     };
     defer Test.tai.deinit();
+    defer Test.save_states.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -366,12 +420,13 @@ test "should toggle between selection and whole sequence when selection button i
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
         var selection = ui.TaiEditor.Selection.initial;
+        var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
             TaiControls.handleKeybinds(&tai);
-            controls.draw(&tai, &coordinator, &selection);
+            controls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -425,6 +480,102 @@ test "should toggle between selection and whole sequence when selection button i
         }
     };
     defer Test.tai.deinit();
+    defer Test.save_states.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should set restore slot of play config when restore slot dropdown is used" {
+    const Test = struct {
+        var tai = core.ToolAssistedInput.init(testing.allocator);
+        var coordinator = core.TaiRecordingCoordinator{};
+        var controls = TaiControls{};
+        var selection = ui.TaiEditor.Selection.initial;
+        var save_states = core.SaveStates(.{}).init(testing.allocator);
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            controls.draw(&tai, &coordinator, &selection, &save_states);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window");
+            try testing.expectEqual(null, tai.play_config.restore_slot);
+
+            ctx.itemClick("###restore_slot", imgui.ImGuiMouseButton_Left, 0);
+            ctx.itemClick("//$FOCUSED/Slot 2 - Snapshot", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(.slot_2, tai.play_config.restore_slot);
+
+            ctx.itemClick("###restore_slot", imgui.ImGuiMouseButton_Left, 0);
+            ctx.itemClick("//$FOCUSED/Don't Restore", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(null, tai.play_config.restore_slot);
+        }
+    };
+    defer Test.tai.deinit();
+    defer Test.save_states.deinit();
+    Test.save_states.states.set(.slot_2, .{ .snapshot = 0 });
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "restore slot dropdown should show the state type of every slot and disable empty slots" {
+    const Test = struct {
+        var tai = core.ToolAssistedInput.init(testing.allocator);
+        var coordinator = core.TaiRecordingCoordinator{};
+        var controls = TaiControls{};
+        var selection = ui.TaiEditor.Selection.initial;
+        var save_states = core.SaveStates(.{}).init(testing.allocator);
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            controls.draw(&tai, &coordinator, &selection, &save_states);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window");
+            ctx.itemClick("###restore_slot", imgui.ImGuiMouseButton_Left, 0);
+            try ctx.expectItemNotExists("//$FOCUSED/Slot 4 - Snapshot");
+            try ctx.expectItemNotExists("//$FOCUSED/Slot 5 - Empty");
+            const empty_flags = ctx.itemInfo("//$FOCUSED/Slot 4 - Empty", 0).ItemFlags;
+            const filled_flags = ctx.itemInfo("//$FOCUSED/Slot 5 - Snapshot", 0).ItemFlags;
+            try testing.expect(empty_flags & imgui.ImGuiItemFlags_Disabled != 0);
+            try testing.expect(filled_flags & imgui.ImGuiItemFlags_Disabled == 0);
+            ctx.popupCloseAll();
+        }
+    };
+    defer Test.tai.deinit();
+    defer Test.save_states.deinit();
+    Test.save_states.states.set(.slot_5, .{ .snapshot = 0 });
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should fall back to don't restore when the selected restore slot becomes empty" {
+    const Test = struct {
+        var tai = core.ToolAssistedInput.init(testing.allocator);
+        var coordinator = core.TaiRecordingCoordinator{};
+        var controls = TaiControls{ .restore_slot = .slot_9 };
+        var selection = ui.TaiEditor.Selection.initial;
+        var save_states = core.SaveStates(.{}).init(testing.allocator);
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            controls.draw(&tai, &coordinator, &selection, &save_states);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            try testing.expectEqual(.slot_9, tai.play_config.restore_slot);
+            save_states.clearSlot(.slot_9);
+            ctx.yield(1);
+            try testing.expectEqual(null, tai.play_config.restore_slot);
+        }
+    };
+    defer Test.tai.deinit();
+    defer Test.save_states.deinit();
+    Test.save_states.states.set(.slot_9, .{ .snapshot = 0 });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }

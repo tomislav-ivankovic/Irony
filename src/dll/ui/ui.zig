@@ -131,7 +131,7 @@ pub const Ui = struct {
             memory_usage,
         );
         self.settings_window.draw(io, settings);
-        self.tai_window.draw(controller, tai, tai_coordinator);
+        self.tai_window.draw(controller, tai, tai_coordinator, save_states);
         self.save_states_window.draw(save_states);
         self.details_window.draw(&self.main_window.details, &settings.details);
         self.logs_window.draw(dll.buffer_logger);

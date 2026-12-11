@@ -3,6 +3,7 @@ const build_info = @import("build_info");
 const sdk = @import("../../sdk/root.zig");
 const model = @import("../model/root.zig");
 const game = @import("../game/root.zig");
+const core = @import("root.zig");
 
 pub const ToolAssistedInput = struct {
     allocator: std.mem.Allocator,
@@ -22,6 +23,7 @@ pub const ToolAssistedInput = struct {
 
         pub const Play = struct {
             current_index: usize,
+            restore_slot: ?core.SaveStateSlot,
         };
     };
     pub const PlayConfig = struct {
@@ -30,6 +32,7 @@ pub const ToolAssistedInput = struct {
         enable_player_1: bool = true,
         enable_player_2: bool = true,
         repeat: bool = false,
+        restore_slot: ?core.SaveStateSlot = null,
     };
 
     pub fn init(allocator: std.mem.Allocator) Self {
@@ -45,7 +48,12 @@ pub const ToolAssistedInput = struct {
         self.sequence.deinit(self.allocator);
     }
 
-    pub fn processFrame(self: *Self, input_override: *game.InputOverride, source_maybe: ?model.Source) void {
+    pub fn processFrame(
+        self: *Self,
+        input_override: *game.InputOverride,
+        source_maybe: ?model.Source,
+        save_states: *core.SaveStates(.{}),
+    ) void {
         const source = source_maybe orelse {
             input_override.player_1 = null;
             input_override.player_2 = null;
@@ -98,6 +106,12 @@ pub const ToolAssistedInput = struct {
                     },
                     false => null,
                 };
+                if (mode.restore_slot) |slot| {
+                    if (save_states.states.get(slot) != null) {
+                        save_states.request(.{ .slot = slot, .action = .restore });
+                    }
+                    mode.restore_slot = null;
+                }
                 mode.current_index += 1;
             },
         }
@@ -107,7 +121,10 @@ pub const ToolAssistedInput = struct {
         if (self.sequence.items.len == 0) {
             return;
         }
-        self.mode = .{ .play = .{ .current_index = self.play_config.start_index } };
+        self.mode = .{ .play = .{
+            .current_index = self.play_config.start_index,
+            .restore_slot = self.play_config.restore_slot,
+        } };
     }
 
     pub fn stop(self: *Self) void {
@@ -121,8 +138,10 @@ test "should not override inputs when idle" {
     var input_override = game.InputOverride{};
     var input = ToolAssistedInput.init(testing.allocator);
     defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -131,6 +150,8 @@ test "should override inputs with input sequence when put in play mode" {
     var input_override = game.InputOverride{};
     var input = ToolAssistedInput.init(testing.allocator);
     defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -143,7 +164,7 @@ test "should override inputs with input sequence when put in play mode" {
 
     input.play();
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
@@ -151,7 +172,7 @@ test "should override inputs with input sequence when put in play mode" {
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
@@ -159,7 +180,7 @@ test "should override inputs with input sequence when put in play mode" {
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -168,6 +189,8 @@ test "should not override inputs when frame is captured from a disallowed source
     var input_override = game.InputOverride{};
     var input = ToolAssistedInput.init(testing.allocator);
     defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -179,17 +202,17 @@ test "should not override inputs when frame is captured from a disallowed source
     });
 
     input.play();
-    input.processFrame(&input_override, null);
+    input.processFrame(&input_override, null, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
     input.play();
-    input.processFrame(&input_override, .live_game);
+    input.processFrame(&input_override, .live_game, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
     input.play();
-    input.processFrame(&input_override, .replay_loading);
+    input.processFrame(&input_override, .replay_loading, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -198,6 +221,8 @@ test "should stop overriding inputs when play mode is stopped" {
     var input_override = game.InputOverride{};
     var input = ToolAssistedInput.init(testing.allocator);
     defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -210,7 +235,7 @@ test "should stop overriding inputs when play mode is stopped" {
 
     input.play();
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
@@ -220,7 +245,7 @@ test "should stop overriding inputs when play mode is stopped" {
 
     input.stop();
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -229,6 +254,8 @@ test "should override inputs with part of sequence when start index and length a
     var input_override = game.InputOverride{};
     var input = ToolAssistedInput.init(testing.allocator);
     defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -251,7 +278,7 @@ test "should override inputs with part of sequence when start index and length a
     input.play_config.length = 2;
     input.play();
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
@@ -259,7 +286,7 @@ test "should override inputs with part of sequence when start index and length a
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.previous_input);
@@ -267,7 +294,7 @@ test "should override inputs with part of sequence when start index and length a
     try testing.expectEqual(model.Input{ .up = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .down = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -276,6 +303,8 @@ test "should override inputs only for enabled players when enable player values 
     var input_override = game.InputOverride{};
     var input = ToolAssistedInput.init(testing.allocator);
     defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -286,7 +315,7 @@ test "should override inputs only for enabled players when enable player values 
         .player_2 = .{ .button_4 = true },
     });
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
@@ -294,19 +323,19 @@ test "should override inputs only for enabled players when enable player values 
     input.play_config.enable_player_2 = false;
     input.play();
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expectEqual(null, input_override.player_2);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expectEqual(null, input_override.player_2);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
@@ -314,19 +343,19 @@ test "should override inputs only for enabled players when enable player values 
     input.play_config.enable_player_2 = true;
     input.play();
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_2.?.previous_input);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.previous_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -335,6 +364,8 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     var input_override = game.InputOverride{};
     var input = ToolAssistedInput.init(testing.allocator);
     defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -348,7 +379,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     input.play_config.repeat = true;
     input.play();
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
@@ -356,7 +387,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
@@ -364,7 +395,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
     try testing.expectEqual(model.Input{}, input_override.player_2.?.previous_input);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
@@ -372,7 +403,78 @@ test "should repeat the input sequence until stopped when repeat is set to true"
 
     input.stop();
 
-    input.processFrame(&input_override, .practice);
+    input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
+}
+
+test "should request restoring the restore slot together with the first input when put in play mode" {
+    var input_override = game.InputOverride{};
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
+    save_states.states.set(.slot_3, .{ .snapshot = 0 });
+
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_2 = true } });
+
+    input.play_config.restore_slot = .slot_3;
+    input.play();
+    try testing.expectEqual(null, save_states.pending_request);
+
+    input.processFrame(&input_override, .practice, &save_states);
+    try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
+    try testing.expectEqual(
+        core.SaveStateRequest{ .slot = .slot_3, .action = .restore },
+        save_states.pending_request,
+    );
+
+    save_states.cancelRequest();
+    input.processFrame(&input_override, .practice, &save_states);
+    try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_1.?.current_input);
+    try testing.expectEqual(null, save_states.pending_request);
+}
+
+test "should request restoring the restore slot only once when repeating" {
+    var input_override = game.InputOverride{};
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
+    save_states.states.set(.slot_1, .{ .snapshot = 0 });
+
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
+
+    input.play_config.restore_slot = .slot_1;
+    input.play_config.repeat = true;
+    input.play();
+
+    input.processFrame(&input_override, .practice, &save_states);
+    try testing.expectEqual(
+        core.SaveStateRequest{ .slot = .slot_1, .action = .restore },
+        save_states.pending_request,
+    );
+
+    save_states.cancelRequest();
+    input.processFrame(&input_override, .practice, &save_states);
+    try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
+    try testing.expectEqual(null, save_states.pending_request);
+}
+
+test "should not request restoring the restore slot when it is empty" {
+    var input_override = game.InputOverride{};
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
+
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
+
+    input.play_config.restore_slot = .slot_7;
+    input.play();
+
+    input.processFrame(&input_override, .practice, &save_states);
+    try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
+    try testing.expectEqual(null, save_states.pending_request);
 }

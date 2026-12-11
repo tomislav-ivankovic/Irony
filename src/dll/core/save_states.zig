@@ -15,6 +15,36 @@ pub const SaveStateSlot = enum {
     slot_8,
     slot_9,
     slot_10,
+
+    pub fn getName(self: @This()) [:0]const u8 {
+        return switch (self) {
+            .slot_1 => "Slot 1",
+            .slot_2 => "Slot 2",
+            .slot_3 => "Slot 3",
+            .slot_4 => "Slot 4",
+            .slot_5 => "Slot 5",
+            .slot_6 => "Slot 6",
+            .slot_7 => "Slot 7",
+            .slot_8 => "Slot 8",
+            .slot_9 => "Slot 9",
+            .slot_10 => "Slot 10",
+        };
+    }
+
+    pub fn getShortName(self: @This()) [:0]const u8 {
+        return switch (self) {
+            .slot_1 => "1",
+            .slot_2 => "2",
+            .slot_3 => "3",
+            .slot_4 => "4",
+            .slot_5 => "5",
+            .slot_6 => "6",
+            .slot_7 => "7",
+            .slot_8 => "8",
+            .slot_9 => "9",
+            .slot_10 => "10",
+        };
+    }
 };
 
 pub const SaveState = union(enum) {

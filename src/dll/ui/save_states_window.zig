@@ -65,8 +65,7 @@ pub const SaveStatesWindow = struct {
 
         _ = imgui.igTableNextColumn();
         {
-            var buffer: [16]u8 = undefined;
-            const text = std.mem.printSentinel(&buffer, "{}", .{@intFromEnum(slot) + 1}, 0) catch "error";
+            const text = slot.getShortName();
             const text_size = imgui.igCalcTextSize(text, null, false, -1);
             const available_size = imgui.igGetContentRegionAvail();
             const offset = @max(0, 0.5 * (available_size.x - text_size.x));
