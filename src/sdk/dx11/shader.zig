@@ -530,7 +530,7 @@ fn checkVertexLayout(comptime Vertex: type, reflection: *const w32.ID3D11ShaderR
             misc.error_context.new("Failed to find CPU struct field that matches GPU input parameter.", .{});
             return error.Dx11Error;
         };
-        
+
         if (gpu_parameter.ComponentType != cpu_parameter.info.component_type) {
             misc.error_context.new(
                 "GPU component type {s} does not match the CPU component type: {s}",

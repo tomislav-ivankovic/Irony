@@ -87,7 +87,7 @@ pub fn Matrix(comptime size: usize, comptime Element: type) type {
         }
 
         pub fn toFlat(self: Self) Flat {
-        	const pointer: *const Flat = @ptrCast(&self);
+            const pointer: *const Flat = @ptrCast(&self);
             return pointer.*;
         }
 
