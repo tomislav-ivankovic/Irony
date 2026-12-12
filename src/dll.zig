@@ -491,7 +491,7 @@ fn performMemorySearch(allocator: std.mem.Allocator, io: std.Io) dll.game.Memory
     std.log.info("Game memory initialized.", .{});
 
     std.log.debug("Initializing game hooks...", .{});
-    game_hooks.init(&game_memory.functions);
+    game_hooks.init(io, &game_memory.functions);
     std.log.info("Game hooks initialized.", .{});
 
     return game_memory;
@@ -539,6 +539,7 @@ fn isListeningToEvent(event: *const Event) bool {
 }
 
 fn onPresent(context: dx.HostContext) void {
+    game_hooks.simulation_override.markNewFrame();
     sendEvent(&.{ .present = context });
 }
 

@@ -18,6 +18,8 @@ pub fn Hooks(
         pub var last_original_view_info: game.ViewInfo(game_id) = .{};
         pub var last_overridden_view_info: game.ViewInfo(game_id) = .{};
         pub var battle_generation: u64 = 0;
+        pub var simulation_override: game.SimulationOverride = .{};
+        var clock_io: std.Io = undefined;
 
         const tick_hook = sdk.memory.Hook(game.TickFunction(game_id), switch (game_id) {
             .t7 => onT7Tick,
@@ -41,7 +43,9 @@ pub fn Hooks(
             .t8 => onT8TearDownBattle,
         });
 
-        pub fn init(game_functions: *const game.Memory(game_id).Functions) void {
+        pub fn init(io: std.Io, game_functions: *const game.Memory(game_id).Functions) void {
+            clock_io = io;
+
             std.log.debug("Initializing process input hook...", .{});
             if (game_functions.processInput) |function| {
                 if (process_input_hook.init(function)) {
@@ -206,17 +210,80 @@ pub fn Hooks(
         }
 
         fn onT7Tick(use_fixed_step: sdk.memory.Boolean(.{}), delta_time: f32) callconv(.c) void {
-            cancel_requirements = .{};
-            beforeTick();
-            tick_hook.original.?(use_fixed_step, delta_time);
-            afterTick();
+            const Arguments = struct {
+                use_fixed_step: sdk.memory.Boolean(.{}),
+                delta_time: f32,
+            };
+            const callOriginal = struct {
+                fn call(is_last_tick: bool, arguments: *const Arguments) void {
+                    _ = is_last_tick;
+                    tick_hook.original.?(arguments.use_fixed_step, arguments.delta_time);
+                }
+            }.call;
+            const arguments = Arguments{ .use_fixed_step = use_fixed_step, .delta_time = delta_time };
+            runTicks(&arguments, callOriginal);
         }
 
-        fn onT8Tick(param_1: u64, use_fixed_step: sdk.memory.Boolean(.{}), delta_time: f32, param_4: u8) callconv(.c) void {
-            cancel_requirements = .{};
-            beforeTick();
-            tick_hook.original.?(param_1, use_fixed_step, delta_time, param_4);
-            afterTick();
+        fn onT8Tick(
+            param_1: u64,
+            use_fixed_step: sdk.memory.Boolean(.{}),
+            delta_time: f32,
+            is_last_tick_in_frame: sdk.memory.Boolean(.{}),
+        ) callconv(.c) void {
+            const Arguments = struct {
+                param_1: u64,
+                use_fixed_step: sdk.memory.Boolean(.{}),
+                delta_time: f32,
+                is_last_tick_in_frame: sdk.memory.Boolean(.{}),
+            };
+            const callOriginal = struct {
+                fn call(is_last_tick: bool, arguments: *const Arguments) void {
+                    const is_last_tick_in_frame_value = switch (is_last_tick) {
+                        true => arguments.is_last_tick_in_frame,
+                        false => .false,
+                    };
+                    tick_hook.original.?(
+                        arguments.param_1,
+                        arguments.use_fixed_step,
+                        arguments.delta_time,
+                        is_last_tick_in_frame_value,
+                    );
+                }
+            }.call;
+            const arguments = Arguments{
+                .param_1 = param_1,
+                .use_fixed_step = use_fixed_step,
+                .delta_time = delta_time,
+                .is_last_tick_in_frame = is_last_tick_in_frame,
+            };
+            runTicks(&arguments, callOriginal);
+        }
+
+        fn runTicks(
+            context: anytype,
+            callOriginal: *const fn (is_last_tick: bool, context: @TypeOf(context)) void,
+        ) void {
+            const now = struct {
+                fn call() std.Io.Timestamp {
+                    return std.Io.Clock.awake.now(clock_io);
+                }
+            }.call;
+            var ticks = simulation_override.begin(now());
+            while (true) {
+                cancel_requirements = .{};
+                beforeTick();
+                const is_last_tick = switch (ticks.next(now())) {
+                    .dont_tick => break,
+                    .tick => false,
+                    .last_tick => true,
+                };
+                callOriginal(is_last_tick, context);
+                afterTick();
+                if (is_last_tick) {
+                    break;
+                }
+            }
+            ticks.end(now());
         }
 
         fn onT7ProcessInput(
@@ -361,7 +428,7 @@ test "should call beforeTick, original and afterTick in order when tick function
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .tick = Tick.call });
+    hooks.init(testing.io, &.{ .tick = Tick.call });
     defer hooks.deinit(testing.io);
 
     try testing.expectEqual(0, Tick.times_called);
@@ -395,15 +462,20 @@ test "should call beforeTick, original and afterTick in order when tick function
         var last_param_1: ?u64 = null;
         var last_use_fixed_step: ?sdk.memory.Boolean(.{}) = null;
         var last_delta_time: ?f32 = null;
-        var last_param_4: ?u8 = null;
+        var last_is_last_tick_in_frame: ?sdk.memory.Boolean(.{}) = null;
         var before_tick_times_called: ?usize = null;
         var after_tick_times_called: ?usize = null;
-        fn call(param_1: u64, use_fixed_step: sdk.memory.Boolean(.{}), delta_time: f32, param_4: u8) callconv(.c) void {
+        fn call(
+            param_1: u64,
+            use_fixed_step: sdk.memory.Boolean(.{}),
+            delta_time: f32,
+            is_last_tick_in_frame: sdk.memory.Boolean(.{}),
+        ) callconv(.c) void {
             times_called += 1;
             last_param_1 = param_1;
             last_use_fixed_step = use_fixed_step;
             last_delta_time = delta_time;
-            last_param_4 = param_4;
+            last_is_last_tick_in_frame = is_last_tick_in_frame;
             before_tick_times_called = BeforeTick.times_called;
             after_tick_times_called = AfterTick.times_called;
         }
@@ -412,22 +484,222 @@ test "should call beforeTick, original and afterTick in order when tick function
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .tick = Tick.call });
+    hooks.init(testing.io, &.{ .tick = Tick.call });
     defer hooks.deinit(testing.io);
 
     try testing.expectEqual(0, Tick.times_called);
     try testing.expectEqual(0, BeforeTick.times_called);
     try testing.expectEqual(0, AfterTick.times_called);
-    Tick.call(2, .false, 0.25, 5);
+    Tick.call(2, .false, 0.25, .true);
     try testing.expectEqual(1, Tick.times_called);
     try testing.expectEqual(2, Tick.last_param_1);
     try testing.expectEqual(.false, Tick.last_use_fixed_step);
     try testing.expectEqual(0.25, Tick.last_delta_time);
-    try testing.expectEqual(5, Tick.last_param_4);
+    try testing.expectEqual(.true, Tick.last_is_last_tick_in_frame);
     try testing.expectEqual(1, BeforeTick.times_called);
     try testing.expectEqual(1, AfterTick.times_called);
     try testing.expectEqual(1, Tick.before_tick_times_called);
     try testing.expectEqual(0, Tick.after_tick_times_called);
+}
+
+test "should run ticks until the simulation override stops allowing them in T7" {
+    const AfterTick = struct {
+        var times_called: usize = 0;
+        fn call() void {
+            times_called += 1;
+        }
+    };
+    const BeforeTick = struct {
+        var times_called: usize = 0;
+        var simulation_override: ?*game.SimulationOverride = null;
+        fn call() void {
+            times_called += 1;
+            simulation_override.?.mode = .{ .fast = .{ .max_ticks = 3 - AfterTick.times_called } };
+        }
+    };
+    const Tick = struct {
+        var times_called: usize = 0;
+        var last_use_fixed_step: ?sdk.memory.Boolean(.{}) = null;
+        var last_delta_time: ?f32 = null;
+        fn call(use_fixed_step: sdk.memory.Boolean(.{}), delta_time: f32) callconv(.c) void {
+            times_called += 1;
+            last_use_fixed_step = use_fixed_step;
+            last_delta_time = delta_time;
+        }
+    };
+    const hooks = Hooks(.t7, BeforeTick.call, AfterTick.call);
+
+    try sdk.memory.hooking.init();
+    defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
+    hooks.init(testing.io, &.{ .tick = Tick.call });
+    defer hooks.deinit(testing.io);
+
+    BeforeTick.simulation_override = &hooks.simulation_override;
+    hooks.simulation_override = .{ .frame_time_target = 10 * std.time.ns_per_s };
+    hooks.simulation_override.markNewFrame();
+    Tick.call(.true, 0.25);
+    try testing.expectEqual(3, Tick.times_called);
+    try testing.expectEqual(.true, Tick.last_use_fixed_step);
+    try testing.expectEqual(0.25, Tick.last_delta_time);
+    try testing.expectEqual(3, BeforeTick.times_called);
+    try testing.expectEqual(3, AfterTick.times_called);
+}
+
+test "should run ticks until the simulation override stops allowing them and mark only the last tick in T8" {
+    const AfterTick = struct {
+        var times_called: usize = 0;
+        fn call() void {
+            times_called += 1;
+        }
+    };
+    const BeforeTick = struct {
+        var simulation_override: ?*game.SimulationOverride = null;
+        fn call() void {
+            simulation_override.?.mode = .{ .fast = .{ .max_ticks = 3 - AfterTick.times_called } };
+        }
+    };
+    const Tick = struct {
+        var times_called: usize = 0;
+        var is_last_tick_in_frame_values: [3]?sdk.memory.Boolean(.{}) = .{ null, null, null };
+        var last_param_1: ?u64 = null;
+        var last_use_fixed_step: ?sdk.memory.Boolean(.{}) = null;
+        var last_delta_time: ?f32 = null;
+        fn call(
+            param_1: u64,
+            use_fixed_step: sdk.memory.Boolean(.{}),
+            delta_time: f32,
+            is_last_tick_in_frame: sdk.memory.Boolean(.{}),
+        ) callconv(.c) void {
+            if (times_called < is_last_tick_in_frame_values.len) {
+                is_last_tick_in_frame_values[times_called] = is_last_tick_in_frame;
+            }
+            times_called += 1;
+            last_param_1 = param_1;
+            last_use_fixed_step = use_fixed_step;
+            last_delta_time = delta_time;
+        }
+    };
+    const hooks = Hooks(.t8, BeforeTick.call, AfterTick.call);
+
+    try sdk.memory.hooking.init();
+    defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
+    hooks.init(testing.io, &.{ .tick = Tick.call });
+    defer hooks.deinit(testing.io);
+
+    BeforeTick.simulation_override = &hooks.simulation_override;
+    hooks.simulation_override = .{ .frame_time_target = 10 * std.time.ns_per_s };
+    hooks.simulation_override.markNewFrame();
+    Tick.call(2, .true, 0.25, .true);
+    try testing.expectEqual(3, Tick.times_called);
+    try testing.expectEqual(
+        [3]?sdk.memory.Boolean(.{}){ .false, .false, .true },
+        Tick.is_last_tick_in_frame_values,
+    );
+    try testing.expectEqual(2, Tick.last_param_1);
+    try testing.expectEqual(.true, Tick.last_use_fixed_step);
+    try testing.expectEqual(0.25, Tick.last_delta_time);
+}
+
+test "should call beforeTick but not original and afterTick when simulation is paused" {
+    const BeforeTick = struct {
+        var times_called: usize = 0;
+        fn call() void {
+            times_called += 1;
+        }
+    };
+    const AfterTick = struct {
+        var times_called: usize = 0;
+        fn call() void {
+            times_called += 1;
+        }
+    };
+    const Tick = struct {
+        var times_called: usize = 0;
+        fn call(_: sdk.memory.Boolean(.{}), _: f32) callconv(.c) void {
+            times_called += 1;
+        }
+    };
+    const hooks = Hooks(.t7, BeforeTick.call, AfterTick.call);
+
+    try sdk.memory.hooking.init();
+    defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
+    hooks.init(testing.io, &.{ .tick = Tick.call });
+    defer hooks.deinit(testing.io);
+
+    hooks.simulation_override = .{ .mode = .paused };
+    hooks.simulation_override.markNewFrame();
+    Tick.call(.true, 0.25);
+    try testing.expectEqual(0, Tick.times_called);
+    try testing.expectEqual(1, BeforeTick.times_called);
+    try testing.expectEqual(0, AfterTick.times_called);
+}
+
+test "should stop running ticks when beforeTick pauses the simulation" {
+    const AfterTick = struct {
+        var times_called: usize = 0;
+        fn call() void {
+            times_called += 1;
+        }
+    };
+    const BeforeTick = struct {
+        var times_called: usize = 0;
+        var simulation_override: ?*game.SimulationOverride = null;
+        fn call() void {
+            times_called += 1;
+            if (AfterTick.times_called == 2) {
+                simulation_override.?.mode = .paused;
+            }
+        }
+    };
+    const Tick = struct {
+        var times_called: usize = 0;
+        fn call(_: sdk.memory.Boolean(.{}), _: f32) callconv(.c) void {
+            times_called += 1;
+        }
+    };
+    const hooks = Hooks(.t7, BeforeTick.call, AfterTick.call);
+
+    try sdk.memory.hooking.init();
+    defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
+    hooks.init(testing.io, &.{ .tick = Tick.call });
+    defer hooks.deinit(testing.io);
+
+    BeforeTick.simulation_override = &hooks.simulation_override;
+    hooks.simulation_override = .{
+        .mode = .{ .fast = .{ .max_ticks = 100 } },
+        .frame_time_target = 10 * std.time.ns_per_s,
+    };
+    hooks.simulation_override.markNewFrame();
+    Tick.call(.true, 0.25);
+    try testing.expectEqual(2, Tick.times_called);
+    try testing.expectEqual(3, BeforeTick.times_called);
+    try testing.expectEqual(2, AfterTick.times_called);
+}
+
+test "should run a single tick when the time budget is used up" {
+    const BeforeTick = struct {
+        fn call() void {}
+    };
+    const AfterTick = struct {
+        fn call() void {}
+    };
+    const Tick = struct {
+        var times_called: usize = 0;
+        fn call(_: sdk.memory.Boolean(.{}), _: f32) callconv(.c) void {
+            times_called += 1;
+        }
+    };
+    const hooks = Hooks(.t7, BeforeTick.call, AfterTick.call);
+
+    try sdk.memory.hooking.init();
+    defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
+    hooks.init(testing.io, &.{ .tick = Tick.call });
+    defer hooks.deinit(testing.io);
+
+    hooks.simulation_override = .{ .mode = .{ .fast = .{ .max_ticks = 100 } }, .frame_time_target = 0 };
+    hooks.simulation_override.markNewFrame();
+    Tick.call(.true, 0.25);
+    try testing.expectEqual(1, Tick.times_called);
 }
 
 test "should apply input override correctly in T7" {
@@ -460,7 +732,7 @@ test "should apply input override correctly in T7" {
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .processInput = ProcessInput.call });
+    hooks.init(testing.io, &.{ .processInput = ProcessInput.call });
     defer hooks.deinit(testing.io);
 
     hooks.input_override = .{
@@ -540,7 +812,7 @@ test "should apply input override correctly in T8" {
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .processInput = ProcessInput.call });
+    hooks.init(testing.io, &.{ .processInput = ProcessInput.call });
     defer hooks.deinit(testing.io);
 
     hooks.input_override = .{
@@ -617,7 +889,7 @@ test "should set cancel_requirements and call original when process cancel requi
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .processCancelRequirement = ProcessCancelRequirement.call });
+    hooks.init(testing.io, &.{ .processCancelRequirement = ProcessCancelRequirement.call });
     defer hooks.deinit(testing.io);
 
     try testing.expectEqual(game.CancelRequirements{}, hooks.cancel_requirements);
@@ -692,7 +964,7 @@ test "should reset cancel_requirements when tick function is called in T7" {
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .tick = Tick.call });
+    hooks.init(testing.io, &.{ .tick = Tick.call });
     defer hooks.deinit(testing.io);
 
     hooks.cancel_requirements = .{
@@ -707,7 +979,7 @@ test "should reset cancel_requirements when tick function is called in T7" {
 
 test "should reset cancel_requirements when tick function is called in T8" {
     const Tick = struct {
-        fn call(_: u64, _: sdk.memory.Boolean(.{}), _: f32, _: u8) callconv(.c) void {}
+        fn call(_: u64, _: sdk.memory.Boolean(.{}), _: f32, _: sdk.memory.Boolean(.{})) callconv(.c) void {}
     };
     const BeforeTick = struct {
         fn call() void {}
@@ -719,7 +991,7 @@ test "should reset cancel_requirements when tick function is called in T8" {
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .tick = Tick.call });
+    hooks.init(testing.io, &.{ .tick = Tick.call });
     defer hooks.deinit(testing.io);
 
     hooks.cancel_requirements = .{
@@ -728,7 +1000,7 @@ test "should reset cancel_requirements when tick function is called in T8" {
         .throw_escape_press_1_plus_2 = true,
         .throw_escape_hold = true,
     };
-    Tick.call(2, .true, 0, 5);
+    Tick.call(2, .true, 0, .true);
     try testing.expectEqual(game.CancelRequirements{}, hooks.cancel_requirements);
 }
 
@@ -757,7 +1029,7 @@ test "should set depth_buffer_address to correct value and call original when se
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .setRenderTargets = SetRenderTargets.call });
+    hooks.init(testing.io, &.{ .setRenderTargets = SetRenderTargets.call });
     defer hooks.deinit(testing.io);
 
     const B = extern struct {
@@ -824,7 +1096,7 @@ test "should call original and apply camera override when get view point functio
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .getViewPoint = GetViewPoint.call });
+    hooks.init(testing.io, &.{ .getViewPoint = GetViewPoint.call });
     defer hooks.deinit(testing.io);
 
     const this_value: u8 = 0;
@@ -902,7 +1174,7 @@ test "should call original and apply camera override when get view point functio
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .getViewPoint = GetViewPoint.call });
+    hooks.init(testing.io, &.{ .getViewPoint = GetViewPoint.call });
     defer hooks.deinit(testing.io);
 
     const this_value: u8 = 0;
@@ -974,7 +1246,7 @@ test "should increment battle_generation and call original when tear down battle
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .tearDownBattle = TearDownBattle.call });
+    hooks.init(testing.io, &.{ .tearDownBattle = TearDownBattle.call });
     defer hooks.deinit(testing.io);
 
     try testing.expectEqual(0, hooks.battle_generation);
@@ -1005,7 +1277,7 @@ test "should increment battle_generation and call original when tear down battle
 
     try sdk.memory.hooking.init();
     defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
-    hooks.init(&.{ .tearDownBattle = TearDownBattle.call });
+    hooks.init(testing.io, &.{ .tearDownBattle = TearDownBattle.call });
     defer hooks.deinit(testing.io);
 
     try testing.expectEqual(0, hooks.battle_generation);

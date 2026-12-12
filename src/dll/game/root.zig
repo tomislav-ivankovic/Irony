@@ -34,6 +34,7 @@ pub const Hooks = @import("hooks.zig").Hooks;
 pub const SnapshotId = @import("snapshots.zig").SnapshotId;
 pub const Snapshots = @import("snapshots.zig").Snapshots;
 pub const InputOverride = @import("input_override.zig").InputOverride;
+pub const SimulationOverride = @import("simulation_override.zig").SimulationOverride;
 pub const Memory = @import("memory.zig").Memory;
 pub const Version = @import("types.zig").Version;
 pub const PlayerId = @import("types.zig").PlayerId;
