@@ -10,6 +10,7 @@ pub const TaiControls = struct {
     enable_player_2: bool = true,
     play_only_selection: bool = false,
     repeat: bool = false,
+    fast_simulation: bool = false,
     record_mode: core.TaiRecordingCoordinator.Mode = .do_not_record,
     restore_slot: ?core.SaveStateSlot = null,
 
@@ -32,6 +33,7 @@ pub const TaiControls = struct {
         if (imgui.igIsWindowFocused(imgui.ImGuiFocusedFlags_RootAndChildWindows)) {
             self.handleRepeatShortcut();
             self.handleSelectionShortcut();
+            self.handleFastSimulationShortcut();
         }
         self.clearRestoreSlotWhenEmpty(save_states);
 
@@ -48,6 +50,8 @@ pub const TaiControls = struct {
         self.drawRepeatButton();
         imgui.igSameLine(0, spacing);
         self.drawSelectionButton();
+        imgui.igSameLine(0, spacing);
+        self.drawFastSimulationButton();
 
         self.updateCore(tai, coordinator, selection);
     }
@@ -71,6 +75,7 @@ pub const TaiControls = struct {
             tai_config.length = std.math.maxInt(usize);
         }
         tai_config.repeat = self.repeat;
+        tai_config.fast_simulation = self.fast_simulation;
         tai_config.restore_slot = self.restore_slot;
         coordinator.mode = self.record_mode;
     }
@@ -254,6 +259,35 @@ pub const TaiControls = struct {
             return;
         }
         self.play_only_selection = !self.play_only_selection;
+    }
+
+    fn drawFastSimulationButton(self: *Self) void {
+        const toggled_on = self.fast_simulation;
+        if (toggled_on) {
+            imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_Button, toggled_on_color);
+            imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_ButtonHovered, toggled_on_color);
+            imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_ButtonActive, toggled_on_color);
+        }
+        defer if (toggled_on) {
+            imgui.igPopStyleColor(3);
+        };
+        if (imgui.igButton(" ⏩ ###fast_simulation", .{})) {
+            self.fast_simulation = !self.fast_simulation;
+        }
+        if (imgui.igIsItemHovered(0)) {
+            const tooltip = switch (self.fast_simulation) {
+                false => "Enable Fast Simulation [Ctrl + F]",
+                true => "Disable Fast Simulation [Ctrl + F]",
+            };
+            imgui.igSetTooltip(tooltip);
+        }
+    }
+
+    fn handleFastSimulationShortcut(self: *Self) void {
+        if (!imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_F, window_route)) {
+            return;
+        }
+        self.fast_simulation = !self.fast_simulation;
     }
 };
 
@@ -477,6 +511,48 @@ test "should toggle between selection and whole sequence when selection button i
             try testing.expectEqual(false, tai.play_config.enable_player_2);
             try testing.expectEqual(0, tai.play_config.start_index);
             try testing.expectEqual(std.math.maxInt(usize), tai.play_config.length);
+        }
+    };
+    defer Test.tai.deinit();
+    defer Test.save_states.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should toggle fast simulation when fast simulation button is clicked or Ctrl+F is pressed" {
+    const Test = struct {
+        var tai = core.ToolAssistedInput.init(testing.allocator);
+        var coordinator = core.TaiRecordingCoordinator{};
+        var controls = TaiControls{};
+        var selection = ui.TaiEditor.Selection.initial;
+        var save_states = core.SaveStates(.{}).init(testing.allocator);
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            TaiControls.handleKeybinds(&tai);
+            controls.draw(&tai, &coordinator, &selection, &save_states);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window");
+
+            try testing.expectEqual(false, tai.play_config.fast_simulation);
+            ctx.itemClick("###fast_simulation", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(true, tai.play_config.fast_simulation);
+            ctx.itemClick("###fast_simulation", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(false, tai.play_config.fast_simulation);
+
+            ctx.keyDown(imgui.ImGuiKey_LeftCtrl);
+            try testing.expectEqual(false, tai.play_config.fast_simulation);
+            ctx.keyPress(imgui.ImGuiKey_F, 1);
+            try testing.expectEqual(true, tai.play_config.fast_simulation);
+            ctx.keyPress(imgui.ImGuiKey_F, 1);
+            try testing.expectEqual(false, tai.play_config.fast_simulation);
+            ctx.keyUp(imgui.ImGuiKey_LeftCtrl);
+
+            ctx.keyPress(imgui.ImGuiKey_F, 1);
+            try testing.expectEqual(false, tai.play_config.fast_simulation);
         }
     };
     defer Test.tai.deinit();
