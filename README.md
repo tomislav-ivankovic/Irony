@@ -23,6 +23,10 @@ The application only works with the PC version of both games.
 - Examine health, rage, heat and combo damage frame by frame.
 - Record suspicious replays and examine player inputs frame by frame.
 - Lab hard-to-execute situations, or make choreographies using tool assisted input in practice mode and replays.
+- Save the state of the game and restore it later within the same practice session or replay.
+- Pause the game, advance it frame by frame, slow it down or speed it up in practice mode and replays.
+- Use the saved states as the initial state that the tool assisted inputs are simulated from.
+- Iterate quickly while making tool assisted input choreographies by using fast simulation.
 - Look at situations from any angle using the free look camera.
 - Measure any distance you are interested in using the measure tool.
 
