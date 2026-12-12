@@ -198,10 +198,11 @@ pub const EventBus = struct {
         io: std.Io,
         game_memory: *game.Memory(build_info.game),
         input_override: *game.InputOverride,
+        simulation_override: *game.SimulationOverride,
     ) void {
         _ = io;
         _ = input_override;
-        self.core.beforeTick(game_memory);
+        self.core.beforeTick(game_memory, simulation_override);
     }
 
     pub fn afterTick(

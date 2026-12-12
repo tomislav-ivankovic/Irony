@@ -23,6 +23,7 @@ pub const Core = struct {
     tai_recording_coordinator: core.TaiRecordingCoordinator,
     camera_director: core.CameraDirector,
     save_states: core.SaveStates(.{}),
+    simulation: core.Simulation,
 
     const Self = @This();
 
@@ -40,6 +41,7 @@ pub const Core = struct {
             .tai_recording_coordinator = .{},
             .camera_director = .{},
             .save_states = core.SaveStates(.{}).init(allocator),
+            .simulation = .{},
         };
     }
 
@@ -49,8 +51,18 @@ pub const Core = struct {
         self.tool_assisted_input.deinit();
     }
 
-    pub fn beforeTick(self: *Self, game_memory: *const game.Memory(build_info.game)) void {
-        self.save_states.beforeTick(game_memory, captureSource(game_memory));
+    pub fn beforeTick(
+        self: *Self,
+        game_memory: *const game.Memory(build_info.game),
+        simulation_override: *game.SimulationOverride,
+    ) void {
+        const source = captureSource(game_memory);
+        self.save_states.beforeTick(game_memory, source);
+        if (self.tool_assisted_input.takeFastSimulationRequest()) |frames| {
+            self.simulation.requestAdvance(frames, .tool_assisted_input);
+        }
+        const is_tai_playing = self.tool_assisted_input.mode == .play;
+        self.simulation.beforeTick(source, is_tai_playing, simulation_override);
     }
 
     pub fn afterTick(
@@ -75,6 +87,7 @@ pub const Core = struct {
         self.move_detector.detect(&frame);
         self.move_measurer.measure(&frame);
         self.automation.processFrame(io, &settings.automation, &self.controller, &frame);
+        self.simulation.processFrame();
         self.tool_assisted_input.processFrame(input_override, frame.source, &self.save_states);
         self.controller.processFrame(&frame, context, processFrame);
         self.tai_recording_coordinator.processFrame(&self.tool_assisted_input, &self.controller);
@@ -96,6 +109,7 @@ pub const Core = struct {
         self.controller.update(delta_time, context, processFrame);
         const source = if (game_memory_maybe) |game_memory| captureSource(game_memory) else null;
         self.save_states.update(game_memory_maybe, source);
+        self.simulation.update(source);
         self.camera_director.update(source, camera_override, self.controller.getCurrentFrame());
     }
 

@@ -414,7 +414,7 @@ pub fn main() void {
             .before_tick => {
                 if (event_bus) |*bus| {
                     const game_memory = memory_search_task.join();
-                    bus.beforeTick(io, game_memory, &game_hooks.input_override);
+                    bus.beforeTick(io, game_memory, &game_hooks.input_override, &game_hooks.simulation_override);
                 }
             },
             .after_tick => {

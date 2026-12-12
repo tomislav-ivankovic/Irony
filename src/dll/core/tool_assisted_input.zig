@@ -24,6 +24,7 @@ pub const ToolAssistedInput = struct {
         pub const Play = struct {
             current_index: usize,
             restore_slot: ?core.SaveStateSlot,
+            is_fast_simulation_requested: bool,
         };
     };
     pub const PlayConfig = struct {
@@ -32,6 +33,7 @@ pub const ToolAssistedInput = struct {
         enable_player_1: bool = true,
         enable_player_2: bool = true,
         repeat: bool = false,
+        fast_simulation: bool = false,
         restore_slot: ?core.SaveStateSlot = null,
     };
 
@@ -70,7 +72,7 @@ pub const ToolAssistedInput = struct {
             },
             .play => |*mode| {
                 const config = &self.play_config;
-                const end_index = @min(config.start_index +| config.length, self.sequence.items.len);
+                const end_index = self.getEndIndex();
                 if (mode.current_index >= end_index) {
                     if (config.repeat) {
                         mode.current_index = config.start_index;
@@ -121,19 +123,21 @@ pub const ToolAssistedInput = struct {
         }
         const config = &self.play_config;
         std.log.info(
-            "Playing tool assisted inputs. (start: {}, length: {?}, player 1: {}, player 2: {}, repeat: {}, restore: {s})",
+            "Playing tool assisted inputs. (start: {}, length: {?}, player 1: {}, player 2: {}, repeat: {}, fast simulation: {}, restore: {s})",
             .{
                 config.start_index,
                 if (config.length == std.math.maxInt(usize)) null else config.length,
                 config.enable_player_1,
                 config.enable_player_2,
                 config.repeat,
+                config.fast_simulation,
                 if (config.restore_slot) |slot| slot.getName() else "none",
             },
         );
         self.mode = .{ .play = .{
             .current_index = config.start_index,
             .restore_slot = config.restore_slot,
+            .is_fast_simulation_requested = config.fast_simulation,
         } };
     }
 
@@ -142,6 +146,25 @@ pub const ToolAssistedInput = struct {
             std.log.info("Stopped playing tool assisted inputs.", .{});
         }
         self.mode = .idle;
+    }
+
+    // Returns the number of frames to simulate fast, only once after play is called with fast simulation enabled.
+    // The frames last until the frame produced by the last input of the sequence. Repeating simulates one pass fast.
+    pub fn takeFastSimulationRequest(self: *Self) ?usize {
+        const mode = switch (self.mode) {
+            .idle => return null,
+            .play => |*mode| mode,
+        };
+        if (!mode.is_fast_simulation_requested) {
+            return null;
+        }
+        mode.is_fast_simulation_requested = false;
+        // The next frame applies the input at current_index. The frame after the last input's tick is the result.
+        return self.getEndIndex() -| mode.current_index + 1;
+    }
+
+    fn getEndIndex(self: *const Self) usize {
+        return @min(self.play_config.start_index +| self.play_config.length, self.sequence.items.len);
     }
 
     fn isAllowed(source_maybe: ?model.Source) bool {
@@ -498,4 +521,36 @@ test "should not request restoring the restore slot when it is empty" {
     input.processFrame(&input_override, .practice, &save_states);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(null, save_states.pending_request);
+}
+
+test "should request fast simulation until the frame after the last input only once when playing with fast simulation" {
+    var input_override = game.InputOverride{};
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
+
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_2 = true } });
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_3 = true } });
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_4 = true } });
+
+    try testing.expectEqual(null, input.takeFastSimulationRequest());
+
+    input.play_config.fast_simulation = false;
+    input.play();
+    try testing.expectEqual(null, input.takeFastSimulationRequest());
+    input.stop();
+
+    input.play_config.fast_simulation = true;
+    input.play_config.start_index = 1;
+    input.play_config.length = 2;
+    input.play();
+    try testing.expectEqual(3, input.takeFastSimulationRequest());
+    try testing.expectEqual(null, input.takeFastSimulationRequest());
+    input.stop();
+
+    input.play();
+    input.processFrame(&input_override, .practice, &save_states);
+    try testing.expectEqual(2, input.takeFastSimulationRequest());
 }
