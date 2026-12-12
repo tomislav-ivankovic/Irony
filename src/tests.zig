@@ -161,6 +161,7 @@ test {
     _ = @import("dll/ui/save_states_window.zig");
     _ = @import("dll/ui/settings_window.zig");
     _ = @import("dll/ui/shapes.zig");
+    _ = @import("dll/ui/simulation_window.zig");
     _ = @import("dll/ui/skeletons.zig");
     _ = @import("dll/ui/stage.zig");
     _ = @import("dll/ui/tai_controls.zig");

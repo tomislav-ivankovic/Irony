@@ -45,6 +45,7 @@ pub const VoidShapes = @import("shapes.zig").VoidShapes;
 pub const testing_shapes = @import("shapes.zig").testing_shapes;
 pub const TestingShapes = @import("shapes.zig").TestingShapes;
 pub const SaveStatesWindow = @import("save_states_window.zig").SaveStatesWindow;
+pub const SimulationWindow = @import("simulation_window.zig").SimulationWindow;
 pub const drawSkeletons = @import("skeletons.zig").drawSkeletons;
 pub const SettingsWindow = @import("settings_window.zig").SettingsWindow;
 pub const Ui = @import("ui.zig").Ui;

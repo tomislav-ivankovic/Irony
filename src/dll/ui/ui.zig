@@ -16,6 +16,7 @@ pub const Ui = struct {
     settings_window: ui.SettingsWindow,
     tai_window: ui.TaiWindow,
     save_states_window: ui.SaveStatesWindow,
+    simulation_window: ui.SimulationWindow,
     details_window: ui.DetailsWindow,
     logs_window: ui.LogsWindow,
     game_memory_window: ui.GameMemoryWindow,
@@ -33,6 +34,7 @@ pub const Ui = struct {
             .settings_window = .init(allocator),
             .tai_window = .init(allocator),
             .save_states_window = .{},
+            .simulation_window = .{},
             .details_window = .{},
             .logs_window = .{},
             .game_memory_window = .{},
@@ -73,6 +75,7 @@ pub const Ui = struct {
         tai: *core.ToolAssistedInput,
         tai_coordinator: *core.TaiRecordingCoordinator,
         save_states: *core.SaveStates(.{}),
+        simulation: *core.Simulation,
         latest_version: ui.LatestVersion,
         memory_usage: usize,
     ) void {
@@ -112,6 +115,7 @@ pub const Ui = struct {
         ui.TaiWindow.handleKeybinds(tai);
         ui.handleCameraShortcuts(camera_director);
         ui.SaveStatesWindow.handleShortcuts(save_states);
+        self.simulation_window.handleShortcuts(simulation);
         self.free_look_camera.processInput(camera_director, delta_time, &settings.free_look_camera);
 
         if (!self.is_open) {
@@ -133,6 +137,7 @@ pub const Ui = struct {
         self.settings_window.draw(io, settings);
         self.tai_window.draw(controller, tai, tai_coordinator, save_states);
         self.save_states_window.draw(save_states);
+        self.simulation_window.draw(simulation);
         self.details_window.draw(&self.main_window.details, &settings.details);
         self.logs_window.draw(dll.buffer_logger);
         self.game_memory_window.draw(build_info.game, game_memory);

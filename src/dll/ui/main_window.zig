@@ -218,6 +218,10 @@ pub const MainWindow = struct {
             &ui_instance.save_states_window.is_open,
         );
         handleWindowToggleShortcut(
+            imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_G,
+            &ui_instance.simulation_window.is_open,
+        );
+        handleWindowToggleShortcut(
             imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D,
             &ui_instance.details_window.is_open,
         );
@@ -240,6 +244,10 @@ pub const MainWindow = struct {
         if (imgui.igMenuItem_Bool(ui.SaveStatesWindow.name, "Ctrl + L", false, true)) {
             ui_instance.save_states_window.is_open = true;
             imgui.igSetWindowFocus_Str(ui.SaveStatesWindow.name);
+        }
+        if (imgui.igMenuItem_Bool(ui.SimulationWindow.name, "Ctrl + G", false, true)) {
+            ui_instance.simulation_window.is_open = true;
+            imgui.igSetWindowFocus_Str(ui.SimulationWindow.name);
         }
         if (imgui.igMenuItem_Bool(ui.DetailsWindow.name, "Ctrl + D", false, true)) {
             ui_instance.details_window.is_open = true;
@@ -463,6 +471,10 @@ test "should open windows when window menu items are clicked" {
             ctx.menuClick("Window/Save States");
             try testing.expectEqual(true, ui_instance.save_states_window.is_open);
 
+            try testing.expectEqual(false, ui_instance.simulation_window.is_open);
+            ctx.menuClick("Window/Simulation");
+            try testing.expectEqual(true, ui_instance.simulation_window.is_open);
+
             try testing.expectEqual(false, ui_instance.details_window.is_open);
             ctx.menuClick("Window/Details");
             try testing.expectEqual(true, ui_instance.details_window.is_open);
@@ -572,6 +584,12 @@ test "should toggle windows when window keyboard shortcuts are pressed" {
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
             try testing.expectEqual(false, ui_instance.save_states_window.is_open);
 
+            try testing.expectEqual(false, ui_instance.simulation_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_G, 1);
+            try testing.expectEqual(true, ui_instance.simulation_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_G, 1);
+            try testing.expectEqual(false, ui_instance.simulation_window.is_open);
+
             try testing.expectEqual(false, ui_instance.details_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
             try testing.expectEqual(true, ui_instance.details_window.is_open);
@@ -632,6 +650,12 @@ test "should toggle windows when window keyboard shortcuts are pressed while mai
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
             try testing.expectEqual(false, ui_instance.save_states_window.is_open);
 
+            try testing.expectEqual(false, ui_instance.simulation_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_G, 1);
+            try testing.expectEqual(true, ui_instance.simulation_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_G, 1);
+            try testing.expectEqual(false, ui_instance.simulation_window.is_open);
+
             try testing.expectEqual(false, ui_instance.details_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
             try testing.expectEqual(true, ui_instance.details_window.is_open);
@@ -688,6 +712,8 @@ test "should not toggle windows when window keyboard shortcuts are pressed while
             try testing.expectEqual(false, ui_instance.tai_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
             try testing.expectEqual(false, ui_instance.save_states_window.is_open);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_G, 1);
+            try testing.expectEqual(false, ui_instance.simulation_window.is_open);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
             try testing.expectEqual(false, ui_instance.details_window.is_open);
 

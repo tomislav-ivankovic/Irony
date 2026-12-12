@@ -252,6 +252,7 @@ pub const EventBus = struct {
             &self.core.tool_assisted_input,
             &self.core.tai_recording_coordinator,
             &self.core.save_states,
+            &self.core.simulation,
             latest_version,
             memory_usage,
         );
