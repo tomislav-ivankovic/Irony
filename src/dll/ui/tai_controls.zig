@@ -590,7 +590,7 @@ test "should set restore slot of play config when restore slot dropdown is used"
     };
     defer Test.tai.deinit();
     defer Test.save_states.deinit();
-    Test.save_states.states.set(.slot_2, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_2, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -623,7 +623,7 @@ test "restore slot dropdown should show the state type of every slot and disable
     };
     defer Test.tai.deinit();
     defer Test.save_states.deinit();
-    Test.save_states.states.set(.slot_5, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_5, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -651,7 +651,7 @@ test "should fall back to don't restore when the selected restore slot becomes e
     };
     defer Test.tai.deinit();
     defer Test.save_states.deinit();
-    Test.save_states.states.set(.slot_9, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_9, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }

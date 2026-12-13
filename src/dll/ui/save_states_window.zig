@@ -286,7 +286,7 @@ test "should draw the type of the saved state or empty in every row" {
     };
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
-    Test.save_states.states.set(.slot_2, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_2, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -316,7 +316,7 @@ test "should draw pending snapshot or pending restore instead of the state of th
     };
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
-    Test.save_states.states.set(.slot_4, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_4, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -367,7 +367,7 @@ test "should request restoring the slot when restore is clicked" {
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
     Test.save_states.is_allowed = true;
-    Test.save_states.states.set(.slot_6, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_6, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -389,7 +389,7 @@ test "should clear the slot when clear slot is clicked" {
     };
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
-    Test.save_states.states.set(.slot_7, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_7, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -436,7 +436,7 @@ test "restore and take snapshot should do nothing on the row with the pending re
                 core.SaveStateRequest{ .slot = .slot_2, .action = .take_snapshot },
                 save_states.pending_request,
             );
-            try testing.expectEqual(core.SaveState{ .snapshot = 0 }, save_states.states.get(.slot_2));
+            try testing.expectEqual(core.SaveState{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } }, save_states.states.get(.slot_2));
 
             save_states.request(.{ .slot = .slot_2, .action = .restore });
             ctx.itemClick("slot_2/###take_snapshot", imgui.ImGuiMouseButton_Left, 0);
@@ -449,7 +449,7 @@ test "restore and take snapshot should do nothing on the row with the pending re
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
     Test.save_states.is_allowed = true;
-    Test.save_states.states.set(.slot_2, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_2, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -491,12 +491,12 @@ test "should cancel the pending request when cancel request is clicked" {
             ctx.setRef("//" ++ SaveStatesWindow.name ++ "/table");
             ctx.itemClick("slot_3/###cancel_request", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(null, save_states.pending_request);
-            try testing.expectEqual(core.SaveState{ .snapshot = 0 }, save_states.states.get(.slot_3));
+            try testing.expectEqual(core.SaveState{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } }, save_states.states.get(.slot_3));
         }
     };
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
-    Test.save_states.states.set(.slot_3, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_3, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     Test.save_states.request(.{ .slot = .slot_3, .action = .restore });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
@@ -526,8 +526,8 @@ test "should request restoring the slot when its number key is pressed" {
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
     Test.save_states.is_allowed = true;
-    Test.save_states.states.set(.slot_1, .{ .snapshot = 0 });
-    Test.save_states.states.set(.slot_10, .{ .snapshot = 1 });
+    Test.save_states.states.set(.slot_1, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
+    Test.save_states.states.set(.slot_10, .{ .snapshot = .{ .id = 1, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -607,7 +607,7 @@ test "shortcuts should do nothing for the slot with the pending request" {
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
     Test.save_states.is_allowed = true;
-    Test.save_states.states.set(.slot_4, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_4, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -640,7 +640,7 @@ test "shortcuts should do nothing while a modal popup is open" {
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
     Test.save_states.is_allowed = true;
-    Test.save_states.states.set(.slot_5, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_5, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -665,7 +665,7 @@ test "restore and take snapshot should be disabled when save states are not allo
     };
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
-    Test.save_states.states.set(.slot_1, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_1, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     Test.save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
@@ -687,7 +687,7 @@ test "shortcuts should do nothing when save states are not allowed" {
     };
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
-    Test.save_states.states.set(.slot_1, .{ .snapshot = 0 });
+    Test.save_states.states.set(.slot_1, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }

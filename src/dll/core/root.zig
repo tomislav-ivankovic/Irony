@@ -3,6 +3,7 @@ pub const Automation = @import("automation.zig").Automation;
 pub const CameraDirector = @import("camera_director.zig").CameraDirector;
 pub const Controller = @import("controller.zig").Controller;
 pub const Core = @import("core.zig").Core;
+pub const FramePipeline = @import("frame_pipeline.zig").FramePipeline;
 pub const HitDetector = @import("hit_detector.zig").HitDetector;
 pub const MoveMeasurer = @import("move_measurer.zig").MoveMeasurer;
 pub const MoveDetector = @import("move_detector.zig").MoveDetector;

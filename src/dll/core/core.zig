@@ -7,16 +7,8 @@ const model = @import("../model/root.zig");
 
 pub const Core = struct {
     frame_detector: game.FrameDetector,
-    capturer: game.Capturer(build_info.game),
-    throw_escape_detector: core.ThrowEscapeDetector(.{
-        .one_plus_two_mode = switch (build_info.game) {
-            .t7 => .strict,
-            .t8 => .forgiving,
-        },
-    }),
-    hit_detector: core.HitDetector,
-    move_detector: core.MoveDetector,
-    move_measurer: core.MoveMeasurer,
+    frame_pipeline: core.FramePipeline,
+    previous_frame_pipeline: core.FramePipeline,
     automation: core.Automation(.{}),
     tool_assisted_input: core.ToolAssistedInput,
     controller: core.Controller,
@@ -30,11 +22,8 @@ pub const Core = struct {
     pub fn init(allocator: std.mem.Allocator) Self {
         return .{
             .frame_detector = .{},
-            .capturer = .{},
-            .throw_escape_detector = .{},
-            .hit_detector = .{},
-            .move_detector = .{},
-            .move_measurer = .{},
+            .frame_pipeline = .{},
+            .previous_frame_pipeline = .{},
             .automation = .{},
             .tool_assisted_input = core.ToolAssistedInput.init(allocator),
             .controller = core.Controller.init(allocator),
@@ -57,7 +46,17 @@ pub const Core = struct {
         simulation_override: *game.SimulationOverride,
     ) void {
         const source = captureSource(game_memory);
-        self.save_states.beforeTick(game_memory, source);
+        const restored_snapshot = self.save_states.beforeTick(
+            game_memory,
+            source,
+            &self.frame_pipeline,
+            &self.previous_frame_pipeline,
+        );
+        if (restored_snapshot) |snapshot| {
+            self.frame_pipeline = snapshot.frame_pipeline;
+            self.previous_frame_pipeline = snapshot.previous_frame_pipeline;
+            self.frame_detector = .{}; // Makes sure the restored frame gets captured again.
+        }
         if (self.tool_assisted_input.takeFastSimulationRequest()) |frames| {
             self.simulation.requestAdvance(frames, .tool_assisted_input);
         }
@@ -82,13 +81,14 @@ pub const Core = struct {
         if (!self.frame_detector.detect(build_info.game, game_memory)) {
             return;
         }
-        var frame = self.capturer.captureFrame(game_memory);
-        self.throw_escape_detector.detect(&frame);
-        self.hit_detector.detect(&frame);
-        self.move_detector.detect(&frame);
-        self.move_measurer.measure(&frame);
+        if (did_tick) {
+            self.previous_frame_pipeline = self.frame_pipeline;
+        } else {
+            self.frame_pipeline = self.previous_frame_pipeline;
+        }
+        var frame = self.frame_pipeline.captureFrame(game_memory);
         self.automation.processFrame(io, &settings.automation, &self.controller, &frame);
-        if (did_tick) { // False when a save state is restored during paused simulation.
+        if (did_tick) { // Don't progress TAI when a save state is restored while simulation is paused.
             self.simulation.processFrame();
             self.tool_assisted_input.processFrame(input_override, frame.source, &self.save_states);
         }

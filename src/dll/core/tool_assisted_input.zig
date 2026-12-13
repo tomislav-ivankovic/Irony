@@ -458,7 +458,7 @@ test "should request restoring the restore slot together with the first input wh
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
-    save_states.states.set(.slot_3, .{ .snapshot = 0 });
+    save_states.states.set(.slot_3, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
 
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_2 = true } });
@@ -486,7 +486,7 @@ test "should request restoring the restore slot only once when repeating" {
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
-    save_states.states.set(.slot_1, .{ .snapshot = 0 });
+    save_states.states.set(.slot_1, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
 
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
 

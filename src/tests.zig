@@ -92,6 +92,7 @@ test {
     _ = @import("dll/core/camera_director.zig");
     _ = @import("dll/core/controller.zig");
     _ = @import("dll/core/core.zig");
+    _ = @import("dll/core/frame_pipeline.zig");
     _ = @import("dll/core/hit_detector.zig");
     _ = @import("dll/core/move_detector.zig");
     _ = @import("dll/core/move_measurer.zig");
