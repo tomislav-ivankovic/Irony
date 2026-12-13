@@ -73,6 +73,7 @@ test {
     _ = @import("sdk/os/window_procedure.zig");
 
     _ = @import("sdk/ui/allocator.zig");
+    _ = @import("sdk/ui/backend.zig");
     _ = @import("sdk/ui/context.zig"); // Make sure this test gets executed before UI testing context is initialized.
     _ = @import("sdk/ui/testing_context.zig"); // First test using UI testing context.
     _ = @import("sdk/ui/data.zig");
@@ -110,6 +111,7 @@ test {
     _ = @import("dll/game/snapshots.zig");
     _ = @import("dll/game/types.zig");
 
+    _ = @import("dll/model/camera.zig");
     _ = @import("dll/model/floor_gimmicks.zig");
     _ = @import("dll/model/frame.zig");
     _ = @import("dll/model/hit_lines.zig");
