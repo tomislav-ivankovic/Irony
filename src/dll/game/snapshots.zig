@@ -9,6 +9,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
     return struct {
         allocator: std.mem.Allocator,
         functions: Functions,
+        character_visuals: CharacterVisuals,
         ring_size: usize,
         snapshot_size: usize,
         ring: ?[]align(16) u8 = null,
@@ -25,6 +26,16 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
             saveSnapshot: *const game.SaveSnapshotFunction(game_id),
             loadSnapshot: *const game.LoadSnapshotFunction,
             destructSnapshot: *const game.DestructSnapshotFunction,
+        };
+        const CharacterVisuals = switch (game_id) {
+            .t7 => struct {
+                getA: ?*const game.GetCharacterVisualFunction,
+                getB: ?*const game.GetCharacterVisualFunction,
+                update: ?*const game.UpdateCharacterVisualFunction,
+            },
+            .t8 => struct {
+                tick_owner: sdk.memory.Proxy(game.TickOwner),
+            },
         };
         const Slot = struct {
             memory: []align(16) u8,
@@ -73,6 +84,14 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
                         sdk.misc.error_context.new("The destruct snapshot function was not found.", .{});
                         return error.FunctionNotFound;
                     },
+                },
+                .character_visuals = switch (game_id) {
+                    .t7 => .{
+                        .getA = functions.getCharacterVisualA,
+                        .getB = functions.getCharacterVisualB,
+                        .update = functions.updateCharacterVisual,
+                    },
+                    .t8 => .{ .tick_owner = game_memory.tick_owner },
                 },
                 .ring_size = ring_size,
                 .snapshot_size = game_memory.snapshot_size orelse {
@@ -127,6 +146,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
             };
             std.log.debug("Loading snapshot {}...", .{id});
             self.functions.loadSnapshot(ringPointer(self.ring.?), snapshotPointer(slot.memory));
+            self.refreshCharacterVisuals();
             std.log.debug("Snapshot loaded.", .{});
         }
 
@@ -170,6 +190,28 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
                 self.ring = null;
             }
             std.log.info("Snapshots invalidated.", .{});
+        }
+
+        fn refreshCharacterVisuals(self: *const Self) void {
+            switch (game_id) {
+                .t7 => {
+                    const getA = self.character_visuals.getA orelse return;
+                    const getB = self.character_visuals.getB orelse return;
+                    const update = self.character_visuals.update orelse return;
+                    for (0..2) |player_index| {
+                        if (getA(@intCast(player_index))) |visual| {
+                            update(visual);
+                        }
+                        if (getB(@intCast(player_index))) |visual| {
+                            update(visual);
+                        }
+                    }
+                },
+                .t8 => {
+                    const tick_owner = self.character_visuals.tick_owner.toMutablePointer() orelse return;
+                    tick_owner.has_ticked_this_frame = .true;
+                },
+            }
         }
 
         fn findFreeSlot(self: *const Self) ?usize {
@@ -257,6 +299,7 @@ const MockGame = struct {
         save: struct { ring: *game.SnapshotRing, snapshot: *align(16) game.Snapshot },
         load: struct { ring: *game.SnapshotRing, snapshot: *align(16) const game.Snapshot },
         destruct_snapshot: *align(16) game.Snapshot,
+        update_character_visual: *game.CharacterVisual,
     };
 
     var calls: sdk.misc.BoundedArray(128, Call, undefined, false) = .empty;
@@ -302,6 +345,43 @@ const MockGame = struct {
 
     fn destructSnapshot(snapshot: *align(16) game.Snapshot) callconv(.c) void {
         record(.{ .destruct_snapshot = snapshot });
+    }
+
+    var character_visuals_a: [2]u8 = .{ 0, 0 };
+    var character_visuals_b: [2]u8 = .{ 0, 0 };
+
+    fn getCharacterVisualA(player_index: u32) callconv(.c) ?*game.CharacterVisual {
+        return @ptrCast(&character_visuals_a[player_index]);
+    }
+
+    fn getCharacterVisualB(player_index: u32) callconv(.c) ?*game.CharacterVisual {
+        return @ptrCast(&character_visuals_b[player_index]);
+    }
+
+    fn updateCharacterVisual(visual: *game.CharacterVisual) callconv(.c) void {
+        record(.{ .update_character_visual = visual });
+    }
+
+    fn saveT7(ring: *game.SnapshotRing, snapshot: *align(16) game.Snapshot) callconv(.c) void {
+        record(.{ .save = .{ .ring = ring, .snapshot = snapshot } });
+    }
+
+    fn t7Memory() game.Memory(.t7) {
+        return .testingInit(.{
+            .snapshot_ring_size = 0x38,
+            .snapshot_size = 0x100,
+            .functions = .{
+                .constructSnapshotRing = constructRing,
+                .constructSnapshot = constructSnapshot,
+                .allocateSnapshotBuffers = allocateBuffers,
+                .saveSnapshot = saveT7,
+                .loadSnapshot = load,
+                .destructSnapshot = destructSnapshot,
+                .getCharacterVisualA = getCharacterVisualA,
+                .getCharacterVisualB = getCharacterVisualB,
+                .updateCharacterVisual = updateCharacterVisual,
+            },
+        });
     }
 
     fn memory() game.Memory(.t8) {
@@ -442,6 +522,40 @@ test "load should load the snapshot that was saved with the same ID" {
     MockGame.reset();
     try snapshots.load(0, id_1);
     try MockGame.expectCalls(&.{.{ .load = .{ .ring = ring, .snapshot = snapshot_1 } }});
+}
+
+test "load should update the A and B character visuals of both players after loading in T7" {
+    MockGame.reset();
+    const game_memory = MockGame.t7Memory();
+    var snapshots = try Snapshots(.t7, 8).init(testing.allocator, &game_memory);
+    defer snapshots.deinit();
+
+    const id = try snapshots.save(0);
+    const ring = try MockGame.argument(.construct_ring, 0);
+    const snapshot = try MockGame.argument(.construct_snapshot, 1);
+    MockGame.reset();
+    try snapshots.load(0, id);
+    try MockGame.expectCalls(&.{
+        .{ .load = .{ .ring = ring, .snapshot = snapshot } },
+        .{ .update_character_visual = @ptrCast(&MockGame.character_visuals_a[0]) },
+        .{ .update_character_visual = @ptrCast(&MockGame.character_visuals_b[0]) },
+        .{ .update_character_visual = @ptrCast(&MockGame.character_visuals_a[1]) },
+        .{ .update_character_visual = @ptrCast(&MockGame.character_visuals_b[1]) },
+    });
+}
+
+test "load should mark the tick owner as ticked this frame in T8" {
+    MockGame.reset();
+    var tick_owner = game.TickOwner{ .has_ticked_this_frame = .false };
+    var game_memory = MockGame.memory();
+    game_memory.tick_owner = .fromPointer(&tick_owner);
+    var snapshots = try Snapshots(.t8, 8).init(testing.allocator, &game_memory);
+    defer snapshots.deinit();
+
+    const id = try snapshots.save(0);
+    try testing.expectEqual(.false, tick_owner.has_ticked_this_frame);
+    try snapshots.load(0, id);
+    try testing.expectEqual(.true, tick_owner.has_ticked_this_frame);
 }
 
 test "load should fail when the snapshot was discarded" {

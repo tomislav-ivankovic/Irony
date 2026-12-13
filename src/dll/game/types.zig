@@ -972,6 +972,11 @@ pub const CinematicController = sdk.memory.StructWithOffsets(null, &.{
     field(0x90, "is_blending_back", Bool, &.false),
 });
 
+// T8 only
+pub const TickOwner = sdk.memory.StructWithOffsets(null, &.{
+    field(0x59, "has_ticked_this_frame", Bool, &.false),
+});
+
 pub fn DepthBuffer(comptime game_id: build_info.Game) type {
     return switch (game_id) {
         .t7 => w32.ID3D11Texture2D,
@@ -1359,10 +1364,18 @@ pub const SnapshotRingVirtualTable = extern struct {
 
 pub const Snapshot = opaque {};
 
+// T7
+pub const CharacterVisual = opaque {};
+
 pub fn TickFunction(comptime game_id: build_info.Game) type {
     return switch (game_id) {
         .t7 => fn (use_fixed_step: Bool, delta_time: f32) callconv(.c) void,
-        .t8 => fn (param_1: u64, use_fixed_step: Bool, delta_time: f32, is_last_tick_in_frame: Bool) callconv(.c) void,
+        .t8 => fn (
+            owner: Pointer(TickOwner),
+            use_fixed_step: Bool,
+            delta_time: f32,
+            is_last_tick_in_frame: Bool,
+        ) callconv(.c) void,
     };
 }
 
@@ -1461,3 +1474,9 @@ pub const LoadSnapshotFunction = fn (ring: *SnapshotRing, snapshot: *align(16) c
 
 // Does not free the snapshot itself.
 pub const DestructSnapshotFunction = fn (snapshot: *align(16) Snapshot) callconv(.c) void;
+
+// T7
+pub const GetCharacterVisualFunction = fn (player_index: u32) callconv(.c) ?*CharacterVisual;
+
+// T7
+pub const UpdateCharacterVisualFunction = fn (visual: *CharacterVisual) callconv(.c) void;

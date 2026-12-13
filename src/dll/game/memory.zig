@@ -18,6 +18,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
         replay_mode: Proxy(game.ReplayMode),
         camera_manager: Proxy(game.CameraManager(game_id)),
         cinematic_controller: Proxy(game.CinematicController),
+        tick_owner: Proxy(game.TickOwner),
         depth_buffer: Proxy(game.DepthBuffer(game_id)),
         original_view_info: Pointer(game.ViewInfo(game_id)),
         overridden_view_info: Pointer(game.ViewInfo(game_id)),
@@ -51,6 +52,9 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 saveSnapshot: ?*const game.SaveSnapshotFunction(.t7) = null,
                 loadSnapshot: ?*const game.LoadSnapshotFunction = null,
                 destructSnapshot: ?*const game.DestructSnapshotFunction = null,
+                getCharacterVisualA: ?*const game.GetCharacterVisualFunction = null,
+                getCharacterVisualB: ?*const game.GetCharacterVisualFunction = null,
+                updateCharacterVisual: ?*const game.UpdateCharacterVisualFunction = null,
             },
             .t8 => struct {
                 tick: ?*const game.TickFunction(.t8) = null,
@@ -170,6 +174,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     0x0,
                 }),
                 .cinematic_controller = .fromPointer(null), // Doesn't exist in T7.
+                .tick_owner = .fromPointer(null), // Doesn't exist in T7.
                 .depth_buffer = proxy("depth_buffer", game.DepthBuffer(.t7), .{
                     relativeOffset(i32, add(0x3, pattern(
                         cache,
@@ -290,6 +295,21 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                             "48 69 FB ?? ?? ?? ?? 48 03 FA 48 85 DB 74 ?? 90 48 81 EF ?? ?? ?? ?? 48 8B CF E8",
                         ))),
                     ),
+                    .getCharacterVisualA = functionPointer(
+                        "getCharacterVisualA",
+                        game.GetCharacterVisualFunction,
+                        relativeOffset(i32, add(-0x20, pattern(cache, "7C ?? 40 38 3D"))),
+                    ),
+                    .getCharacterVisualB = functionPointer(
+                        "getCharacterVisualB",
+                        game.GetCharacterVisualFunction,
+                        relativeOffset(i32, add(-0x11, pattern(cache, "7C ?? 40 38 3D"))),
+                    ),
+                    .updateCharacterVisual = functionPointer(
+                        "updateCharacterVisual",
+                        game.UpdateCharacterVisualFunction,
+                        relativeOffset(i32, add(-0x18, pattern(cache, "7C ?? 40 38 3D"))),
+                    ),
                 },
             };
         }
@@ -359,6 +379,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     0x20,
                     0x0,
                 }),
+                .tick_owner = proxy("tick_owner", game.TickOwner, .{ @intFromPtr(&game_hooks.tick_owner_address), 0x0 }),
                 .depth_buffer = proxy("depth_buffer", game.DepthBuffer(.t8), .{
                     @intFromPtr(&game_hooks.depth_buffer_address),
                     0x0,
@@ -512,6 +533,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             replay_mode: ?*const game.ReplayMode = null,
             camera_manager: ?*const game.CameraManager(game_id) = null,
             cinematic_controller: ?*const game.CinematicController = null,
+            tick_owner: ?*const game.TickOwner = null,
             depth_buffer: ?*const game.DepthBuffer(game_id) = null,
             original_view_info: ?*const game.ViewInfo(game_id) = null,
             overridden_view_info: ?*const game.ViewInfo(game_id) = null,
@@ -554,6 +576,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 .replay_mode = .fromPointer(params.replay_mode),
                 .camera_manager = .fromPointer(params.camera_manager),
                 .cinematic_controller = .fromPointer(params.cinematic_controller),
+                .tick_owner = .fromPointer(params.tick_owner),
                 .depth_buffer = .fromPointer(params.depth_buffer),
                 .original_view_info = .fromPointer(params.original_view_info),
                 .overridden_view_info = .fromPointer(params.overridden_view_info),

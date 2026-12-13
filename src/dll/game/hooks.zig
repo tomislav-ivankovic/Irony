@@ -19,6 +19,7 @@ pub fn Hooks(
         pub var last_overridden_view_info: game.ViewInfo(game_id) = .{};
         pub var battle_generation: u64 = 0;
         pub var simulation_override: game.SimulationOverride = .{};
+        pub var tick_owner_address: usize = 0;
         var clock_io: std.Io = undefined;
 
         const tick_hook = sdk.memory.Hook(game.TickFunction(game_id), switch (game_id) {
@@ -225,13 +226,13 @@ pub fn Hooks(
         }
 
         fn onT8Tick(
-            param_1: u64,
+            owner: sdk.memory.Pointer(game.TickOwner),
             use_fixed_step: sdk.memory.Boolean(.{}),
             delta_time: f32,
             is_last_tick_in_frame: sdk.memory.Boolean(.{}),
         ) callconv(.c) void {
             const Arguments = struct {
-                param_1: u64,
+                owner: sdk.memory.Pointer(game.TickOwner),
                 use_fixed_step: sdk.memory.Boolean(.{}),
                 delta_time: f32,
                 is_last_tick_in_frame: sdk.memory.Boolean(.{}),
@@ -243,7 +244,7 @@ pub fn Hooks(
                         false => .false,
                     };
                     tick_hook.original.?(
-                        arguments.param_1,
+                        arguments.owner,
                         arguments.use_fixed_step,
                         arguments.delta_time,
                         is_last_tick_in_frame_value,
@@ -251,11 +252,12 @@ pub fn Hooks(
                 }
             }.call;
             const arguments = Arguments{
-                .param_1 = param_1,
+                .owner = owner,
                 .use_fixed_step = use_fixed_step,
                 .delta_time = delta_time,
                 .is_last_tick_in_frame = is_last_tick_in_frame,
             };
+            tick_owner_address = owner.address;
             runTicks(&arguments, callOriginal);
         }
 
@@ -467,20 +469,20 @@ test "should call beforeTick, original and afterTick in order when tick function
     };
     const Tick = struct {
         var times_called: usize = 0;
-        var last_param_1: ?u64 = null;
+        var last_owner: ?sdk.memory.Pointer(game.TickOwner) = null;
         var last_use_fixed_step: ?sdk.memory.Boolean(.{}) = null;
         var last_delta_time: ?f32 = null;
         var last_is_last_tick_in_frame: ?sdk.memory.Boolean(.{}) = null;
         var before_tick_times_called: ?usize = null;
         var after_tick_times_called: ?usize = null;
         fn call(
-            param_1: u64,
+            owner: sdk.memory.Pointer(game.TickOwner),
             use_fixed_step: sdk.memory.Boolean(.{}),
             delta_time: f32,
             is_last_tick_in_frame: sdk.memory.Boolean(.{}),
         ) callconv(.c) void {
             times_called += 1;
-            last_param_1 = param_1;
+            last_owner = owner;
             last_use_fixed_step = use_fixed_step;
             last_delta_time = delta_time;
             last_is_last_tick_in_frame = is_last_tick_in_frame;
@@ -498,9 +500,9 @@ test "should call beforeTick, original and afterTick in order when tick function
     try testing.expectEqual(0, Tick.times_called);
     try testing.expectEqual(0, BeforeTick.times_called);
     try testing.expectEqual(0, AfterTick.times_called);
-    Tick.call(2, .false, 0.25, .true);
+    Tick.call(.{ .address = 2 }, .false, 0.25, .true);
     try testing.expectEqual(1, Tick.times_called);
-    try testing.expectEqual(2, Tick.last_param_1);
+    try testing.expectEqual(sdk.memory.Pointer(game.TickOwner){ .address = 2 }, Tick.last_owner);
     try testing.expectEqual(.false, Tick.last_use_fixed_step);
     try testing.expectEqual(0.25, Tick.last_delta_time);
     try testing.expectEqual(.true, Tick.last_is_last_tick_in_frame);
@@ -570,11 +572,11 @@ test "should run ticks until the simulation override stops allowing them and mar
     const Tick = struct {
         var times_called: usize = 0;
         var is_last_tick_in_frame_values: [3]?sdk.memory.Boolean(.{}) = .{ null, null, null };
-        var last_param_1: ?u64 = null;
+        var last_owner: ?sdk.memory.Pointer(game.TickOwner) = null;
         var last_use_fixed_step: ?sdk.memory.Boolean(.{}) = null;
         var last_delta_time: ?f32 = null;
         fn call(
-            param_1: u64,
+            owner: sdk.memory.Pointer(game.TickOwner),
             use_fixed_step: sdk.memory.Boolean(.{}),
             delta_time: f32,
             is_last_tick_in_frame: sdk.memory.Boolean(.{}),
@@ -583,7 +585,7 @@ test "should run ticks until the simulation override stops allowing them and mar
                 is_last_tick_in_frame_values[times_called] = is_last_tick_in_frame;
             }
             times_called += 1;
-            last_param_1 = param_1;
+            last_owner = owner;
             last_use_fixed_step = use_fixed_step;
             last_delta_time = delta_time;
         }
@@ -598,13 +600,13 @@ test "should run ticks until the simulation override stops allowing them and mar
     BeforeTick.simulation_override = &hooks.simulation_override;
     hooks.simulation_override = .{ .frame_time_target = 10 * std.time.ns_per_s };
     hooks.simulation_override.markNewFrame();
-    Tick.call(2, .true, 0.25, .true);
+    Tick.call(.{ .address = 2 }, .true, 0.25, .true);
     try testing.expectEqual(3, Tick.times_called);
     try testing.expectEqual(
         [3]?sdk.memory.Boolean(.{}){ .false, .false, .true },
         Tick.is_last_tick_in_frame_values,
     );
-    try testing.expectEqual(2, Tick.last_param_1);
+    try testing.expectEqual(sdk.memory.Pointer(game.TickOwner){ .address = 2 }, Tick.last_owner);
     try testing.expectEqual(.true, Tick.last_use_fixed_step);
     try testing.expectEqual(0.25, Tick.last_delta_time);
 }
@@ -691,6 +693,32 @@ test "should stop running ticks when beforeTick pauses the simulation" {
     try testing.expectEqual(3, BeforeTick.times_called);
     try testing.expectEqual(3, AfterTick.times_called);
     try testing.expectEqual([3]?bool{ true, true, false }, AfterTick.did_tick_values);
+}
+
+test "should set tick_owner_address to the owner the tick function is called with in T8" {
+    const BeforeTick = struct {
+        fn call() void {}
+    };
+    const AfterTick = struct {
+        fn call(_: bool) void {}
+    };
+    const Tick = struct {
+        fn call(
+            _: sdk.memory.Pointer(game.TickOwner),
+            _: sdk.memory.Boolean(.{}),
+            _: f32,
+            _: sdk.memory.Boolean(.{}),
+        ) callconv(.c) void {}
+    };
+    const hooks = Hooks(.t8, BeforeTick.call, AfterTick.call);
+
+    try sdk.memory.hooking.init();
+    defer sdk.memory.hooking.deinit() catch @panic("Failed to de-initialize hooking.");
+    hooks.init(testing.io, &.{ .tick = Tick.call });
+    defer hooks.deinit(testing.io);
+
+    Tick.call(.{ .address = 123 }, .true, 0.25, .true);
+    try testing.expectEqual(123, hooks.tick_owner_address);
 }
 
 test "should run a single tick when the time budget is used up" {
@@ -996,7 +1024,12 @@ test "should reset cancel_requirements when tick function is called in T7" {
 
 test "should reset cancel_requirements when tick function is called in T8" {
     const Tick = struct {
-        fn call(_: u64, _: sdk.memory.Boolean(.{}), _: f32, _: sdk.memory.Boolean(.{})) callconv(.c) void {}
+        fn call(
+            _: sdk.memory.Pointer(game.TickOwner),
+            _: sdk.memory.Boolean(.{}),
+            _: f32,
+            _: sdk.memory.Boolean(.{}),
+        ) callconv(.c) void {}
     };
     const BeforeTick = struct {
         fn call() void {}
@@ -1017,7 +1050,7 @@ test "should reset cancel_requirements when tick function is called in T8" {
         .throw_escape_press_1_plus_2 = true,
         .throw_escape_hold = true,
     };
-    Tick.call(2, .true, 0, .true);
+    Tick.call(.{ .address = 2 }, .true, 0, .true);
     try testing.expectEqual(game.CancelRequirements{}, hooks.cancel_requirements);
 }
 
