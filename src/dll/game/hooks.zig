@@ -8,7 +8,7 @@ const game = @import("root.zig");
 pub fn Hooks(
     comptime game_id: build_info.Game,
     comptime beforeTick: *const fn () void,
-    comptime afterTick: *const fn () void,
+    comptime afterTick: *const fn (did_tick: bool) void,
 ) type {
     return struct {
         pub var input_override: game.InputOverride = .{};
@@ -273,12 +273,15 @@ pub fn Hooks(
                 cancel_requirements = .{};
                 beforeTick();
                 const is_last_tick = switch (ticks.next(now())) {
-                    .dont_tick => break,
+                    .dont_tick => {
+                        afterTick(false);
+                        break;
+                    },
                     .tick => false,
                     .last_tick => true,
                 };
                 callOriginal(is_last_tick, context);
-                afterTick();
+                afterTick(true);
                 if (is_last_tick) {
                     break;
                 }
@@ -406,8 +409,10 @@ test "should call beforeTick, original and afterTick in order when tick function
     };
     const AfterTick = struct {
         var times_called: usize = 0;
-        fn call() void {
+        var last_did_tick: ?bool = null;
+        fn call(did_tick: bool) void {
             times_called += 1;
+            last_did_tick = did_tick;
         }
     };
     const Tick = struct {
@@ -440,6 +445,7 @@ test "should call beforeTick, original and afterTick in order when tick function
     try testing.expectEqual(0.25, Tick.last_delta_time);
     try testing.expectEqual(1, BeforeTick.times_called);
     try testing.expectEqual(1, AfterTick.times_called);
+    try testing.expectEqual(true, AfterTick.last_did_tick);
     try testing.expectEqual(1, Tick.before_tick_times_called);
     try testing.expectEqual(0, Tick.after_tick_times_called);
 }
@@ -453,8 +459,10 @@ test "should call beforeTick, original and afterTick in order when tick function
     };
     const AfterTick = struct {
         var times_called: usize = 0;
-        fn call() void {
+        var last_did_tick: ?bool = null;
+        fn call(did_tick: bool) void {
             times_called += 1;
+            last_did_tick = did_tick;
         }
     };
     const Tick = struct {
@@ -498,6 +506,7 @@ test "should call beforeTick, original and afterTick in order when tick function
     try testing.expectEqual(.true, Tick.last_is_last_tick_in_frame);
     try testing.expectEqual(1, BeforeTick.times_called);
     try testing.expectEqual(1, AfterTick.times_called);
+    try testing.expectEqual(true, AfterTick.last_did_tick);
     try testing.expectEqual(1, Tick.before_tick_times_called);
     try testing.expectEqual(0, Tick.after_tick_times_called);
 }
@@ -505,7 +514,7 @@ test "should call beforeTick, original and afterTick in order when tick function
 test "should run ticks until the simulation override stops allowing them in T7" {
     const AfterTick = struct {
         var times_called: usize = 0;
-        fn call() void {
+        fn call(_: bool) void {
             times_called += 1;
         }
     };
@@ -548,7 +557,7 @@ test "should run ticks until the simulation override stops allowing them in T7" 
 test "should run ticks until the simulation override stops allowing them and mark only the last tick in T8" {
     const AfterTick = struct {
         var times_called: usize = 0;
-        fn call() void {
+        fn call(_: bool) void {
             times_called += 1;
         }
     };
@@ -600,7 +609,7 @@ test "should run ticks until the simulation override stops allowing them and mar
     try testing.expectEqual(0.25, Tick.last_delta_time);
 }
 
-test "should call beforeTick but not original and afterTick when simulation is paused" {
+test "should call beforeTick and afterTick without ticking but not original when simulation is paused" {
     const BeforeTick = struct {
         var times_called: usize = 0;
         fn call() void {
@@ -609,8 +618,10 @@ test "should call beforeTick but not original and afterTick when simulation is p
     };
     const AfterTick = struct {
         var times_called: usize = 0;
-        fn call() void {
+        var last_did_tick: ?bool = null;
+        fn call(did_tick: bool) void {
             times_called += 1;
+            last_did_tick = did_tick;
         }
     };
     const Tick = struct {
@@ -631,13 +642,18 @@ test "should call beforeTick but not original and afterTick when simulation is p
     Tick.call(.true, 0.25);
     try testing.expectEqual(0, Tick.times_called);
     try testing.expectEqual(1, BeforeTick.times_called);
-    try testing.expectEqual(0, AfterTick.times_called);
+    try testing.expectEqual(1, AfterTick.times_called);
+    try testing.expectEqual(false, AfterTick.last_did_tick);
 }
 
 test "should stop running ticks when beforeTick pauses the simulation" {
     const AfterTick = struct {
+        var did_tick_values: [3]?bool = .{ null, null, null };
         var times_called: usize = 0;
-        fn call() void {
+        fn call(did_tick: bool) void {
+            if (times_called < did_tick_values.len) {
+                did_tick_values[times_called] = did_tick;
+            }
             times_called += 1;
         }
     };
@@ -673,7 +689,8 @@ test "should stop running ticks when beforeTick pauses the simulation" {
     Tick.call(.true, 0.25);
     try testing.expectEqual(2, Tick.times_called);
     try testing.expectEqual(3, BeforeTick.times_called);
-    try testing.expectEqual(2, AfterTick.times_called);
+    try testing.expectEqual(3, AfterTick.times_called);
+    try testing.expectEqual([3]?bool{ true, true, false }, AfterTick.did_tick_values);
 }
 
 test "should run a single tick when the time budget is used up" {
@@ -681,7 +698,7 @@ test "should run a single tick when the time budget is used up" {
         fn call() void {}
     };
     const AfterTick = struct {
-        fn call() void {}
+        fn call(_: bool) void {}
     };
     const Tick = struct {
         var times_called: usize = 0;
@@ -726,7 +743,7 @@ test "should apply input override correctly in T7" {
         fn call() void {}
     };
     const AfterTick = struct {
-        fn call() void {}
+        fn call(_: bool) void {}
     };
     const hooks = Hooks(.t7, BeforeTick.call, AfterTick.call);
 
@@ -806,7 +823,7 @@ test "should apply input override correctly in T8" {
         fn call() void {}
     };
     const AfterTick = struct {
-        fn call() void {}
+        fn call(_: bool) void {}
     };
     const hooks = Hooks(.t8, BeforeTick.call, AfterTick.call);
 
@@ -883,7 +900,7 @@ test "should set cancel_requirements and call original when process cancel requi
         fn call() void {}
     };
     const AfterTick = struct {
-        fn call() void {}
+        fn call(_: bool) void {}
     };
     const hooks = Hooks(.t8, BeforeTick.call, AfterTick.call);
 
@@ -958,7 +975,7 @@ test "should reset cancel_requirements when tick function is called in T7" {
         fn call() void {}
     };
     const AfterTick = struct {
-        fn call() void {}
+        fn call(_: bool) void {}
     };
     const hooks = Hooks(.t7, BeforeTick.call, AfterTick.call);
 
@@ -985,7 +1002,7 @@ test "should reset cancel_requirements when tick function is called in T8" {
         fn call() void {}
     };
     const AfterTick = struct {
-        fn call() void {}
+        fn call(_: bool) void {}
     };
     const hooks = Hooks(.t8, BeforeTick.call, AfterTick.call);
 
@@ -1023,7 +1040,7 @@ test "should set depth_buffer_address to correct value and call original when se
         fn call() void {}
     };
     const AfterTick = struct {
-        fn call() void {}
+        fn call(_: bool) void {}
     };
     const hooks = Hooks(.t8, BeforeTick.call, AfterTick.call);
 
@@ -1090,7 +1107,7 @@ test "should call original and apply camera override when get view point functio
         fn call() void {}
     };
     const AfterTick = struct {
-        fn call() void {}
+        fn call(_: bool) void {}
     };
     const hooks = Hooks(.t7, BeforeTick.call, AfterTick.call);
 
@@ -1168,7 +1185,7 @@ test "should call original and apply camera override when get view point functio
         fn call() void {}
     };
     const AfterTick = struct {
-        fn call() void {}
+        fn call(_: bool) void {}
     };
     const hooks = Hooks(.t8, BeforeTick.call, AfterTick.call);
 
@@ -1240,7 +1257,7 @@ test "should increment battle_generation and call original when tear down battle
         fn call() void {}
     };
     const AfterTick = struct {
-        fn call() void {}
+        fn call(_: bool) void {}
     };
     const hooks = Hooks(.t7, BeforeTick.call, AfterTick.call);
 
@@ -1271,7 +1288,7 @@ test "should increment battle_generation and call original when tear down battle
         fn call() void {}
     };
     const AfterTick = struct {
-        fn call() void {}
+        fn call(_: bool) void {}
     };
     const hooks = Hooks(.t8, BeforeTick.call, AfterTick.call);
 

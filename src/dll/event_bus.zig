@@ -210,10 +210,11 @@ pub const EventBus = struct {
         io: std.Io,
         game_memory: *game.Memory(build_info.game),
         input_override: *game.InputOverride,
+        did_tick: bool,
     ) void {
         game_memory.updateAddresses();
         const settings = self.settings_task.peek() orelse return;
-        self.core.afterTick(io, settings, game_memory, input_override, self, processFrame);
+        self.core.afterTick(io, settings, game_memory, input_override, did_tick, self, processFrame);
     }
 
     pub fn draw(

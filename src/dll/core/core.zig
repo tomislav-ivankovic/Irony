@@ -71,6 +71,7 @@ pub const Core = struct {
         settings: *const model.Settings,
         game_memory: *const game.Memory(build_info.game),
         input_override: *game.InputOverride,
+        did_tick: bool,
         context: anytype,
         processFrame: *const fn (
             context: @TypeOf(context),
@@ -87,8 +88,10 @@ pub const Core = struct {
         self.move_detector.detect(&frame);
         self.move_measurer.measure(&frame);
         self.automation.processFrame(io, &settings.automation, &self.controller, &frame);
-        self.simulation.processFrame();
-        self.tool_assisted_input.processFrame(input_override, frame.source, &self.save_states);
+        if (did_tick) { // False when a save state is restored during paused simulation.
+            self.simulation.processFrame();
+            self.tool_assisted_input.processFrame(input_override, frame.source, &self.save_states);
+        }
         self.controller.processFrame(&frame, context, processFrame);
         self.tai_recording_coordinator.processFrame(&self.tool_assisted_input, &self.controller);
     }

@@ -29,7 +29,7 @@ const MemorySearchTask = sdk.misc.Task(dll.game.Memory(build_info.game));
 const Event = union(enum) {
     present: dx.HostContext,
     before_tick: void,
-    after_tick: void,
+    after_tick: bool,
     before_resize: dx.HostContext,
     after_resize: dx.HostContext,
     shut_down: void,
@@ -417,10 +417,10 @@ pub fn main() void {
                     bus.beforeTick(io, game_memory, &game_hooks.input_override, &game_hooks.simulation_override);
                 }
             },
-            .after_tick => {
+            .after_tick => |did_tick| {
                 if (event_bus) |*bus| {
                     const game_memory = memory_search_task.join();
-                    bus.afterTick(io, game_memory, &game_hooks.input_override);
+                    bus.afterTick(io, game_memory, &game_hooks.input_override, did_tick);
                 }
             },
             .before_resize => |*host_context| {
@@ -547,8 +547,8 @@ fn beforeTick() void {
     sendEvent(&.before_tick);
 }
 
-fn afterTick() void {
-    sendEvent(&.after_tick);
+fn afterTick(did_tick: bool) void {
+    sendEvent(&.{ .after_tick = did_tick });
 }
 
 fn beforeResize(context: dx.HostContext) void {
