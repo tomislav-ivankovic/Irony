@@ -4,6 +4,7 @@ const imgui = @import("imgui");
 const build_info = @import("build_info");
 const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
+const game = @import("../game/root.zig");
 const model = @import("../model/root.zig");
 const rendering = @import("../rendering/root.zig");
 const ui = @import("root.zig");
@@ -32,10 +33,11 @@ pub const MainWindow = struct {
         settings: *const model.Settings,
         frame: *const model.Frame,
         previous_frame: ?*const model.Frame,
+        catalog: ?*const game.Catalog,
     ) void {
         self.match_bar.processFrame(&settings.match_bar, frame);
         self.view.processFrame(settings, frame);
-        self.details.processFrame(&settings.details, frame, previous_frame);
+        self.details.processFrame(&settings.details, frame, previous_frame, catalog);
     }
 
     pub fn update(self: *Self, io: std.Io, delta_time: f32, controller: *core.Controller) void {

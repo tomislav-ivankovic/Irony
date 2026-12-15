@@ -1,7 +1,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const imgui = @import("imgui");
+const build_info = @import("build_info");
 const sdk = @import("../../sdk/root.zig");
+const game = @import("../game/root.zig");
 const model = @import("../model/root.zig");
 
 pub const Details = struct {
@@ -80,12 +82,12 @@ pub const Details = struct {
         null,
         drawU32,
     ) = .{},
-    stage_id: Row(
-        "Stage ID",
-        "ID of the stage players are currently playing on.",
-        u32,
+    stage: Row(
+        "Stage",
+        "Stage that players are currently playing on.",
+        EntityIdName,
         null,
-        drawU32,
+        drawEntityIdName,
     ) = .{},
     player_name: Row(
         "Player Name",
@@ -161,12 +163,12 @@ pub const Details = struct {
         null,
         drawHeat,
     ) = .{},
-    character_id: Row(
-        "Character ID",
-        "ID of the character that the player is currently playing.",
-        u32,
+    character: Row(
+        "Character",
+        "Character that the player is currently playing.",
+        EntityIdName,
         null,
-        drawU32,
+        drawEntityIdName,
     ) = .{},
     animation_id: Row(
         "Animation ID",
@@ -809,6 +811,7 @@ pub const Details = struct {
         settings: *const model.DetailsSettings,
         frame: *const model.Frame,
         previous_frame: ?*const model.Frame,
+        catalog: ?*const game.Catalog,
     ) void {
         const id_1 = getColumnPlayerId(frame, settings.column_1);
         const id_2 = getColumnPlayerId(frame, settings.column_2);
@@ -824,7 +827,8 @@ pub const Details = struct {
         self.match_phase.processFrame(s, frame.match_phase, frame.match_phase);
         self.frames_since_round_start.processFrame(s, frame.frames_since_round_start, frame.frames_since_round_start);
         self.frames_left_in_round.processFrame(s, frame.frames_left_in_round, frame.frames_left_in_round);
-        self.stage_id.processFrame(s, frame.stage_id, frame.stage_id);
+        const stage = findEntityIdName(frame, frame.stage_id, catalog, game.Catalog.findStage);
+        self.stage.processFrame(s, stage, stage);
         self.player_name.processFrame(s, c1.name, c2.name);
         self.rounds_won.processFrame(s, c1.rounds_won, c2.rounds_won);
         self.rounds_needed_to_win.processFrame(s, frame.rounds_needed_to_win, frame.rounds_needed_to_win);
@@ -834,7 +838,11 @@ pub const Details = struct {
         self.max_health.processFrame(s, c1.max_health, c2.max_health);
         self.rage.processFrame(s, c1.rage, c2.rage);
         self.heat.processFrame(s, c1.heat, c2.heat);
-        self.character_id.processFrame(s, c1.character_id, c2.character_id);
+        self.character.processFrame(
+            s,
+            findEntityIdName(frame, c1.character_id, catalog, game.Catalog.findCharacter),
+            findEntityIdName(frame, c2.character_id, catalog, game.Catalog.findCharacter),
+        );
         self.animation_id.processFrame(s, c1.animation_id, c2.animation_id);
         self.animation_frame.processFrame(s, c1.animation_frame, c2.animation_frame);
         self.animation_total_frames.processFrame(s, c1.animation_total_frames, c2.animation_total_frames);
@@ -1146,6 +1154,41 @@ const error_string = "error";
 
 fn drawYesNo(value: bool, alpha: f32) void {
     const text = if (value) "Yes" else "No";
+    drawText(text, alpha);
+}
+
+const EntityIdName = struct {
+    id: u32 = 0,
+    name: game.Catalog.Entity.Name = .empty,
+};
+
+fn findEntityIdName(
+    frame: *const model.Frame,
+    id_maybe: ?u32,
+    catalog_maybe: ?*const game.Catalog,
+    comptime findEntity: fn (catalog: *const game.Catalog, id: u32) ?*const game.Catalog.Entity,
+) ?EntityIdName {
+    const id = id_maybe orelse return null;
+    const frame_game = frame.game orelse return .{ .id = id };
+    const host_game: model.Game = switch (build_info.game) {
+        .t7 => .t7,
+        .t8 => .t8,
+    };
+    if (frame_game != host_game) {
+        return .{ .id = id };
+    }
+    const catalog = catalog_maybe orelse return .{ .id = id };
+    const entity = findEntity(catalog, id) orelse return .{ .id = id };
+    return .{ .id = id, .name = entity.name };
+}
+
+fn drawEntityIdName(value: EntityIdName, alpha: f32) void {
+    var buffer: [string_buffer_size]u8 = undefined;
+    const name = value.name.asSlice();
+    const text = switch (name.len) {
+        0 => std.mem.printSentinel(&buffer, "ID: {}", .{value.id}, 0),
+        else => std.mem.printSentinel(&buffer, "{s} (ID: {})", .{ name, value.id }, 0),
+    } catch error_string;
     drawText(text, alpha);
 }
 
@@ -1904,42 +1947,42 @@ test "should draw data in correct columns based on settings" {
 
             settings.column_1 = .player_1;
             settings.column_2 = .player_2;
-            details.processFrame(&settings, &frame, null);
+            details.processFrame(&settings, &frame, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1");
             try ctx.expectItemExists("cell_2/2");
 
             settings.column_1 = .player_2;
             settings.column_2 = .player_1;
-            details.processFrame(&settings, &frame, null);
+            details.processFrame(&settings, &frame, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/2");
             try ctx.expectItemExists("cell_2/1");
 
             settings.column_1 = .left_player;
             settings.column_2 = .right_player;
-            details.processFrame(&settings, &frame, null);
+            details.processFrame(&settings, &frame, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/2");
             try ctx.expectItemExists("cell_2/1");
 
             settings.column_1 = .right_player;
             settings.column_2 = .left_player;
-            details.processFrame(&settings, &frame, null);
+            details.processFrame(&settings, &frame, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1");
             try ctx.expectItemExists("cell_2/2");
 
             settings.column_1 = .main_player;
             settings.column_2 = .secondary_player;
-            details.processFrame(&settings, &frame, null);
+            details.processFrame(&settings, &frame, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1");
             try ctx.expectItemExists("cell_2/2");
 
             settings.column_1 = .secondary_player;
             settings.column_2 = .main_player;
-            details.processFrame(&settings, &frame, null);
+            details.processFrame(&settings, &frame, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/2");
             try ctx.expectItemExists("cell_2/1");
@@ -1971,7 +2014,7 @@ test "should put text into clipboard when clicking text" {
                 .left_player_id = .player_2,
                 .main_player_id = .player_1,
             };
-            details.processFrame(&settings, &frame, null);
+            details.processFrame(&settings, &frame, null, null);
             sdk.ui.toasts.update(100);
             ctx.setRef("Window/table");
 
@@ -2022,7 +2065,7 @@ test "should slowly fade out from last present value to null or empty value" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .attack_type = .high },
                 .{ .attack_type = .mid },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/High");
             try ctx.expectItemExists("cell_2/Mid");
@@ -2030,7 +2073,7 @@ test "should slowly fade out from last present value to null or empty value" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .attack_type = null },
                 .{ .attack_type = .not_attack },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/High");
             try ctx.expectItemExists("cell_2/Mid");
@@ -2068,7 +2111,7 @@ test "should not draw row when row is disabled in settings" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .attack_type = .high },
                 .{ .attack_type = .mid },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("table/Attack Type");
             try ctx.expectItemExists("table/Attack Type/cell_1/High");
@@ -2100,17 +2143,17 @@ test "should draw irony version correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Irony Version");
 
-            details.processFrame(&settings, &.{ .irony_version = null }, null);
+            details.processFrame(&settings, &.{ .irony_version = null }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &.{ .irony_version = .comptimeParse("1.23.45") }, null);
+            details.processFrame(&settings, &.{ .irony_version = .comptimeParse("1.23.45") }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1.23.45");
             try ctx.expectItemExists("cell_2/1.23.45");
 
-            details.processFrame(&settings, &.{ .irony_version = .comptimeParse("98.76.54-SNAPSHOT") }, null);
+            details.processFrame(&settings, &.{ .irony_version = .comptimeParse("98.76.54-SNAPSHOT") }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/98.76.54-SNAPSHOT");
             try ctx.expectItemExists("cell_2/98.76.54-SNAPSHOT");
@@ -2135,17 +2178,17 @@ test "should draw game correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Game");
 
-            details.processFrame(&settings, &.{ .game = null }, null);
+            details.processFrame(&settings, &.{ .game = null }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &.{ .game = .t7 }, null);
+            details.processFrame(&settings, &.{ .game = .t7 }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/T7");
             try ctx.expectItemExists("cell_2/T7");
 
-            details.processFrame(&settings, &.{ .game = .t8 }, null);
+            details.processFrame(&settings, &.{ .game = .t8 }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/T8");
             try ctx.expectItemExists("cell_2/T8");
@@ -2170,12 +2213,12 @@ test "should draw game version correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Game Version");
 
-            details.processFrame(&settings, &.{ .game_version = .empty }, null);
+            details.processFrame(&settings, &.{ .game_version = .empty }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &.{ .game_version = .fromSliceTrimmed("12.34.56") }, null);
+            details.processFrame(&settings, &.{ .game_version = .fromSliceTrimmed("12.34.56") }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/12.34.56");
             try ctx.expectItemExists("cell_2/12.34.56");
@@ -2200,27 +2243,27 @@ test "should draw source correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Source");
 
-            details.processFrame(&settings, &.{ .source = null }, null);
+            details.processFrame(&settings, &.{ .source = null }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &.{ .source = .practice }, null);
+            details.processFrame(&settings, &.{ .source = .practice }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Practice");
             try ctx.expectItemExists("cell_2/Practice");
 
-            details.processFrame(&settings, &.{ .source = .live_game }, null);
+            details.processFrame(&settings, &.{ .source = .live_game }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Live Game");
             try ctx.expectItemExists("cell_2/Live Game");
 
-            details.processFrame(&settings, &.{ .source = .replay_loading }, null);
+            details.processFrame(&settings, &.{ .source = .replay_loading }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Replay Loading");
             try ctx.expectItemExists("cell_2/Replay Loading");
 
-            details.processFrame(&settings, &.{ .source = .replay_playback }, null);
+            details.processFrame(&settings, &.{ .source = .replay_playback }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Replay Playback");
             try ctx.expectItemExists("cell_2/Replay Playback");
@@ -2245,42 +2288,42 @@ test "should draw match phase correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Match Phase");
 
-            details.processFrame(&settings, &.{ .match_phase = null }, null);
+            details.processFrame(&settings, &.{ .match_phase = null }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &.{ .match_phase = .not_in_a_match }, null);
+            details.processFrame(&settings, &.{ .match_phase = .not_in_a_match }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Not In Match");
             try ctx.expectItemExists("cell_2/Not In Match");
 
-            details.processFrame(&settings, &.{ .match_phase = .intro }, null);
+            details.processFrame(&settings, &.{ .match_phase = .intro }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Intro");
             try ctx.expectItemExists("cell_2/Intro");
 
-            details.processFrame(&settings, &.{ .match_phase = .outro }, null);
+            details.processFrame(&settings, &.{ .match_phase = .outro }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Outro");
             try ctx.expectItemExists("cell_2/Outro");
 
-            details.processFrame(&settings, &.{ .match_phase = .round_start }, null);
+            details.processFrame(&settings, &.{ .match_phase = .round_start }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Round Start");
             try ctx.expectItemExists("cell_2/Round Start");
 
-            details.processFrame(&settings, &.{ .match_phase = .round_end }, null);
+            details.processFrame(&settings, &.{ .match_phase = .round_end }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Round End");
             try ctx.expectItemExists("cell_2/Round End");
 
-            details.processFrame(&settings, &.{ .match_phase = .mid_round }, null);
+            details.processFrame(&settings, &.{ .match_phase = .mid_round }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Mid Round");
             try ctx.expectItemExists("cell_2/Mid Round");
 
-            details.processFrame(&settings, &.{ .match_phase = .in_between_rounds }, null);
+            details.processFrame(&settings, &.{ .match_phase = .in_between_rounds }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/In Between Rounds");
             try ctx.expectItemExists("cell_2/In Between Rounds");
@@ -2305,17 +2348,17 @@ test "should draw frames since round start correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Since Round Start");
 
-            details.processFrame(&settings, &.{ .frames_since_round_start = null }, null);
+            details.processFrame(&settings, &.{ .frames_since_round_start = null }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &.{ .frames_since_round_start = 0 }, null);
+            details.processFrame(&settings, &.{ .frames_since_round_start = 0 }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/0");
             try ctx.expectItemExists("cell_2/0");
 
-            details.processFrame(&settings, &.{ .frames_since_round_start = 123 }, null);
+            details.processFrame(&settings, &.{ .frames_since_round_start = 123 }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/123");
@@ -2340,17 +2383,17 @@ test "should draw frames left in round correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Frames Left In Round");
 
-            details.processFrame(&settings, &.{ .frames_left_in_round = null }, null);
+            details.processFrame(&settings, &.{ .frames_left_in_round = null }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &.{ .frames_left_in_round = 0 }, null);
+            details.processFrame(&settings, &.{ .frames_left_in_round = 0 }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/0");
             try ctx.expectItemExists("cell_2/0");
 
-            details.processFrame(&settings, &.{ .frames_left_in_round = 123 }, null);
+            details.processFrame(&settings, &.{ .frames_left_in_round = 123 }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/123");
@@ -2360,7 +2403,7 @@ test "should draw frames left in round correctly" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
-test "should draw stage id correctly" {
+test "should draw stage correctly" {
     const Test = struct {
         var settings = model.DetailsSettings{ .rows_enabled = .{} };
         var details = Details{};
@@ -2373,22 +2416,46 @@ test "should draw stage id correctly" {
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef("Window/table/Stage ID");
+            ctx.setRef("Window/table/Stage");
+            var stages = game.Catalog.Entities.empty;
+            try stages.append(.{ .id = 1, .name = .fromSliceTrimmed("STAGE 1"), .kind = .regular });
+            try stages.append(.{ .id = 2, .name = .empty, .kind = .special });
+            const catalog = game.Catalog{ .stages = stages };
 
-            details.processFrame(&settings, &.{ .stage_id = null }, null);
+            details.processFrame(&settings, &.{ .game = .t8, .stage_id = null }, null, &catalog);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &.{ .stage_id = 0 }, null);
+            details.processFrame(&settings, &.{ .game = .t8, .stage_id = 1 }, null, &catalog);
             ctx.yield(1);
-            try ctx.expectItemExists("cell_1/0");
-            try ctx.expectItemExists("cell_2/0");
+            try ctx.expectItemExists("cell_1/STAGE 1 (ID: 1)");
+            try ctx.expectItemExists("cell_2/STAGE 1 (ID: 1)");
 
-            details.processFrame(&settings, &.{ .stage_id = 123 }, null);
+            details.processFrame(&settings, &.{ .game = .t8, .stage_id = 2 }, null, &catalog);
             ctx.yield(1);
-            try ctx.expectItemExists("cell_1/123");
-            try ctx.expectItemExists("cell_2/123");
+            try ctx.expectItemExists("cell_1/ID: 2");
+            try ctx.expectItemExists("cell_2/ID: 2");
+
+            details.processFrame(&settings, &.{ .game = .t8, .stage_id = 3 }, null, &catalog);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/ID: 3");
+            try ctx.expectItemExists("cell_2/ID: 3");
+
+            details.processFrame(&settings, &.{ .game = .t7, .stage_id = 1 }, null, &catalog);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/ID: 1");
+            try ctx.expectItemExists("cell_2/ID: 1");
+
+            details.processFrame(&settings, &.{ .game = null, .stage_id = 1 }, null, &catalog);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/ID: 1");
+            try ctx.expectItemExists("cell_2/ID: 1");
+
+            details.processFrame(&settings, &.{ .game = .t8, .stage_id = 1 }, null, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/ID: 1");
+            try ctx.expectItemExists("cell_2/ID: 1");
         }
     };
     const context = try sdk.ui.getTestingContext();
@@ -2413,7 +2480,7 @@ test "should draw player name correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .name = .empty },
                 .{ .name = .fromArray("Player Name".*) },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/Player Name");
@@ -2441,7 +2508,7 @@ test "should draw rounds won correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .rounds_won = null },
                 .{ .rounds_won = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0");
@@ -2449,7 +2516,7 @@ test "should draw rounds won correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .rounds_won = 123 },
                 .{ .rounds_won = 456 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -2474,17 +2541,17 @@ test "should draw rounds needed to win correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Rounds Needed To Win");
 
-            details.processFrame(&settings, &.{ .rounds_needed_to_win = null }, null);
+            details.processFrame(&settings, &.{ .rounds_needed_to_win = null }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &.{ .rounds_needed_to_win = 0 }, null);
+            details.processFrame(&settings, &.{ .rounds_needed_to_win = 0 }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/0");
             try ctx.expectItemExists("cell_2/0");
 
-            details.processFrame(&settings, &.{ .rounds_needed_to_win = 123 }, null);
+            details.processFrame(&settings, &.{ .rounds_needed_to_win = 123 }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/123");
@@ -2512,7 +2579,7 @@ test "should draw health correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .health = null },
                 .{ .health = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0");
@@ -2520,7 +2587,7 @@ test "should draw health correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .health = 123 },
                 .{ .health = 456 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -2548,7 +2615,7 @@ test "should draw recoverable health correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .health = null, .health_recover_limit = null },
                 .{ .health = 100, .health_recover_limit = 100 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0");
@@ -2556,7 +2623,7 @@ test "should draw recoverable health correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .health = 100, .health_recover_limit = 223 },
                 .{ .health = 100, .health_recover_limit = 556 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -2584,7 +2651,7 @@ test "should draw health recover limit correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .health_recover_limit = null },
                 .{ .health_recover_limit = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0");
@@ -2592,7 +2659,7 @@ test "should draw health recover limit correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .health_recover_limit = 123 },
                 .{ .health_recover_limit = 456 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -2620,7 +2687,7 @@ test "should draw max health correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .max_health = null },
                 .{ .max_health = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0");
@@ -2628,7 +2695,7 @@ test "should draw max health correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .max_health = 123 },
                 .{ .max_health = 456 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -2656,7 +2723,7 @@ test "should draw rage correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .rage = null },
                 .{ .rage = .available },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/Available");
@@ -2664,7 +2731,7 @@ test "should draw rage correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .rage = .activated },
                 .{ .rage = .used_up },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Activated");
             try ctx.expectItemExists("cell_2/Used Up");
@@ -2692,7 +2759,7 @@ test "should draw heat correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .heat = null },
                 .{ .heat = .available },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/Available");
@@ -2700,7 +2767,7 @@ test "should draw heat correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .heat = .{ .activated = .{ .gauge = 0.1234567 } } },
                 .{ .heat = .used_up },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Activated: 12.3%");
             try ctx.expectItemExists("cell_2/Used Up");
@@ -2710,7 +2777,7 @@ test "should draw heat correctly" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
-test "should draw character ID correctly" {
+test "should draw character correctly" {
     const Test = struct {
         var settings = model.DetailsSettings{ .rows_enabled = .{} };
         var details = Details{};
@@ -2723,23 +2790,51 @@ test "should draw character ID correctly" {
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef("Window/table/Character ID");
+            ctx.setRef("Window/table/Character");
+            var characters = game.Catalog.Entities.empty;
+            try characters.append(.{ .id = 0, .name = .fromSliceTrimmed("CHARACTER 1"), .kind = .regular });
+            try characters.append(.{ .id = 5, .name = .empty, .kind = .special });
+            const catalog = game.Catalog{ .characters = characters };
 
-            details.processFrame(&settings, &.{ .players = .{
+            details.processFrame(&settings, &.{ .game = .t8, .players = .{
                 .{ .character_id = null },
                 .{ .character_id = 0 },
-            } }, null);
+            } }, null, &catalog);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
-            try ctx.expectItemExists("cell_2/0");
+            try ctx.expectItemExists("cell_2/CHARACTER 1 (ID: 0)");
 
-            details.processFrame(&settings, &.{ .players = .{
-                .{ .character_id = 123 },
-                .{ .character_id = 456 },
-            } }, null);
+            details.processFrame(&settings, &.{ .game = .t8, .players = .{
+                .{ .character_id = 5 },
+                .{ .character_id = 9 },
+            } }, null, &catalog);
             ctx.yield(1);
-            try ctx.expectItemExists("cell_1/123");
-            try ctx.expectItemExists("cell_2/456");
+            try ctx.expectItemExists("cell_1/ID: 5");
+            try ctx.expectItemExists("cell_2/ID: 9");
+
+            details.processFrame(&settings, &.{ .game = .t7, .players = .{
+                .{ .character_id = 0 },
+                .{ .character_id = 0 },
+            } }, null, &catalog);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/ID: 0");
+            try ctx.expectItemExists("cell_2/ID: 0");
+
+            details.processFrame(&settings, &.{ .game = null, .players = .{
+                .{ .character_id = 0 },
+                .{ .character_id = 0 },
+            } }, null, &catalog);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/ID: 0");
+            try ctx.expectItemExists("cell_2/ID: 0");
+
+            details.processFrame(&settings, &.{ .game = .t8, .players = .{
+                .{ .character_id = 0 },
+                .{ .character_id = 0 },
+            } }, null, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/ID: 0");
+            try ctx.expectItemExists("cell_2/ID: 0");
         }
     };
     const context = try sdk.ui.getTestingContext();
@@ -2764,7 +2859,7 @@ test "should draw animation ID correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .animation_id = null },
                 .{ .animation_id = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0");
@@ -2772,7 +2867,7 @@ test "should draw animation ID correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .animation_id = 123 },
                 .{ .animation_id = 456 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -2800,7 +2895,7 @@ test "should draw animation frame correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .animation_frame = null },
                 .{ .animation_frame = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0");
@@ -2808,7 +2903,7 @@ test "should draw animation frame correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .animation_frame = 123 },
                 .{ .animation_frame = 456 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -2836,7 +2931,7 @@ test "should draw animation total frames correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .animation_total_frames = null },
                 .{ .animation_total_frames = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0");
@@ -2844,7 +2939,7 @@ test "should draw animation total frames correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .animation_total_frames = 123 },
                 .{ .animation_total_frames = 456 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -2872,7 +2967,7 @@ test "should draw animation length correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .animation_length = null },
                 .{ .animation_length = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0");
@@ -2880,7 +2975,7 @@ test "should draw animation length correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .animation_length = 123 },
                 .{ .animation_length = 456 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -2908,7 +3003,7 @@ test "should draw move phase correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .move_phase = null },
                 .{ .move_phase = .neutral },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/Neutral");
@@ -2916,7 +3011,7 @@ test "should draw move phase correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .move_phase = .start_up },
                 .{ .move_phase = .active },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Start Up");
             try ctx.expectItemExists("cell_2/Active");
@@ -2924,7 +3019,7 @@ test "should draw move phase correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .move_phase = .active_recovery },
                 .{ .move_phase = .recovery },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Active Recovery");
             try ctx.expectItemExists("cell_2/Recovery");
@@ -2952,7 +3047,7 @@ test "should draw move frame correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .animation_frame = null, .animation_to_move_delta = null },
                 .{ .animation_frame = 0, .animation_to_move_delta = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0");
@@ -2960,7 +3055,7 @@ test "should draw move frame correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .animation_frame = 123, .animation_to_move_delta = 0 },
                 .{ .animation_frame = 456, .animation_to_move_delta = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -2988,7 +3083,7 @@ test "should draw startup frames correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .move_active_start = null, .move_connected_frame = null, .move_active_end = null },
                 .{ .move_active_start = 1, .move_connected_frame = null, .move_active_end = null },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/--- (--- - ---)");
             try ctx.expectItemExists("cell_2/--- (1 - ---)");
@@ -2996,7 +3091,7 @@ test "should draw startup frames correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .move_active_start = 1, .move_connected_frame = 2, .move_active_end = null },
                 .{ .move_active_start = 1, .move_connected_frame = 2, .move_active_end = 3 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/2 (1 - ---)");
             try ctx.expectItemExists("cell_2/2 (1 - 3)");
@@ -3024,7 +3119,7 @@ test "should draw active frames correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .move_active_start = null, .move_connected_frame = null, .move_active_end = null },
                 .{ .move_active_start = 1, .move_connected_frame = null, .move_active_end = null },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/--- (---)");
             try ctx.expectItemExists("cell_2/--- (---)");
@@ -3032,7 +3127,7 @@ test "should draw active frames correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .move_active_start = 1, .move_connected_frame = 2, .move_active_end = null },
                 .{ .move_active_start = 1, .move_connected_frame = 2, .move_active_end = 3 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/2 (---)");
             try ctx.expectItemExists("cell_2/2 (3)");
@@ -3072,7 +3167,7 @@ test "should draw recovery frames correctly" {
                     .move_connected_frame = null,
                     .move_active_end = null,
                 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/--- (--- - ---)");
             try ctx.expectItemExists("cell_2/--- (--- - 4)");
@@ -3092,7 +3187,7 @@ test "should draw recovery frames correctly" {
                     .move_connected_frame = 2,
                     .move_active_end = 3,
                 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/3 (--- - 4)");
             try ctx.expectItemExists("cell_2/3 (2 - 4)");
@@ -3126,7 +3221,7 @@ test "should draw total frames correctly" {
                     .animation_total_frames = 123,
                     .animation_to_move_delta = null,
                 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -3140,7 +3235,7 @@ test "should draw total frames correctly" {
                     .animation_total_frames = 123,
                     .animation_to_move_delta = 23,
                 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/100");
@@ -3186,7 +3281,7 @@ test "should draw frame advantage correctly" {
                     .animation_to_move_delta = 1,
                     .animation_total_frames = 6,
                 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/+2 (+1, +3)");
             try ctx.expectItemExists("cell_2/-2 (-3, -1)");
@@ -3214,7 +3309,7 @@ test "should draw attack type correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .attack_type = null },
                 .{ .attack_type = .not_attack },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -3222,7 +3317,7 @@ test "should draw attack type correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .attack_type = .high },
                 .{ .attack_type = .mid },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/High");
             try ctx.expectItemExists("cell_2/Mid");
@@ -3230,7 +3325,7 @@ test "should draw attack type correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .attack_type = .low },
                 .{ .attack_type = .special_low },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Low");
             try ctx.expectItemExists("cell_2/Special Low");
@@ -3238,7 +3333,7 @@ test "should draw attack type correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .attack_type = .unblockable_high },
                 .{ .attack_type = .unblockable_mid },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Unblockable High");
             try ctx.expectItemExists("cell_2/Unblockable Mid");
@@ -3246,7 +3341,7 @@ test "should draw attack type correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .attack_type = .unblockable_low },
                 .{ .attack_type = .throw },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Unblockable Low");
             try ctx.expectItemExists("cell_2/Throw");
@@ -3254,7 +3349,7 @@ test "should draw attack type correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .attack_type = .projectile },
                 .{ .attack_type = .antiair_only },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Projectile");
             try ctx.expectItemExists("cell_2/Anti-Air Only");
@@ -3282,7 +3377,7 @@ test "should draw attack range correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .attack_range = null },
                 .{ .attack_range = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0.00");
@@ -3290,7 +3385,7 @@ test "should draw attack range correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .attack_range = 123.456 },
                 .{ .attack_range = -456.789 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1.23");
             try ctx.expectItemExists("cell_2/-4.57");
@@ -3321,7 +3416,7 @@ test "should draw attack height correctly" {
                     .{ .min_attack_z = null, .max_attack_z = null },
                     .{ .min_attack_z = 123.456, .max_attack_z = null },
                 },
-            }, null);
+            }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/--- - ---");
             try ctx.expectItemExists("cell_2/123.46 - ---");
@@ -3332,7 +3427,7 @@ test "should draw attack height correctly" {
                     .{ .min_attack_z = null, .max_attack_z = 456.789 },
                     .{ .min_attack_z = 123.456, .max_attack_z = 456.789 },
                 },
-            }, null);
+            }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/--- - 456.79");
             try ctx.expectItemExists("cell_2/123.46 - 456.79");
@@ -3360,7 +3455,7 @@ test "should draw recovery range correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .recovery_range = null },
                 .{ .recovery_range = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/0.00");
@@ -3368,7 +3463,7 @@ test "should draw recovery range correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .recovery_range = 123.456 },
                 .{ .recovery_range = -456.789 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1.23");
             try ctx.expectItemExists("cell_2/-4.57");
@@ -3396,7 +3491,7 @@ test "should draw hit outcome correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .hit_outcome = null },
                 .{ .hit_outcome = .none },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -3404,7 +3499,7 @@ test "should draw hit outcome correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .hit_outcome = .blocked_standing },
                 .{ .hit_outcome = .blocked_crouching },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Blocked Standing");
             try ctx.expectItemExists("cell_2/Blocked Crouching");
@@ -3412,7 +3507,7 @@ test "should draw hit outcome correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .hit_outcome = .juggle },
                 .{ .hit_outcome = .screw },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Juggle");
             try ctx.expectItemExists("cell_2/Screw");
@@ -3420,7 +3515,7 @@ test "should draw hit outcome correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .hit_outcome = .grounded_face_down },
                 .{ .hit_outcome = .grounded_face_up },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Grounded Face Down");
             try ctx.expectItemExists("cell_2/Grounded Face Up");
@@ -3428,7 +3523,7 @@ test "should draw hit outcome correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .hit_outcome = .counter_hit_standing },
                 .{ .hit_outcome = .counter_hit_crouching },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Counter Hit Standing");
             try ctx.expectItemExists("cell_2/Counter Hit Crouching");
@@ -3436,7 +3531,7 @@ test "should draw hit outcome correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .hit_outcome = .normal_hit_standing },
                 .{ .hit_outcome = .normal_hit_crouching },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Normal Hit Standing");
             try ctx.expectItemExists("cell_2/Normal Hit Crouching");
@@ -3444,7 +3539,7 @@ test "should draw hit outcome correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .hit_outcome = .normal_hit_standing_left },
                 .{ .hit_outcome = .normal_hit_crouching_left },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Normal Hit Standing Left");
             try ctx.expectItemExists("cell_2/Normal Hit Crouching Left");
@@ -3452,7 +3547,7 @@ test "should draw hit outcome correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .hit_outcome = .normal_hit_standing_back },
                 .{ .hit_outcome = .normal_hit_crouching_back },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Normal Hit Standing Back");
             try ctx.expectItemExists("cell_2/Normal Hit Crouching Back");
@@ -3460,7 +3555,7 @@ test "should draw hit outcome correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .hit_outcome = .normal_hit_standing_right },
                 .{ .hit_outcome = .normal_hit_crouching_right },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Normal Hit Standing Right");
             try ctx.expectItemExists("cell_2/Normal Hit Crouching Right");
@@ -3488,7 +3583,7 @@ test "should draw combo hits correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .combo_hits = null },
                 .{ .combo_hits = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/0");
             try ctx.expectItemExists("cell_2/0");
@@ -3496,7 +3591,7 @@ test "should draw combo hits correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .combo_hits = 123 },
                 .{ .combo_hits = 456 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -3524,7 +3619,7 @@ test "should draw combo damage correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .combo_damage = null },
                 .{ .combo_damage = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/0");
             try ctx.expectItemExists("cell_2/0");
@@ -3532,7 +3627,7 @@ test "should draw combo damage correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .combo_damage = 123 },
                 .{ .combo_damage = 456 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/456");
@@ -3560,7 +3655,7 @@ test "should draw posture correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .posture = null },
                 .{ .posture = .standing },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/Standing");
@@ -3568,7 +3663,7 @@ test "should draw posture correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .posture = .crouching },
                 .{ .posture = .downed_face_up },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Crouching");
             try ctx.expectItemExists("cell_2/Downed Face Up");
@@ -3576,7 +3671,7 @@ test "should draw posture correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .posture = .downed_face_down },
                 .{ .posture = .airborne },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Downed Face Down");
             try ctx.expectItemExists("cell_2/Airborne");
@@ -3604,7 +3699,7 @@ test "should draw blocking correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .blocking = null },
                 .{ .blocking = .not_blocking },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/Not");
@@ -3612,7 +3707,7 @@ test "should draw blocking correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .blocking = .neutral_blocking_mids },
                 .{ .blocking = .fully_blocking_mids },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Neutral Mids");
             try ctx.expectItemExists("cell_2/Fully Mids");
@@ -3620,7 +3715,7 @@ test "should draw blocking correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .blocking = .neutral_blocking_lows },
                 .{ .blocking = .fully_blocking_lows },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Neutral Lows");
             try ctx.expectItemExists("cell_2/Fully Lows");
@@ -3648,7 +3743,7 @@ test "should draw crushing correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .crushing = null },
                 .{ .crushing = .{} },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -3656,7 +3751,7 @@ test "should draw crushing correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .crushing = .{ .high_crushing = true } },
                 .{ .crushing = .{ .high_crushing = true, .low_crushing = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Highs");
             try ctx.expectItemExists("cell_2/Highs, Lows");
@@ -3664,7 +3759,7 @@ test "should draw crushing correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .crushing = .{ .unblockable_high_crushing = true } },
                 .{ .crushing = .{ .high_crushing = true, .unblockable_high_crushing = true, .low_crushing = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/UB Highs");
             try ctx.expectItemExists("cell_2/Highs, UB Highs, Lows");
@@ -3672,7 +3767,7 @@ test "should draw crushing correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .crushing = .{ .anti_air_only_crushing = true } },
                 .{ .crushing = .{ .high_crushing = true, .low_crushing = true, .invincibility = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Anti-Airs");
             try ctx.expectItemExists("cell_2/Everything");
@@ -3680,7 +3775,7 @@ test "should draw crushing correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .crushing = .{ .power_crushing = true } },
                 .{ .crushing = .{ .high_crushing = true, .invincibility = true, .power_crushing = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Power-Crushing");
             try ctx.expectItemExists("cell_2/Everything, Power-Crushing");
@@ -3708,7 +3803,7 @@ test "should draw realignment mode correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = null },
                 .{ .realignment = .none },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/None");
             try ctx.expectItemExists("cell_2/None");
@@ -3716,7 +3811,7 @@ test "should draw realignment mode correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .homing },
                 .{ .realignment = .standard_half_back },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Homing");
             try ctx.expectItemExists("cell_2/Standard Half Back");
@@ -3724,7 +3819,7 @@ test "should draw realignment mode correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .gradual_front_or_back_8_with_movement_far },
                 .{ .realignment = .proportional_offset_1_5th },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Gradual Front Or Back 8 With Movement Far");
             try ctx.expectItemExists("cell_2/Proportional Offset 1\\/5th");
@@ -3732,7 +3827,7 @@ test "should draw realignment mode correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .capped_23_with_movement_tracks_side_movement },
                 .{ .realignment = .face_world_origin },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Capped 23 With Movement Tracks Side Movement");
             try ctx.expectItemExists("cell_2/Face World Origin");
@@ -3760,7 +3855,7 @@ test "should draw realignment turns correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = null },
                 .{ .realignment = .finished },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Nothing");
             try ctx.expectItemExists("cell_2/Nothing");
@@ -3768,7 +3863,7 @@ test "should draw realignment turns correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .standard },
                 .{ .realignment = .standard_with_movement },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Body");
             try ctx.expectItemExists("cell_2/Body And Movement");
@@ -3776,7 +3871,7 @@ test "should draw realignment turns correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .face_movement },
                 .{ .realignment = .proportional_1_5th },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Body");
             try ctx.expectItemExists("cell_2/Body And Movement");
@@ -3804,7 +3899,7 @@ test "should draw realignment target correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = null },
                 .{ .realignment = .none },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/None");
             try ctx.expectItemExists("cell_2/None");
@@ -3812,7 +3907,7 @@ test "should draw realignment target correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .standard },
                 .{ .realignment = .face_world_origin },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Opponent");
             try ctx.expectItemExists("cell_2/World Origin");
@@ -3820,7 +3915,7 @@ test "should draw realignment target correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .face_movement },
                 .{ .realignment = .face_world_origin },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Movement");
             try ctx.expectItemExists("cell_2/World Origin");
@@ -3828,7 +3923,7 @@ test "should draw realignment target correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .proportional_offset_1_20th },
                 .{ .realignment = .proportional_1_20th },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Opponent (+10° Offset)");
             try ctx.expectItemExists("cell_2/Opponent");
@@ -3856,7 +3951,7 @@ test "should draw realignment facing correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = null },
                 .{ .realignment = .none },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/None");
             try ctx.expectItemExists("cell_2/None");
@@ -3864,7 +3959,7 @@ test "should draw realignment facing correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .standard },
                 .{ .realignment = .standard_back },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Front");
             try ctx.expectItemExists("cell_2/Back");
@@ -3872,7 +3967,7 @@ test "should draw realignment facing correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .arc_front_or_back_25 },
                 .{ .realignment = .face_world_origin },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Front Or Back");
             try ctx.expectItemExists("cell_2/Front");
@@ -3900,7 +3995,7 @@ test "should draw realignment speed correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = null },
                 .{ .realignment = .none },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/None");
             try ctx.expectItemExists("cell_2/None");
@@ -3908,7 +4003,7 @@ test "should draw realignment speed correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .face_movement },
                 .{ .realignment = .standard_half },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Instant");
             try ctx.expectItemExists("cell_2/Spread To Active (Max 1.5° For 7f, Then 7°, Airborne 0.5°)");
@@ -3916,7 +4011,7 @@ test "should draw realignment speed correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .homing },
                 .{ .realignment = .proportional_offset_1_40th },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Spread To Active (Max 30°)");
             try ctx.expectItemExists("cell_2/Fraction (1\\/40)");
@@ -3924,7 +4019,7 @@ test "should draw realignment speed correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .proportional_by_distance },
                 .{ .realignment = .gradual_front_or_back_10 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Fraction (By Distance)");
             try ctx.expectItemExists("cell_2/Gradual (Max 10°, Over 8f)");
@@ -3932,7 +4027,7 @@ test "should draw realignment speed correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .gradual_front_or_back_5 },
                 .{ .realignment = .post_active },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Gradual (Max 5°, Over Move)");
             try ctx.expectItemExists("cell_2/Spread Over Recovery");
@@ -3960,7 +4055,7 @@ test "should draw realignment reaction correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = null },
                 .{ .realignment = .homing },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/None");
             try ctx.expectItemExists("cell_2/None");
@@ -3968,7 +4063,7 @@ test "should draw realignment reaction correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .capped_3_tracks_side_movement },
                 .{ .realignment = .slow },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Fixed Turn");
             try ctx.expectItemExists("cell_2/Pause");
@@ -3976,7 +4071,7 @@ test "should draw realignment reaction correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .standard_back },
                 .{ .realignment = .slow_plus },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Early Fixed Turn");
             try ctx.expectItemExists("cell_2/Pause");
@@ -4004,7 +4099,7 @@ test "should draw starting side movement correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .starting_side_movement_frames_left = null, .starting_side_movement_cooldown = 0 },
                 .{ .starting_side_movement_frames_left = 0, .starting_side_movement_cooldown = null },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/No");
@@ -4012,7 +4107,7 @@ test "should draw starting side movement correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .starting_side_movement_frames_left = 9, .starting_side_movement_cooldown = 21 },
                 .{ .starting_side_movement_frames_left = 1, .starting_side_movement_cooldown = null },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Yes (9f Left)");
             try ctx.expectItemExists("cell_2/Yes (1f Left)");
@@ -4020,7 +4115,7 @@ test "should draw starting side movement correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .starting_side_movement_frames_left = 0, .starting_side_movement_cooldown = 21 },
                 .{ .starting_side_movement_frames_left = 0, .starting_side_movement_cooldown = 1 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/No (21f Cooldown)");
             try ctx.expectItemExists("cell_2/No (1f Cooldown)");
@@ -4028,7 +4123,7 @@ test "should draw starting side movement correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .starting_side_movement_frames_left = 0, .starting_side_movement_cooldown = 0 },
                 .{ .starting_side_movement_frames_left = 0, .starting_side_movement_cooldown = 0 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/No");
             try ctx.expectItemExists("cell_2/No");
@@ -4056,7 +4151,7 @@ test "should draw realignment budget correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment_budget = null },
                 .{ .realignment_budget = .{ .used = 0.25 * std.math.pi, .limit = std.math.pi } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/45.00 \\/ 180.00");
@@ -4064,7 +4159,7 @@ test "should draw realignment budget correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment_budget = .{ .used = -0.5 * std.math.pi, .limit = 2.0 * std.math.pi / 3.0 } },
                 .{ .realignment_budget = .{ .used = 0, .limit = std.math.pi / 9.0 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/-90.00 \\/ 120.00");
             try ctx.expectItemExists("cell_2/0.00 \\/ 20.00");
@@ -4092,7 +4187,7 @@ test "should draw fixed turn correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .fixed_turn = null },
                 .{ .fixed_turn = .none },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/None");
             try ctx.expectItemExists("cell_2/None");
@@ -4100,7 +4195,7 @@ test "should draw fixed turn correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .fixed_turn = .{ .ongoing = .{ .speed = 0.25 * std.math.pi, .remaining_frames = 12 } } },
                 .{ .fixed_turn = .{ .ongoing = .{ .speed = -std.math.pi / 180.0, .remaining_frames = 11.75 } } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/45.00 (12f Left)");
             try ctx.expectItemExists("cell_2/-1.00 (11.75f Left)");
@@ -4108,7 +4203,7 @@ test "should draw fixed turn correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .fixed_turn = .{ .ongoing = .{ .speed = 0, .remaining_frames = 1.0 / 3.0 } } },
                 .{ .fixed_turn = .{ .ongoing = .{ .speed = 0, .remaining_frames = 2.999 } } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/0.00 (0.33f Left)");
             try ctx.expectItemExists("cell_2/0.00 (3f Left)");
@@ -4137,7 +4232,7 @@ test "should draw fixed turn effect correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .fixed_turn = ongoing, .realignment = null },
                 .{ .fixed_turn = .none },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/None");
             try ctx.expectItemExists("cell_2/None");
@@ -4145,7 +4240,7 @@ test "should draw fixed turn effect correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .fixed_turn = ongoing, .realignment = .post_active },
                 .{ .fixed_turn = ongoing, .realignment = .standard },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Sole");
             try ctx.expectItemExists("cell_2/Combined");
@@ -4153,7 +4248,7 @@ test "should draw fixed turn effect correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .fixed_turn = ongoing, .realignment = .face_movement },
                 .{ .fixed_turn = ongoing, .realignment = .slow },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Overridden");
             try ctx.expectItemExists("cell_2/Sole");
@@ -4181,7 +4276,7 @@ test "should draw realignment end correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = null },
                 .{ .realignment = .gradual_12 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Move End");
             try ctx.expectItemExists("cell_2/Move End");
@@ -4189,7 +4284,7 @@ test "should draw realignment end correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .realignment = .standard },
                 .{ .realignment = .capped_4 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/At Active");
             try ctx.expectItemExists("cell_2/3 Frames After Active");
@@ -4217,7 +4312,7 @@ test "should draw can interact correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .can_interact = null },
                 .{ .can_interact = false },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/No");
@@ -4225,7 +4320,7 @@ test "should draw can interact correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .can_interact = true },
                 .{ .can_interact = false },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Yes");
             try ctx.expectItemExists("cell_2/No");
@@ -4253,7 +4348,7 @@ test "should draw throw escape phase correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .throw_escape = null },
                 .{ .throw_escape = .{ .phase = .in_escape_window } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/In Escape Window");
@@ -4261,7 +4356,7 @@ test "should draw throw escape phase correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .throw_escape = .{ .phase = .escape_success } },
                 .{ .throw_escape = .{ .phase = .escape_fail } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Escape Success");
             try ctx.expectItemExists("cell_2/Escape Fail");
@@ -4289,7 +4384,7 @@ test "should draw throw escape input mode correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .throw_escape = null },
                 .{ .throw_escape = null },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -4297,7 +4392,7 @@ test "should draw throw escape input mode correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .throw_escape = .{ .phase = .in_escape_window, .input_mode = .press } },
                 .{ .throw_escape = .{ .phase = .in_escape_window, .input_mode = .hold } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Press");
             try ctx.expectItemExists("cell_2/Hold");
@@ -4328,7 +4423,7 @@ test "should draw correct throw escape correctly" {
                     .phase = .in_escape_window,
                     .correct_inputs = .{ .one = false, .two = false, .one_plus_two = false },
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -4342,7 +4437,7 @@ test "should draw correct throw escape correctly" {
                     .phase = .in_escape_window,
                     .correct_inputs = .{ .one = false, .two = true, .one_plus_two = false },
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1");
             try ctx.expectItemExists("cell_2/2");
@@ -4356,7 +4451,7 @@ test "should draw correct throw escape correctly" {
                     .phase = .in_escape_window,
                     .correct_inputs = .{ .one = true, .two = true, .one_plus_two = false },
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1+2");
             try ctx.expectItemExists("cell_2/1 or 2");
@@ -4387,7 +4482,7 @@ test "should draw attempted throw escape correctly" {
                     .phase = .in_escape_window,
                     .attempted_input = .none,
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -4401,7 +4496,7 @@ test "should draw attempted throw escape correctly" {
                     .phase = .in_escape_window,
                     .attempted_input = .two,
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1");
             try ctx.expectItemExists("cell_2/2");
@@ -4415,7 +4510,7 @@ test "should draw attempted throw escape correctly" {
                     .phase = .in_escape_window,
                     .attempted_input = .one_plus_two,
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1+2");
             try ctx.expectItemExists("cell_2/1+2");
@@ -4447,7 +4542,7 @@ test "should draw throw escape attempt timing correctly" {
                     .attempted_input = .none,
                     .attempt_timing = .on_time,
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -4463,7 +4558,7 @@ test "should draw throw escape attempt timing correctly" {
                     .attempted_input = .two,
                     .attempt_timing = .late,
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/On Time");
             try ctx.expectItemExists("cell_2/Late");
@@ -4491,7 +4586,7 @@ test "should draw can move correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .can_move = null },
                 .{ .can_move = false },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/No");
@@ -4499,7 +4594,7 @@ test "should draw can move correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .can_move = true },
                 .{ .can_move = false },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Yes");
             try ctx.expectItemExists("cell_2/No");
@@ -4527,7 +4622,7 @@ test "should draw input correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .input = null },
                 .{ .input = .{} },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -4535,7 +4630,7 @@ test "should draw input correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .input = .{ .up = true, .forward = true } },
                 .{ .input = .{ .down = true, .back = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/uf");
             try ctx.expectItemExists("cell_2/db");
@@ -4543,7 +4638,7 @@ test "should draw input correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .input = .{ .up = true, .down = true } },
                 .{ .input = .{ .forward = true, .back = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -4551,7 +4646,7 @@ test "should draw input correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .input = .{ .button_1 = true } },
                 .{ .input = .{ .button_2 = true, .button_3 = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1");
             try ctx.expectItemExists("cell_2/2+3");
@@ -4566,7 +4661,7 @@ test "should draw input correctly" {
                     .button_3 = true,
                     .button_4 = true,
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/df4");
             try ctx.expectItemExists("cell_2/ub1+2+3+4");
@@ -4574,7 +4669,7 @@ test "should draw input correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .input = .{ .special_style = true } },
                 .{ .input = .{ .special_style = true, .heat = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/SS");
             try ctx.expectItemExists("cell_2/SS+H");
@@ -4592,7 +4687,7 @@ test "should draw input correctly" {
                     .rage = true,
                     .heat = true,
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/bR");
             try ctx.expectItemExists("cell_2/db1+2+3+4+SS+R+H");
@@ -4620,7 +4715,7 @@ test "should draw effective input correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .effective_input = null },
                 .{ .effective_input = .{} },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -4628,7 +4723,7 @@ test "should draw effective input correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .effective_input = .{ .up = true, .forward = true } },
                 .{ .effective_input = .{ .down = true, .back = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/uf");
             try ctx.expectItemExists("cell_2/db");
@@ -4636,7 +4731,7 @@ test "should draw effective input correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .effective_input = .{ .up = true, .down = true } },
                 .{ .effective_input = .{ .forward = true, .back = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -4644,7 +4739,7 @@ test "should draw effective input correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .effective_input = .{ .button_1 = true } },
                 .{ .effective_input = .{ .button_2 = true, .button_3 = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1");
             try ctx.expectItemExists("cell_2/2+3");
@@ -4659,7 +4754,7 @@ test "should draw effective input correctly" {
                     .button_3 = true,
                     .button_4 = true,
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/df4");
             try ctx.expectItemExists("cell_2/ub1+2+3+4");
@@ -4667,7 +4762,7 @@ test "should draw effective input correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .effective_input = .{ .special_style = true } },
                 .{ .effective_input = .{ .special_style = true, .heat = true } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/SS");
             try ctx.expectItemExists("cell_2/SS+H");
@@ -4685,7 +4780,7 @@ test "should draw effective input correctly" {
                     .rage = true,
                     .heat = true,
                 } },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/bR");
             try ctx.expectItemExists("cell_2/db1+2+3+4+SS+R+H");
@@ -4713,7 +4808,7 @@ test "should draw in special style correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .in_special_style = null },
                 .{ .in_special_style = false },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/No");
@@ -4721,7 +4816,7 @@ test "should draw in special style correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .in_special_style = true },
                 .{ .in_special_style = false },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Yes");
             try ctx.expectItemExists("cell_2/No");
@@ -4746,7 +4841,7 @@ test "should draw distance to opponent correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Distance To Opponent [m]");
 
-            details.processFrame(&settings, &.{ .players = .{ .{}, .{} } }, null);
+            details.processFrame(&settings, &.{ .players = .{ .{}, .{} } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -4768,7 +4863,7 @@ test "should draw distance to opponent correctly" {
                         .half_height = 0,
                     } }),
                 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1.23");
             try ctx.expectItemExists("cell_2/1.23");
@@ -4793,7 +4888,7 @@ test "should draw centroid distance correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Centroid Distance [m]");
 
-            details.processFrame(&settings, &.{ .players = .{ .{}, .{} } }, null);
+            details.processFrame(&settings, &.{ .players = .{ .{}, .{} } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -4801,7 +4896,7 @@ test "should draw centroid distance correctly" {
             details.processFrame(&settings, &.{ .players = .{
                 .{ .root_position = .fromArray(.{ 0, 0, 100 }) },
                 .{ .root_position = .fromArray(.{ 123.456, 0, 0 }) },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/1.23");
             try ctx.expectItemExists("cell_2/1.23");
@@ -4862,12 +4957,12 @@ test "should draw speed to opponent correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Speed To Opponent [cm\\/f]");
 
-            details.processFrame(&settings, &frame, null);
+            details.processFrame(&settings, &frame, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &frame, &previous_frame);
+            details.processFrame(&settings, &frame, &previous_frame, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/26.54");
             try ctx.expectItemExists("cell_2/26.54");
@@ -4900,12 +4995,12 @@ test "should draw sideways speed correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Sideways Speed [cm\\/f]");
 
-            details.processFrame(&settings, &frame, null);
+            details.processFrame(&settings, &frame, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &frame, &previous_frame);
+            details.processFrame(&settings, &frame, &previous_frame, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/4.00");
             try ctx.expectItemExists("cell_2/5.00");
@@ -4930,7 +5025,7 @@ test "should draw angle to body correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Angle To Body [°]");
 
-            details.processFrame(&settings, &.{ .players = .{ .{}, .{} } }, null);
+            details.processFrame(&settings, &.{ .players = .{ .{}, .{} } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -4944,7 +5039,7 @@ test "should draw angle to body correctly" {
                     .root_position = .fromArray(.{ 1, 0, 0 }),
                     .body_rotation = 0.5 * std.math.pi,
                 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/-90.00");
             try ctx.expectItemExists("cell_2/0.00");
@@ -4977,12 +5072,12 @@ test "should draw body rotation correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Body Rotation Speed [°\\/f]");
 
-            details.processFrame(&settings, &frame, null);
+            details.processFrame(&settings, &frame, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
 
-            details.processFrame(&settings, &frame, &previous_frame);
+            details.processFrame(&settings, &frame, &previous_frame, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/45.00");
             try ctx.expectItemExists("cell_2/11.46");
@@ -5019,7 +5114,7 @@ test "should draw body rotation using the same players in the previous frame whe
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Body Rotation Speed [°\\/f]");
 
-            details.processFrame(&settings, &frame, &previous_frame);
+            details.processFrame(&settings, &frame, &previous_frame, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/-11.46");
             try ctx.expectItemExists("cell_2/-5.73");
@@ -5044,7 +5139,7 @@ test "should draw angle to movement correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Angle To Movement [°]");
 
-            details.processFrame(&settings, &.{ .players = .{ .{}, .{} } }, null);
+            details.processFrame(&settings, &.{ .players = .{ .{}, .{} } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -5060,7 +5155,7 @@ test "should draw angle to movement correctly" {
                     .body_rotation = 0.1,
                     .movement_rotation = 0.5 * std.math.pi,
                 },
-            } }, null);
+            } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/-90.00");
             try ctx.expectItemExists("cell_2/0.00");
@@ -5093,7 +5188,7 @@ test "should draw movement rotation correctly" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window/table/Movement Rotation Speed [°\\/f]");
 
-            details.processFrame(&settings, &frame, &previous_frame);
+            details.processFrame(&settings, &frame, &previous_frame, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/-5.73");
             try ctx.expectItemExists("cell_2/---");
@@ -5121,7 +5216,7 @@ test "should draw distance to wall correctly" {
             details.processFrame(&settings, &.{
                 .players = .{ .{}, .{} },
                 .walls = .empty,
-            }, null);
+            }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -5149,6 +5244,7 @@ test "should draw distance to wall correctly" {
                         .len = 4,
                     },
                 },
+                null,
                 null,
             );
             ctx.yield(1);
@@ -5178,7 +5274,7 @@ test "should draw centroid distance to wall correctly" {
             details.processFrame(&settings, &.{
                 .players = .{ .{}, .{} },
                 .walls = .empty,
-            }, null);
+            }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -5200,6 +5296,7 @@ test "should draw centroid distance to wall correctly" {
                         .len = 4,
                     },
                 },
+                null,
                 null,
             );
             ctx.yield(1);
@@ -5229,7 +5326,7 @@ test "should draw angle to wall correctly" {
             details.processFrame(&settings, &.{
                 .players = .{ .{}, .{} },
                 .walls = .empty,
-            }, null);
+            }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/---");
             try ctx.expectItemExists("cell_2/---");
@@ -5250,6 +5347,7 @@ test "should draw angle to wall correctly" {
                         .len = 4,
                     },
                 },
+                null,
                 null,
             );
             ctx.yield(1);
@@ -5300,7 +5398,7 @@ test "should draw hit lines height correctly" {
                         .len = 1,
                     } },
                 },
-            }, null);
+            }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/--- - ---");
             try ctx.expectItemExists("cell_2/123.46 - 456.79");
@@ -5334,7 +5432,7 @@ test "should draw projectiles height correctly" {
                         .radius = 100,
                     } } }}) },
                 },
-            }, null);
+            }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/--- - ---");
             try ctx.expectItemExists("cell_2/190.12 - 390.12");
@@ -5369,7 +5467,7 @@ test "should draw hurt cylinders height correctly" {
                         .half_height = 25,
                     } }) },
                 },
-            }, null);
+            }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/--- - ---");
             try ctx.expectItemExists("cell_2/75.00 - 125.00");

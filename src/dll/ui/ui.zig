@@ -54,8 +54,9 @@ pub const Ui = struct {
         settings: *const model.Settings,
         frame: *const model.Frame,
         previous_frame: ?*const model.Frame,
+        catalog: ?*const game.Catalog,
     ) void {
-        self.main_window.processFrame(settings, frame, previous_frame);
+        self.main_window.processFrame(settings, frame, previous_frame, catalog);
     }
 
     pub fn update(self: *Self, io: std.Io, delta_time: f32, controller: *core.Controller) void {

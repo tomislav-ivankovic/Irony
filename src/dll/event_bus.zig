@@ -188,9 +188,15 @@ pub const EventBus = struct {
         }
     }
 
-    fn processFrame(self: *Self, frame: *const model.Frame, previous_frame: ?*const model.Frame) void {
+    const FrameContext = struct {
+        event_bus: *Self,
+        catalog: ?*const game.Catalog,
+    };
+
+    fn processFrame(context: FrameContext, frame: *const model.Frame, previous_frame: ?*const model.Frame) void {
+        const self = context.event_bus;
         const settings = self.settings_task.peek() orelse return;
-        self.ui.processFrame(settings, frame, previous_frame);
+        self.ui.processFrame(settings, frame, previous_frame, context.catalog);
     }
 
     pub fn beforeTick(
@@ -214,7 +220,8 @@ pub const EventBus = struct {
     ) void {
         game_memory.updateAddresses();
         const settings = self.settings_task.peek() orelse return;
-        self.core.afterTick(io, settings, game_memory, input_override, did_tick, self, processFrame);
+        const frame_context = FrameContext{ .event_bus = self, .catalog = &game_memory.catalog };
+        self.core.afterTick(io, settings, game_memory, input_override, did_tick, frame_context, processFrame);
     }
 
     pub fn draw(
@@ -226,7 +233,9 @@ pub const EventBus = struct {
         memory_usage: usize,
     ) void {
         const delta_time = self.timer.measureDeltaTime(io);
-        self.core.update(delta_time, game_memory_maybe, camera_override, self, processFrame);
+        const catalog = if (game_memory_maybe) |game_memory| &game_memory.catalog else null;
+        const frame_context = FrameContext{ .event_bus = self, .catalog = catalog };
+        self.core.update(delta_time, game_memory_maybe, camera_override, frame_context, processFrame);
         self.ui.update(io, delta_time, &self.core.controller);
 
         const managed_dx_context = if (self.managed_dx_context) |*context| context else return;

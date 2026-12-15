@@ -7,6 +7,7 @@ pub const Catalog = struct {
     characters: ?Entities = null,
     stages: ?Entities = null,
 
+    const Self = @This();
     pub const Entities = sdk.misc.BoundedArray(256, Entity, .{}, false);
     pub const Entity = struct {
         id: u32 = 0,
@@ -38,6 +39,25 @@ pub const Catalog = struct {
             .t7 => readT7List(game.StageListEntry(.t7), &game_memory.stage_list, game_memory, t7StageKind),
             .t8 => readT8Table(game.StageListEntry(.t8), .stage_list, game_memory, t8StageKind),
         };
+    }
+
+    pub fn findCharacter(self: *const Self, id: u32) ?*const Entity {
+        const characters = if (self.characters) |*c| c else return null;
+        return findEntity(characters, id);
+    }
+
+    pub fn findStage(self: *const Self, id: u32) ?*const Entity {
+        const stages = if (self.stages) |*s| s else return null;
+        return findEntity(stages, id);
+    }
+
+    fn findEntity(entities: *const Entities, id: u32) ?*const Entity {
+        for (entities.asSlice()) |*entity| {
+            if (entity.id == id) {
+                return entity;
+            }
+        }
+        return null;
     }
 };
 
@@ -381,6 +401,36 @@ test "stagesFromMemory should return null when the list is not loaded yet" {
         .functions = .{ .getText = Mock.getText },
     });
     try testing.expectEqual(null, Catalog.stagesFromMemory(.t7, &game_memory));
+}
+
+test "findCharacter should return the character with the provided ID" {
+    var characters = Catalog.Entities.empty;
+    try characters.append(.{ .id = 3, .name = .fromSliceTrimmed("CHARACTER 1"), .kind = .regular });
+    try characters.append(.{ .id = 7, .name = .fromSliceTrimmed("CHARACTER 2"), .kind = .special });
+    const catalog = Catalog{ .characters = characters };
+
+    const character = catalog.findCharacter(7) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(7, character.id);
+    try testing.expectEqualStrings("CHARACTER 2", character.name.asSlice());
+    try testing.expectEqual(null, catalog.findCharacter(5));
+}
+
+test "findStage should return the stage with the provided ID" {
+    var stages = Catalog.Entities.empty;
+    try stages.append(.{ .id = 1, .name = .fromSliceTrimmed("STAGE 1"), .kind = .regular });
+    try stages.append(.{ .id = 2, .name = .fromSliceTrimmed("STAGE 2"), .kind = .regular });
+    const catalog = Catalog{ .stages = stages };
+
+    const stage = catalog.findStage(1) orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(1, stage.id);
+    try testing.expectEqualStrings("STAGE 1", stage.name.asSlice());
+    try testing.expectEqual(null, catalog.findStage(3));
+}
+
+test "findCharacter and findStage should return null when the lists are not loaded" {
+    const catalog = Catalog{};
+    try testing.expectEqual(null, catalog.findCharacter(0));
+    try testing.expectEqual(null, catalog.findStage(0));
 }
 
 fn inlineString(comptime text: []const u8) game.CppString {
