@@ -117,6 +117,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 .rounds_needed_to_win = if (ruleset) |r| r.rounds_needed_to_win else null,
                 .frames_since_round_start = captureFramesSinceRoundStart(player_1, player_2),
                 .frames_left_in_round = captureFramesLeftInRound(match),
+                .stage_id = if (ruleset) |r| r.stage_id else null,
                 .floor_z = floor_z,
                 .players = players,
                 .camera = camera,
@@ -1974,6 +1975,19 @@ test "should capture match phase correctly" {
     try testing.expectEqual(
         .not_in_a_match,
         capturer.captureFrame(&gm(.{ .match = &.{ .phase = .rematch_menu_2 } })).match_phase,
+    );
+}
+
+test "should capture stage id correctly" {
+    const gm = game.Memory(.t8).testingInit;
+    var capturer = Capturer(.t8){};
+    try testing.expectEqual(
+        123,
+        capturer.captureFrame(&gm(.{ .ruleset = &.{ .stage_id = 123 } })).stage_id,
+    );
+    try testing.expectEqual(
+        null,
+        capturer.captureFrame(&gm(.{ .ruleset = null })).stage_id,
     );
 }
 

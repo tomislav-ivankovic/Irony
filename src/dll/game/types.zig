@@ -923,9 +923,11 @@ pub fn Ruleset(comptime game_id: build_info.Game) type {
     return switch (game_id) {
         .t7 => sdk.memory.StructWithOffsets(null, &.{
             field(0x60, "rounds_needed_to_win", u32, &0),
+            field(0x80, "stage_id", u32, &0),
         }),
         .t8 => sdk.memory.StructWithOffsets(null, &.{
             field(0x60, "rounds_needed_to_win", u32, &0),
+            field(0x84, "stage_id", u32, &0),
         }),
     };
 }

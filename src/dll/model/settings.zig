@@ -448,6 +448,7 @@ pub const DetailsSettings = struct {
         map.game_version = false;
         map.source = false;
         map.match_phase = false;
+        map.stage_id = false;
         map.player_name = false;
         map.rounds_won = false;
         map.rounds_needed_to_win = false;

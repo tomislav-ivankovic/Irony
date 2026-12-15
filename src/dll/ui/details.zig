@@ -80,6 +80,13 @@ pub const Details = struct {
         null,
         drawU32,
     ) = .{},
+    stage_id: Row(
+        "Stage ID",
+        "ID of the stage players are currently playing on.",
+        u32,
+        null,
+        drawU32,
+    ) = .{},
     player_name: Row(
         "Player Name",
         \\Name of the player.
@@ -817,6 +824,7 @@ pub const Details = struct {
         self.match_phase.processFrame(s, frame.match_phase, frame.match_phase);
         self.frames_since_round_start.processFrame(s, frame.frames_since_round_start, frame.frames_since_round_start);
         self.frames_left_in_round.processFrame(s, frame.frames_left_in_round, frame.frames_left_in_round);
+        self.stage_id.processFrame(s, frame.stage_id, frame.stage_id);
         self.player_name.processFrame(s, c1.name, c2.name);
         self.rounds_won.processFrame(s, c1.rounds_won, c2.rounds_won);
         self.rounds_needed_to_win.processFrame(s, frame.rounds_needed_to_win, frame.rounds_needed_to_win);
@@ -2343,6 +2351,41 @@ test "should draw frames left in round correctly" {
             try ctx.expectItemExists("cell_2/0");
 
             details.processFrame(&settings, &.{ .frames_left_in_round = 123 }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/123");
+            try ctx.expectItemExists("cell_2/123");
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw stage id correctly" {
+    const Test = struct {
+        var settings = model.DetailsSettings{ .rows_enabled = .{} };
+        var details = Details{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            details.draw(&settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window/table/Stage ID");
+
+            details.processFrame(&settings, &.{ .stage_id = null }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/---");
+            try ctx.expectItemExists("cell_2/---");
+
+            details.processFrame(&settings, &.{ .stage_id = 0 }, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/0");
+            try ctx.expectItemExists("cell_2/0");
+
+            details.processFrame(&settings, &.{ .stage_id = 123 }, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/123");
             try ctx.expectItemExists("cell_2/123");
