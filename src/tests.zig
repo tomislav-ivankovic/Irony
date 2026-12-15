@@ -103,6 +103,7 @@ test {
     _ = @import("dll/core/tool_assisted_input.zig");
 
     _ = @import("dll/game/capturer.zig");
+    _ = @import("dll/game/catalog.zig");
     _ = @import("dll/game/conversions.zig");
     _ = @import("dll/game/frame_detector.zig");
     _ = @import("dll/game/hooks.zig");

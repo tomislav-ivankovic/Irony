@@ -24,6 +24,11 @@ pub fn Memory(comptime game_id: build_info.Game) type {
         overridden_view_info: Pointer(game.ViewInfo(game_id)),
         battle_generation: Pointer(u64),
         wall_collider_radii: Pointer(game.WallColliderRadii),
+        character_list: Proxy(game.BinaryList),
+        stage_list: Proxy(game.BinaryList),
+        data_table_registry: Pointer(?*const game.DataTableRegistry),
+        text_tables: Proxy(?*const game.TextTables),
+        text_manager: Pointer(?*const game.TextManager),
         snapshot_ring_size: ?usize,
         snapshot_size: ?usize,
         walls: Array(max_walls, Pointer(game.Wall(game_id)), .fromPointer(null), false) = .empty,
@@ -31,6 +36,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
         player_starts: Array(max_player_starts, Pointer(game.PlayerStart(game_id)), .fromPointer(null), false) = .empty,
         functions: Functions,
         unreal_classes: UnrealClasses = .{},
+        catalog: game.Catalog = .{},
 
         const Self = @This();
         const Proxy = sdk.memory.Proxy;
@@ -55,6 +61,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 getCharacterVisualA: ?*const game.GetCharacterVisualFunction = null,
                 getCharacterVisualB: ?*const game.GetCharacterVisualFunction = null,
                 updateCharacterVisual: ?*const game.UpdateCharacterVisualFunction = null,
+                getText: ?*const game.GetTextFunction = null,
             },
             .t8 => struct {
                 tick: ?*const game.TickFunction(.t8) = null,
@@ -76,6 +83,8 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 saveSnapshot: ?*const game.SaveSnapshotFunction(.t8) = null,
                 loadSnapshot: ?*const game.LoadSnapshotFunction = null,
                 destructSnapshot: ?*const game.DestructSnapshotFunction = null,
+                findDataTable: ?*const game.FindDataTableFunction = null,
+                findText: ?*const game.FindTextFunction = null,
             },
         };
         pub const UnrealClasses = struct {
@@ -204,6 +213,29 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     game.WallColliderRadii,
                     relativeOffset(i32, add(0x3, pattern(cache, "4C 8D 35 ?? ?? ?? ?? 44 89 A9"))),
                 ),
+                .character_list = proxy("character_list", game.BinaryList, .{
+                    relativeOffset(i32, add(-0x19, pattern(cache, "40 41 8B EC"))),
+                    0x28,
+                    0x0,
+                    0x0,
+                    0x48,
+                    0x0,
+                }),
+                .stage_list = proxy("stage_list", game.BinaryList, .{
+                    relativeOffset(i32, add(-0x2B, pattern(cache, "B6 F6 B8 FF"))),
+                    0x28,
+                    0x0,
+                    0x0,
+                    0x48,
+                    0x0,
+                }),
+                .data_table_registry = .fromPointer(null), // Doesn't exist in T7.
+                .text_tables = .fromPointer(null), // Doesn't exist in T7.
+                .text_manager = pointer(
+                    "text_manager",
+                    ?*const game.TextManager,
+                    relativeOffset(i32, add(0x3, pattern(cache, "48 8B 0D ?? ?? ?? ?? 49 8B D0 E8"))),
+                ),
                 .snapshot_ring_size = integer("snapshot_ring_size", deref(u32, add(0xC, pattern(
                     cache,
                     "28 48 83 3D ?? ?? ?? ?? 00 75 ?? B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B C8 E8",
@@ -310,6 +342,11 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                         game.UpdateCharacterVisualFunction,
                         relativeOffset(i32, add(-0x18, pattern(cache, "7C ?? 40 38 3D"))),
                     ),
+                    .getText = functionPointer(
+                        "getText",
+                        game.GetTextFunction,
+                        relativeOffset(i32, add(0xB, pattern(cache, "48 8B 0D ?? ?? ?? ?? 49 8B D0 E8"))),
+                    ),
                 },
             };
         }
@@ -400,6 +437,20 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     @intFromPtr(&game_hooks.battle_generation),
                 ),
                 .wall_collider_radii = .fromPointer(null), // Never set. Use getWallColliderRadius instead.
+                .character_list = .fromPointer(null), // Use findDataTable instead.
+                .stage_list = .fromPointer(null), // Use findDataTable instead.
+                .data_table_registry = pointer(
+                    "data_table_registry",
+                    ?*const game.DataTableRegistry,
+                    relativeOffset(i32, add(0x4, pattern(cache, "28 48 8B 0D ?? ?? ?? ?? BA 02"))),
+                ),
+                .text_tables = proxy("text_tables", ?*const game.TextTables, .{
+                    relativeOffset(i32, add(0x12, pattern(cache, "24 20 48 8B CB 0F 95"))),
+                    0x0,
+                    0x0,
+                    0x0,
+                }),
+                .text_manager = .fromPointer(null), // Doesn't exist in T8.
                 .snapshot_ring_size = integer("snapshot_ring_size", deref(u32, add(0x1, pattern(
                     cache,
                     "B9 ?? ?? ?? ?? 48 8B D8 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B C8 E8",
@@ -516,6 +567,16 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                             "E8 ?? ?? ?? ?? BA ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? C7 43",
                         ))),
                     ),
+                    .findDataTable = functionPointer(
+                        "findDataTable",
+                        game.FindDataTableFunction,
+                        relativeOffset(i32, add(0xE, pattern(cache, "28 48 8B 0D ?? ?? ?? ?? BA 02"))),
+                    ),
+                    .findText = functionPointer(
+                        "findText",
+                        game.FindTextFunction,
+                        relativeOffset(i32, add(-0x38, pattern(cache, "CE 48 8B 90 08"))),
+                    ),
                 },
             };
         }
@@ -539,6 +600,11 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             overridden_view_info: ?*const game.ViewInfo(game_id) = null,
             battle_generation: ?*const u64 = null,
             wall_collider_radii: ?*const game.WallColliderRadii = null,
+            character_list: ?*const game.BinaryList = null,
+            stage_list: ?*const game.BinaryList = null,
+            data_table_registry: ?*const ?*const game.DataTableRegistry = null,
+            text_tables: ?*const ?*const game.TextTables = null,
+            text_manager: ?*const ?*const game.TextManager = null,
             snapshot_ring_size: ?usize = null,
             snapshot_size: ?usize = null,
             walls: []const game.Wall(game_id) = &.{},
@@ -546,6 +612,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             player_starts: []const game.PlayerStart(game_id) = &.{},
             functions: Functions = .{},
             unreal_classes: UnrealClasses = .{},
+            catalog: game.Catalog = .{},
         }) Self {
             if (!builtin.is_test) {
                 @compileError("This function is only supposed to be called from inside tests.");
@@ -582,6 +649,11 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 .overridden_view_info = .fromPointer(params.overridden_view_info),
                 .battle_generation = .fromPointer(params.battle_generation),
                 .wall_collider_radii = .fromPointer(params.wall_collider_radii),
+                .character_list = .fromPointer(params.character_list),
+                .stage_list = .fromPointer(params.stage_list),
+                .data_table_registry = .fromPointer(params.data_table_registry),
+                .text_tables = .fromPointer(params.text_tables),
+                .text_manager = .fromPointer(params.text_manager),
                 .snapshot_ring_size = params.snapshot_ring_size,
                 .snapshot_size = params.snapshot_size,
                 .walls = makePointerArray(game.Wall(game_id), max_walls, params.walls),
@@ -589,6 +661,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 .player_starts = makePointerArray(game.PlayerStart(game_id), max_player_starts, params.player_starts),
                 .functions = params.functions,
                 .unreal_classes = params.unreal_classes,
+                .catalog = params.catalog,
             };
         }
 
@@ -598,6 +671,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             self.updateUnrealObjectAddresses(&self.walls, self.unreal_classes.wall);
             self.updateUnrealObjectAddresses(&self.floors, self.unreal_classes.floor);
             self.updateUnrealObjectAddresses(&self.player_starts, self.unreal_classes.player_start);
+            self.updateCatalog();
         }
 
         fn updateGlobalAddresses(self: *Self) void {
@@ -613,6 +687,15 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             self.replay_mode.trail.buffer[0] = offsetGlobalAddress(findGlobalAddress(map, &.replay), 0x8);
             self.battle_restart_code.address = offsetGlobalAddress(findGlobalAddress(map, &.battle_control), 0x3C);
             self.camera_manager.trail.buffer[0] = offsetGlobalAddress(findGlobalAddress(map, &.camera_root), 0x288);
+        }
+
+        fn updateCatalog(self: *Self) void {
+            if (self.catalog.characters == null) {
+                self.catalog.characters = game.Catalog.charactersFromMemory(game_id, self);
+            }
+            if (self.catalog.stages == null) {
+                self.catalog.stages = game.Catalog.stagesFromMemory(game_id, self);
+            }
         }
 
         fn offsetGlobalAddress(address: usize, offset: usize) usize {
@@ -964,4 +1047,65 @@ test "add should error when error argument" {
 test "add should error when address space overflows" {
     try testing.expectError(error.Overflow, add(1, std.math.maxInt(usize)));
     try testing.expectError(error.Overflow, add(-1, 0));
+}
+
+test "updateAddresses should fill the catalog once the game data is available" {
+    const CharacterList = extern struct {
+        header: game.BinaryList,
+        entries: [1]game.CharacterListEntry(.t7),
+    };
+    const StageList = extern struct {
+        header: game.BinaryList,
+        entries: [1]game.StageListEntry(.t7),
+    };
+    const Mock = struct {
+        fn getText(_: *const game.TextManager, key: [*:0]const u8) callconv(.c) [*:0]const u8 {
+            const span = std.mem.span(key);
+            if (std.mem.eql(u8, span, "character_key_1")) return "CHARACTER 1";
+            if (std.mem.eql(u8, span, "stage_key_1")) return "STAGE 1";
+            return "";
+        }
+    };
+    const character_list = CharacterList{
+        .header = .{ .len = 1 },
+        .entries = .{.{ .id = 0, .category = .playable, .name_text_key = "character_key_1" }},
+    };
+    const stage_list = StageList{
+        .header = .{ .len = 1 },
+        .entries = .{.{ .id = 0, .flags = .{ .is_selectable = true }, .name_text_key = "stage_key_1" }},
+    };
+    const manager: ?*const game.TextManager = @ptrFromInt(0x10);
+    var memory = Memory(.t7).testingInit(.{
+        .character_list = &character_list.header,
+        .stage_list = &stage_list.header,
+        .text_manager = &manager,
+    });
+
+    memory.updateAddresses();
+    try testing.expectEqual(null, memory.catalog.characters);
+    try testing.expectEqual(null, memory.catalog.stages);
+
+    memory.functions.getText = Mock.getText;
+    memory.updateAddresses();
+    const characters = memory.catalog.characters orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(1, characters.len);
+    try testing.expectEqualStrings("CHARACTER 1", characters.buffer[0].name.asSlice());
+    const stages = memory.catalog.stages orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(1, stages.len);
+    try testing.expectEqualStrings("STAGE 1", stages.buffer[0].name.asSlice());
+}
+
+test "updateAddresses should keep the catalog lists after they were filled" {
+    var characters = game.Catalog.Entities.empty;
+    try characters.append(.{ .id = 0, .name = .fromSliceTrimmed("CHARACTER 1"), .kind = .regular });
+    var memory = Memory(.t7).testingInit(.{
+        .catalog = .{ .characters = characters, .stages = null },
+    });
+
+    memory.updateAddresses();
+
+    const kept_characters = memory.catalog.characters orelse return error.TestUnexpectedResult;
+    try testing.expectEqual(1, kept_characters.len);
+    try testing.expectEqualStrings("CHARACTER 1", kept_characters.buffer[0].name.asSlice());
+    try testing.expectEqual(null, memory.catalog.stages);
 }

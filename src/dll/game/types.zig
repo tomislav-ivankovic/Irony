@@ -1352,6 +1352,111 @@ pub const UnrealObject = opaque {};
 // UE: TMap
 pub const GlobalsMap = opaque {};
 
+// MSVC: std::string
+pub const CppString = extern struct {
+    data: extern union {
+        buffer: [buffer_capacity + 1]u8,
+        pointer: [*]const u8,
+    },
+    len: usize,
+    capacity: usize,
+
+    const Self = @This();
+    const buffer_capacity = 15;
+    pub const empty = Self{
+        .data = .{ .buffer = @splat(0) },
+        .len = 0,
+        .capacity = buffer_capacity,
+    };
+
+    pub fn asSlice(self: *const Self) ?[]const u8 {
+        if (self.capacity <= buffer_capacity) {
+            if (self.len > buffer_capacity) {
+                return null;
+            }
+            return self.data.buffer[0..self.len];
+        }
+        if (!sdk.os.isMemoryReadable(@intFromPtr(self.data.pointer), self.len)) {
+            return null;
+        }
+        return self.data.pointer[0..self.len];
+    }
+};
+
+// T8
+pub const DataTableRegistry = opaque {};
+
+// T8
+pub const DataTableKey = enum(u32) {
+    character_list = 0x02,
+    stage_list = 0x0E,
+    _,
+};
+
+// T8
+pub const DataTable = sdk.memory.StructWithOffsets(null, &.{
+    field(0x20, "entries_begin", usize, &0),
+    field(0x28, "entries_end", usize, &0),
+});
+
+// T7: Binary/list/*.bin
+pub const BinaryList = sdk.memory.StructWithOffsets(0x10, &.{
+    field(0x08, "len", u16, &0),
+});
+
+// T8
+pub const TextTables = opaque {};
+
+// T7
+pub const TextManager = opaque {};
+
+// T7: Binary/list/character_list.bin, T8: character_list.bin
+pub fn CharacterListEntry(comptime game_id: build_info.Game) type {
+    return switch (game_id) {
+        .t7 => sdk.memory.StructWithOffsets(0x50, &.{
+            field(0x00, "id", u8, &0),
+            field(0x2A, "category", CharacterCategory, &.not_playable),
+            field(0x30, "name_text_key", ?[*:0]const u8, &null),
+        }),
+        .t8 => sdk.memory.StructWithOffsets(0x140, &.{
+            field(0x00, "id", u32, &0),
+            field(0x54, "is_selectable", Bool, &.false),
+            field(0x60, "full_name_text_id", CppString, &.empty),
+            field(0xA0, "name_text_id", CppString, &.empty),
+        }),
+    };
+}
+
+// T7
+pub const CharacterCategory = enum(u8) {
+    not_playable = 0,
+    playable_with_story_role = 2,
+    playable = 3,
+    _,
+};
+
+// T7: Binary/list/stage_list_console.bin, T8: stage_list.bin
+pub fn StageListEntry(comptime game_id: build_info.Game) type {
+    return switch (game_id) {
+        .t7 => sdk.memory.StructWithOffsets(0x50, &.{
+            field(0x00, "id", u8, &0),
+            field(0x18, "flags", StageListFlags, &.{}),
+            field(0x28, "name_text_key", ?[*:0]const u8, &null),
+        }),
+        .t8 => sdk.memory.StructWithOffsets(0x108, &.{
+            field(0x00, "id", u32, &0),
+            field(0x5C, "is_selectable", Bool, &.false),
+            field(0xA8, "name_text_id", CppString, &.empty),
+        }),
+    };
+}
+
+// T7
+pub const StageListFlags = packed struct(u8) {
+    _padding: u7 = 0,
+    is_selectable: bool = false,
+};
+
 pub const SnapshotRing = extern struct {
     virtual_table: *const SnapshotRingVirtualTable align(16),
 
@@ -1452,6 +1557,18 @@ pub const GetWallColliderRadiusFunction = fn (player: Pointer(Player(.t8)), inde
 
 // UE: TMap::Find
 pub const FindGlobalAddressFunction = fn (map: *const GlobalsMap, key: *const GlobalKey) callconv(.c) usize;
+
+// T8
+pub const FindDataTableFunction = fn (
+    registry: *const DataTableRegistry,
+    key: DataTableKey,
+) callconv(.c) ?*const DataTable;
+
+// T8: Gryphon text lookup
+pub const FindTextFunction = fn (tables: *const TextTables, key: *const u64) callconv(.c) ?[*:0]const u8;
+
+// T7
+pub const GetTextFunction = fn (manager: *const TextManager, key: [*:0]const u8) callconv(.c) [*:0]const u8;
 
 // T8: IsReplayMode
 pub const IsReplayFunction = fn (is_replay: *bool, is_pre_calculated: *bool) callconv(.c) void;
