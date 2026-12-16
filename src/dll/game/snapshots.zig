@@ -10,6 +10,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
         allocator: std.mem.Allocator,
         functions: Functions,
         character_visuals: CharacterVisuals,
+        players: [2]sdk.memory.Proxy(game.Player(game_id)),
         ring_size: usize,
         snapshot_size: usize,
         ring: ?[]align(16) u8 = null,
@@ -41,6 +42,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
             memory: []align(16) u8,
             id: ?SnapshotId,
             save_number: u32,
+            character_ids: [2]u32,
         };
         const max_save_age: ?u32 = switch (game_id) {
             .t7 => null,
@@ -93,6 +95,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
                     },
                     .t8 => .{ .tick_owner = game_memory.tick_owner },
                 },
+                .players = .{ game_memory.player_1, game_memory.player_2 },
                 .ring_size = ring_size,
                 .snapshot_size = game_memory.snapshot_size orelse {
                     sdk.misc.error_context.new("The snapshot size was not found.", .{});
@@ -112,6 +115,10 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
             const slot_index = self.findFreeSlot() orelse {
                 sdk.misc.error_context.new("All {} snapshot slots are in use.", .{capacity});
                 return error.NoFreeSlot;
+            };
+            const character_ids = self.readCharacterIds() catch |err| {
+                sdk.misc.error_context.append("Failed to read the character IDs.", .{});
+                return err;
             };
             const ring = self.getOrCreateRing() catch |err| {
                 sdk.misc.error_context.append("Failed to get or create the snapshot ring.", .{});
@@ -133,6 +140,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
             self.save_count += 1;
             slot.id = id;
             slot.save_number = self.save_count;
+            slot.character_ids = character_ids;
             return id;
         }
 
@@ -144,6 +152,17 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
                 sdk.misc.error_context.new("No valid snapshot with ID {}.", .{id});
                 return error.InvalidSnapshot;
             };
+            const character_ids = self.readCharacterIds() catch |err| {
+                sdk.misc.error_context.append("Failed to read the character IDs.", .{});
+                return err;
+            };
+            if (!std.mem.eql(u32, &slot.character_ids, &character_ids)) {
+                sdk.misc.error_context.new(
+                    "The snapshot was taken with characters {} and {}, but the current characters are {} and {}.",
+                    .{ slot.character_ids[0], slot.character_ids[1], character_ids[0], character_ids[1] },
+                );
+                return error.CharactersChanged;
+            }
             std.log.debug("Loading snapshot {}...", .{id});
             self.functions.loadSnapshot(ringPointer(self.ring.?), snapshotPointer(slot.memory));
             self.refreshCharacterVisuals();
@@ -190,6 +209,18 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
                 self.ring = null;
             }
             std.log.info("Snapshots invalidated.", .{});
+        }
+
+        fn readCharacterIds(self: *const Self) ![2]u32 {
+            var character_ids: [2]u32 = undefined;
+            for (&self.players, &character_ids, 0..) |*proxy, *character_id, index| {
+                const player = proxy.toConstPointer() orelse {
+                    sdk.misc.error_context.new("Player {} is not readable.", .{index + 1});
+                    return error.NotReadable;
+                };
+                character_id.* = player.character_id;
+            }
+            return character_ids;
         }
 
         fn refreshCharacterVisuals(self: *const Self) void {
@@ -273,7 +304,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
             _ = self.functions.constructSnapshot(snapshot);
             std.log.debug("Allocating snapshot buffers...", .{});
             self.functions.allocateSnapshotBuffers(ring, snapshot);
-            self.slots[slot_index] = .{ .memory = memory, .id = null, .save_number = 0 };
+            self.slots[slot_index] = .{ .memory = memory, .id = null, .save_number = 0, .character_ids = .{ 0, 0 } };
             std.log.info("Snapshot slot {} created. ({} bytes)", .{ slot_index, self.snapshot_size });
             return &self.slots[slot_index].?;
         }
@@ -368,6 +399,8 @@ const MockGame = struct {
 
     fn t7Memory() game.Memory(.t7) {
         return .testingInit(.{
+            .player_1 = &.{ .character_id = 1 },
+            .player_2 = &.{ .character_id = 2 },
             .snapshot_ring_size = 0x38,
             .snapshot_size = 0x100,
             .functions = .{
@@ -386,6 +419,8 @@ const MockGame = struct {
 
     fn memory() game.Memory(.t8) {
         return .testingInit(.{
+            .player_1 = &.{ .character_id = 1 },
+            .player_2 = &.{ .character_id = 2 },
             .snapshot_ring_size = 0x98,
             .snapshot_size = 0x100,
             .functions = .{
@@ -716,4 +751,54 @@ test "isValid should be false when the battle generation changed" {
     const id = try snapshots.save(0);
     try testing.expectEqual(true, snapshots.isValid(0, id));
     try testing.expectEqual(false, snapshots.isValid(1, id));
+}
+
+test "load should fail without loading when the characters changed after the save" {
+    MockGame.reset();
+    const player_1 = game.Player(.t8){ .character_id = 1 };
+    var player_2 = game.Player(.t8){ .character_id = 2 };
+    var game_memory = MockGame.memory();
+    game_memory.player_1 = .fromPointer(&player_1);
+    game_memory.player_2 = .fromPointer(&player_2);
+    var snapshots = try Snapshots(.t8, 8).init(testing.allocator, &game_memory);
+    defer snapshots.deinit();
+
+    const id = try snapshots.save(0);
+    player_2.character_id = 3;
+    MockGame.reset();
+    try testing.expectError(error.CharactersChanged, snapshots.load(0, id));
+    try MockGame.expectCalls(&.{});
+    try testing.expectEqual(true, snapshots.isValid(0, id));
+}
+
+test "load should succeed after the characters changed back to the ones of the save" {
+    MockGame.reset();
+    var player_1 = game.Player(.t8){ .character_id = 1 };
+    const player_2 = game.Player(.t8){ .character_id = 2 };
+    var game_memory = MockGame.memory();
+    game_memory.player_1 = .fromPointer(&player_1);
+    game_memory.player_2 = .fromPointer(&player_2);
+    var snapshots = try Snapshots(.t8, 8).init(testing.allocator, &game_memory);
+    defer snapshots.deinit();
+
+    const id = try snapshots.save(0);
+    const ring = try MockGame.argument(.construct_ring, 0);
+    const snapshot = try MockGame.argument(.construct_snapshot, 1);
+    player_1.character_id = 3;
+    try testing.expectError(error.CharactersChanged, snapshots.load(0, id));
+    player_1.character_id = 1;
+    MockGame.reset();
+    try snapshots.load(0, id);
+    try MockGame.expectCalls(&.{.{ .load = .{ .ring = ring, .snapshot = snapshot } }});
+}
+
+test "save should fail without calling game functions when a player is not readable" {
+    MockGame.reset();
+    var game_memory = MockGame.memory();
+    game_memory.player_2 = .fromPointer(null);
+    var snapshots = try Snapshots(.t8, 8).init(testing.allocator, &game_memory);
+    defer snapshots.deinit();
+
+    try testing.expectError(error.NotReadable, snapshots.save(0));
+    try MockGame.expectCalls(&.{});
 }

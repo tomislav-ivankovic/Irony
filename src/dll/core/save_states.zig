@@ -173,7 +173,7 @@ pub fn SaveStates(comptime config: SaveStatesConfig) type {
                 .restore => return self.restore(game_memory, pending_request.slot) catch |err| {
                     if (!builtin.is_test) {
                         sdk.misc.error_context.append("Failed to restore the state from {t}.", .{pending_request.slot});
-                        sdk.misc.error_context.logWarning(err);
+                        sdk.misc.error_context.logError(err);
                     }
                     return null;
                 },
