@@ -152,10 +152,10 @@ pub const ViewCamera = struct {
             }
         }
 
-        if (!imgui.igBeginMenu("View", true)) {
+        if (!ui.beginMenuBarMenu("View")) {
             return;
         }
-        defer imgui.igEndMenu();
+        defer ui.endMenuBarMenu();
         if (imgui.igMenuItem_Bool("Follow Ingame Camera", "Shift + 1", self.follow_target == .ingame_camera, true)) {
             self.follow_target = .ingame_camera;
         }

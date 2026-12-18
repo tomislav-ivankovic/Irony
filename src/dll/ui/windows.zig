@@ -108,10 +108,10 @@ pub const Windows = struct {
     }
 
     fn drawWindowMenu(self: *Self) void {
-        if (!imgui.igBeginMenu("Window", true)) {
+        if (!ui.beginMenuBarMenu("Window")) {
             return;
         }
-        defer imgui.igEndMenu();
+        defer ui.endMenuBarMenu();
         self.drawMenuItem(.settings);
         imgui.igSeparator();
         self.drawMenuItem(.tai);
@@ -128,10 +128,10 @@ pub const Windows = struct {
     }
 
     fn drawHelpMenu(self: *Self) void {
-        if (!imgui.igBeginMenu("Help", true)) {
+        if (!ui.beginMenuBarMenu("Help")) {
             return;
         }
-        defer imgui.igEndMenu();
+        defer ui.endMenuBarMenu();
         self.drawMenuItem(.logs);
         imgui.igSeparator();
         if (imgui.igBeginMenu("Donate", true)) {

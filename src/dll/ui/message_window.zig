@@ -15,18 +15,19 @@ pub fn drawMessageWindow(
     placement: MessageWindowPlacement,
     focus: bool,
 ) void {
-    const display_size = imgui.igGetIO_Nil().*.DisplaySize;
+    const work_position = imgui.igGetMainViewport().*.WorkPos;
+    const work_size = imgui.igGetMainViewport().*.WorkSize;
     const message_size = imgui.igCalcTextSize(message, null, false, -1.0);
     const window_size = imgui.ImVec2{
         .x = message_size.x + (2 * imgui.igGetStyle().*.WindowPadding.x + imgui.igGetStyle().*.WindowBorderSize),
         .y = message_size.y + (2 * imgui.igGetStyle().*.WindowPadding.y + imgui.igGetStyle().*.WindowBorderSize),
     };
     const window_position = imgui.ImVec2{
-        .x = 0.5 * display_size.x - 0.5 * window_size.x,
+        .x = work_position.x + 0.5 * work_size.x - 0.5 * window_size.x,
         .y = switch (placement) {
-            .top => 0,
-            .center => 0.5 * display_size.y - 0.5 * window_size.y,
-            .bottom => display_size.y - window_size.y,
+            .top => work_position.y,
+            .center => work_position.y + 0.5 * work_size.y - 0.5 * window_size.y,
+            .bottom => work_position.y + work_size.y - window_size.y,
         },
     };
 
@@ -97,6 +98,26 @@ test "should draw window on correct position when placement is top" {
             };
             try testing.expectApproxEqAbs(display_top_center.x, window_top_center.x, 1);
             try testing.expectApproxEqAbs(display_top_center.y, window_top_center.y, 1);
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw window below the main menu bar when placement is top" {
+    const Test = struct {
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            if (imgui.igBeginMainMenuBar()) {
+                imgui.igEndMainMenuBar();
+            }
+            drawMessageWindow("Message Window", "Message.", .top, false);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.yield(2);
+            const menu_bar = ctx.windowInfo("//##MainMenuBar", 0).RectFull;
+            const window = ctx.windowInfo("Message Window", 0).RectFull;
+            try testing.expectApproxEqAbs(menu_bar.Max.y, window.Min.y, 1);
         }
     };
     const context = try sdk.ui.getTestingContext();

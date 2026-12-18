@@ -220,6 +220,17 @@ const GeneralSettings = struct {
                 imgui.igIndent(0);
                 defer imgui.igUnindent(0);
 
+                const layout_names = std.enums.EnumFieldStruct(model.GeneralSettings.Ui.Layout, [:0]const u8, null){
+                    .main_window = "Main Window",
+                    .menu_bar = "Menu Bar",
+                };
+                drawEnum(model.GeneralSettings.Ui.Layout, "Layout", &layout_names, &v.layout, &d.layout);
+                if (imgui.igIsItemHovered(0)) {
+                    imgui.igSetTooltip(
+                        \\Main Window: Everything is inside one main window. Other windows can be opened from its menu.
+                        \\Menu Bar: A menu bar across the top of the screen. All windows are opened from it individually.
+                    );
+                }
                 s.ui_font_size_input.draw("Font Size", &v.font_size, &d.font_size);
                 drawColor("Background Color", &v.background_color, &d.background_color);
                 drawBool("Show RAM Usage", &v.show_memory_usage, &d.show_memory_usage);
@@ -1384,6 +1395,12 @@ test "general settings should function correctly" {
             ctx.setRef("Window");
             ctx.itemClick("**/General", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
+
+            ctx.itemClick("User Interface/Layout", imgui.ImGuiMouseButton_Left, 0);
+            ctx.itemClick("//$FOCUSED/Menu Bar", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(.menu_bar, current.ui.layout);
+            ctx.itemClick("User Interface/Layout/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.ui.layout, current.ui.layout);
 
             ctx.itemInputValueFloat("User Interface/Font Size", UiFontSizeInput.min_value + 5);
             try testing.expectEqual(UiFontSizeInput.min_value + 5, current.ui.font_size);

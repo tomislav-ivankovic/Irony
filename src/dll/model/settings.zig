@@ -60,10 +60,16 @@ pub const GeneralSettings = struct {
     rendering_3d: Rendering3D = .{},
 
     pub const Ui = struct {
+        layout: Layout = .main_window,
         font_size: f32 = sdk.ui.default_font_size,
         background_color: sdk.math.Vec4 = .fromArray(.{ 0.06, 0.06, 0.06, 0.94 }),
         show_memory_usage: bool = true,
         show_version_info: bool = true,
+
+        pub const Layout = enum {
+            main_window,
+            menu_bar,
+        };
     };
     pub const Rendering2D = struct {
         thickness_scale: f32 = 1,

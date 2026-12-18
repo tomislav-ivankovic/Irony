@@ -248,10 +248,10 @@ const MenuBar = struct {
             }
         }
 
-        if (!imgui.igBeginMenu("File", true)) {
+        if (!ui.beginMenuBarMenu("File")) {
             return;
         }
-        defer imgui.igEndMenu();
+        defer ui.endMenuBarMenu();
 
         if (imgui.igMenuItem_Bool("New", "Ctrl + N", false, can_new)) {
             action = .new;

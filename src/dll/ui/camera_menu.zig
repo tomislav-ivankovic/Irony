@@ -5,10 +5,10 @@ const core = @import("../core/root.zig");
 const ui = @import("root.zig");
 
 pub fn drawCameraMenu(camera_director: *core.CameraDirector) void {
-    if (!imgui.igBeginMenu("Camera", true)) {
+    if (!ui.beginMenuBarMenu("Camera")) {
         return;
     }
-    defer imgui.igEndMenu();
+    defer ui.endMenuBarMenu();
     if (imgui.igMenuItem_Bool("Live Camera", "Alt + 1", camera_director.mode == .live, true)) {
         camera_director.mode = .live;
     }

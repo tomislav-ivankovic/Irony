@@ -146,19 +146,20 @@ pub fn Toasts(comptime config: ToastsConfig) type {
             const io = io_maybe orelse return;
             mutex.lock(io) catch return;
             defer mutex.unlock(io);
+            const work_position = imgui.igGetMainViewport().*.WorkPos;
             var index: usize = 0;
-            var current_y: f32 = 0.0;
+            var current_y: f32 = work_position.y;
             for (0..toasts.len) |i| {
                 const toast = toasts.get(i) catch unreachable;
                 if (toast.life_time >= toast.duration) {
                     continue;
                 }
-                drawToast(toast, index, &current_y);
+                drawToast(toast, index, work_position.x, &current_y);
                 index += 1;
             }
         }
 
-        fn drawToast(toast: *const Toast, index: usize, current_y: *f32) void {
+        fn drawToast(toast: *const Toast, index: usize, left_x: f32, current_y: *f32) void {
             var window_name_buffer: [32]u8 = undefined;
             const window_name = std.mem.printSentinel(&window_name_buffer, "toast-{}", .{index}, 0) catch unreachable;
             const window_flags = imgui.ImGuiWindowFlags_AlwaysAutoResize |
@@ -172,8 +173,8 @@ pub fn Toasts(comptime config: ToastsConfig) type {
                 .x = text_size.x + (2 * imgui.igGetStyle().*.WindowPadding.x),
                 .y = text_size.y + (2 * imgui.igGetStyle().*.WindowPadding.y),
             };
-            const min_x = -(window_size.x + config.margin);
-            const max_x = config.margin;
+            const min_x = left_x - (window_size.x + config.margin);
+            const max_x = left_x + config.margin;
             const animation_factor = getToastAnimationFactor(toast);
             const window_position = imgui.ImVec2{
                 .x = min_x + (animation_factor * (max_x - min_x)),
@@ -312,6 +313,37 @@ test "should render correct messages at correct time" {
             ctx.yield(1);
 
             try ctx.expectItemNotExists("//toast-0");
+        }
+    };
+    const context = try ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should draw toasts below the main menu bar" {
+    const toasts = Toasts(.{
+        .buffer_size = 2048,
+        .max_toasts = 32,
+        .margin = 8.0,
+        .default_duration = 5.0,
+        .fly_in_time = 0.0,
+        .fly_out_time = 0.0,
+    });
+    toasts.setIo(testing.io);
+    const Test = struct {
+        fn guiFunction(_: ui.TestContext) !void {
+            if (imgui.igBeginMainMenuBar()) {
+                imgui.igEndMainMenuBar();
+            }
+            toasts.draw();
+        }
+
+        fn testFunction(ctx: ui.TestContext) !void {
+            toasts.send(.default, null, "Message.", .{});
+            ctx.yield(2);
+            const menu_bar = ctx.windowInfo("//##MainMenuBar", 0).RectFull;
+            const toast = ctx.windowInfo("//toast-0", 0).RectFull;
+            try testing.expectApproxEqAbs(menu_bar.Max.y + 8.0, toast.Min.y, 1);
+            try testing.expectApproxEqAbs(menu_bar.Min.x + 8.0, toast.Min.x, 1);
         }
     };
     const context = try ui.getTestingContext();

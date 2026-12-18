@@ -133,22 +133,36 @@ pub const Ui = struct {
         imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_WindowMinSize, .{ .x = 240, .y = 200 });
         defer imgui.igPopStyleVar(1);
 
-        self.main_window.draw(
-            io,
-            file_dialog_context,
-            &self.is_open,
-            &self.menu_bar,
-            &self.windows,
-            &self.match_bar,
-            &self.views,
-            &self.details,
-            &self.controls,
-            controller,
-            camera_director,
-            settings,
-            latest_version,
-            memory_usage,
-        );
+        switch (settings.general.ui.layout) {
+            .main_window => self.main_window.draw(
+                io,
+                file_dialog_context,
+                &self.is_open,
+                &self.menu_bar,
+                &self.windows,
+                &self.match_bar,
+                &self.views,
+                &self.details,
+                &self.controls,
+                controller,
+                camera_director,
+                settings,
+                latest_version,
+                memory_usage,
+            ),
+            .menu_bar => self.menu_bar.drawMain(
+                io,
+                file_dialog_context,
+                &self.is_open,
+                &self.windows,
+                &self.views.view.camera,
+                controller,
+                camera_director,
+                &settings.general.ui,
+                latest_version,
+                memory_usage,
+            ),
+        }
         self.windows.draw(
             io,
             dll.buffer_logger,
