@@ -9,7 +9,7 @@ const ui = @import("root.zig");
 
 pub const MainWindow = struct {
     match_bar_height: f32 = 0,
-    controls_height: f32 = 0,
+    playback_controls_height: f32 = 0,
 
     const Self = @This();
 
@@ -23,7 +23,7 @@ pub const MainWindow = struct {
         match_bar: *const ui.MatchBar,
         views: *ui.Views,
         details: *const ui.Details,
-        controls: *ui.Controls(.{}),
+        playback_controls: *ui.PlaybackControls(.{}),
         controller: *core.Controller,
         camera_director: *core.CameraDirector,
         settings: *model.Settings,
@@ -40,7 +40,7 @@ pub const MainWindow = struct {
         imgui.igSetNextWindowSize(.{ .x = 960, .y = 640 }, imgui.ImGuiCond_FirstUseEver);
         imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_WindowMinSize, .{
             .x = 240,
-            .y = self.controls_height + (2 * imgui.igGetFrameHeight()) + (2 * style.*.WindowPadding.y),
+            .y = self.playback_controls_height + (2 * imgui.igGetFrameHeight()) + (2 * style.*.WindowPadding.y),
         });
         defer imgui.igPopStyleVar(1);
 
@@ -84,7 +84,7 @@ pub const MainWindow = struct {
 
         var available_size = imgui.igGetContentRegionAvail();
         available_size.y -= style.*.ItemSpacing.y;
-        const views_height = available_size.y - self.match_bar_height - self.controls_height;
+        const views_height = available_size.y - self.match_bar_height - self.playback_controls_height;
         if (views_height < 0) {
             imgui.igSetCursorPosY(imgui.igGetCursorPosY() + views_height);
         }
@@ -109,10 +109,10 @@ pub const MainWindow = struct {
             }
             imgui.igEndChild();
         }
-        if (imgui.igBeginChild_Str("controls", .{}, 0, 0)) {
+        if (imgui.igBeginChild_Str("playback_controls", .{}, 0, 0)) {
             const start_y = imgui.igGetCursorPosY();
-            controls.draw(controller);
-            self.controls_height = imgui.igGetCursorPosY() - start_y;
+            playback_controls.draw(controller);
+            self.playback_controls_height = imgui.igGetCursorPosY() - start_y;
         }
         imgui.igEndChild();
     }
@@ -129,7 +129,7 @@ test "should show file name and unsaved changes indicator in window title" {
         const match_bar = ui.MatchBar{};
         var views: ui.Views = .{};
         const details = ui.Details{};
-        var controls: ui.Controls(.{}) = .{};
+        var playback_controls: ui.PlaybackControls(.{}) = .{};
         var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
         var controller: core.Controller = undefined;
         var camera_director: core.CameraDirector = .{};
@@ -145,7 +145,7 @@ test "should show file name and unsaved changes indicator in window title" {
                 &match_bar,
                 &views,
                 &details,
-                &controls,
+                &playback_controls,
                 &controller,
                 &camera_director,
                 &settings,
@@ -189,7 +189,7 @@ test "should close the UI when window close button is clicked" {
         const match_bar = ui.MatchBar{};
         var views: ui.Views = .{};
         const details = ui.Details{};
-        var controls: ui.Controls(.{}) = .{};
+        var playback_controls: ui.PlaybackControls(.{}) = .{};
         var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
         var controller: core.Controller = undefined;
         var camera_director: core.CameraDirector = .{};
@@ -208,7 +208,7 @@ test "should close the UI when window close button is clicked" {
                 &match_bar,
                 &views,
                 &details,
-                &controls,
+                &playback_controls,
                 &controller,
                 &camera_director,
                 &settings,
@@ -240,7 +240,7 @@ test "should draw match bar only when show in main window is enabled in settings
         const match_bar = ui.MatchBar{};
         var views: ui.Views = .{};
         const details = ui.Details{};
-        var controls: ui.Controls(.{}) = .{};
+        var playback_controls: ui.PlaybackControls(.{}) = .{};
         var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
         var controller: core.Controller = undefined;
         var camera_director: core.CameraDirector = .{};
@@ -256,7 +256,7 @@ test "should draw match bar only when show in main window is enabled in settings
                 &match_bar,
                 &views,
                 &details,
-                &controls,
+                &playback_controls,
                 &controller,
                 &camera_director,
                 &settings,
@@ -294,7 +294,7 @@ test "should draw only the details table instead of views when views window is o
         const match_bar = ui.MatchBar{};
         var views: ui.Views = .{};
         const details = ui.Details{};
-        var controls: ui.Controls(.{}) = .{};
+        var playback_controls: ui.PlaybackControls(.{}) = .{};
         var file_dialog_context: *imgui.ImGuiFileDialog = undefined;
         var controller: core.Controller = undefined;
         var camera_director: core.CameraDirector = .{};
@@ -310,7 +310,7 @@ test "should draw only the details table instead of views when views window is o
                 &match_bar,
                 &views,
                 &details,
-                &controls,
+                &playback_controls,
                 &controller,
                 &camera_director,
                 &settings,

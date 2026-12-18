@@ -19,7 +19,7 @@ pub const Windows = struct {
         match_bar,
         views,
         details,
-        controls,
+        playback,
         game_memory,
         captured_frame,
         logs,
@@ -34,7 +34,7 @@ pub const Windows = struct {
                 .details => "Details",
                 .match_bar => "Match Bar",
                 .views => "Views",
-                .controls => "Controls",
+                .playback => "Playback",
                 .game_memory => "Game Memory",
                 .captured_frame => "Captured Frame",
                 .logs => "Logs",
@@ -57,10 +57,7 @@ pub const Windows = struct {
                     .label = "Ctrl + Alt + V",
                 },
                 .details => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, .label = "Ctrl + D" },
-                .controls => .{
-                    .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_C,
-                    .label = "Ctrl + Alt + C",
-                },
+                .playback => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_P, .label = "Ctrl + P" },
                 .game_memory => .{
                     .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_G,
                     .label = "Ctrl + Alt + G",
@@ -121,7 +118,7 @@ pub const Windows = struct {
         self.drawMenuItem(.match_bar);
         self.drawMenuItem(.views);
         self.drawMenuItem(.details);
-        self.drawMenuItem(.controls);
+        self.drawMenuItem(.playback);
         imgui.igSeparator();
         self.drawMenuItem(.game_memory);
         self.drawMenuItem(.captured_frame);
@@ -173,7 +170,7 @@ pub const Windows = struct {
         comptime buffer_logger: type,
         match_bar: *const ui.MatchBar,
         views: *ui.Views,
-        controls: *ui.Controls(.{}),
+        playback_controls: *ui.PlaybackControls(.{}),
         details: *const ui.Details,
         ui_settings: *ui.Settings,
         ui_tai: *ui.Tai,
@@ -230,10 +227,10 @@ pub const Windows = struct {
             .{ views, settings, details, controller.getCurrentFrame(), controller.getPreviousFrame() },
         );
         self.drawWindow(
-            .controls,
+            .playback,
             .{ .size = .{ .x = 960, .y = 0 }, .fit_height = true },
-            ui.Controls(.{}).draw,
-            .{ controls, controller },
+            ui.PlaybackControls(.{}).draw,
+            .{ playback_controls, controller },
         );
         self.drawWindow(
             .logs,
@@ -336,7 +333,7 @@ test "should draw only the windows that are open" {
         var windows: Windows = .{};
         const match_bar = ui.MatchBar{};
         var views: ui.Views = .{};
-        var controls: ui.Controls(.{}) = .{};
+        var playback_controls: ui.PlaybackControls(.{}) = .{};
         const details = ui.Details{};
         var ui_settings: ui.Settings = undefined;
         var ui_tai: ui.Tai = undefined;
@@ -356,7 +353,7 @@ test "should draw only the windows that are open" {
                 logger,
                 &match_bar,
                 &views,
-                &controls,
+                &playback_controls,
                 &details,
                 &ui_settings,
                 &ui_tai,
@@ -420,7 +417,7 @@ test "should close the window when its close button is clicked" {
         var windows: Windows = .{};
         const match_bar = ui.MatchBar{};
         var views: ui.Views = .{};
-        var controls: ui.Controls(.{}) = .{};
+        var playback_controls: ui.PlaybackControls(.{}) = .{};
         const details = ui.Details{};
         var ui_settings: ui.Settings = undefined;
         var ui_tai: ui.Tai = undefined;
@@ -440,7 +437,7 @@ test "should close the window when its close button is clicked" {
                 logger,
                 &match_bar,
                 &views,
-                &controls,
+                &playback_controls,
                 &details,
                 &ui_settings,
                 &ui_tai,
@@ -477,7 +474,7 @@ test "should close the window when its close button is clicked" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
-test "should keep match bar and controls window heights fixed to their content while widths are resizable" {
+test "should keep match bar and playback window heights fixed to their content while widths are resizable" {
     const logger = sdk.log.BufferLogger(.{
         .level = .debug,
         .time_zone = .utc,
@@ -489,7 +486,7 @@ test "should keep match bar and controls window heights fixed to their content w
         var windows: Windows = .{};
         const match_bar = ui.MatchBar{};
         var views: ui.Views = .{};
-        var controls: ui.Controls(.{}) = .{};
+        var playback_controls: ui.PlaybackControls(.{}) = .{};
         const details = ui.Details{};
         var ui_settings: ui.Settings = undefined;
         var ui_tai: ui.Tai = undefined;
@@ -503,7 +500,7 @@ test "should keep match bar and controls window heights fixed to their content w
         var simulation: core.Simulation = .{};
         const game_memory = std.mem.zeroes(game.Memory(build_info.game));
         var match_bar_size: imgui.ImVec2 = .{};
-        var controls_size: imgui.ImVec2 = .{};
+        var playback_size: imgui.ImVec2 = .{};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_WindowMinSize, .{ .x = 240, .y = 200 });
@@ -513,7 +510,7 @@ test "should keep match bar and controls window heights fixed to their content w
                 logger,
                 &match_bar,
                 &views,
-                &controls,
+                &playback_controls,
                 &details,
                 &ui_settings,
                 &ui_tai,
@@ -530,17 +527,17 @@ test "should keep match bar and controls window heights fixed to their content w
             _ = imgui.igBegin("Match Bar", null, 0);
             match_bar_size = imgui.igGetWindowSize();
             imgui.igEnd();
-            _ = imgui.igBegin("Controls", null, 0);
-            controls_size = imgui.igGetWindowSize();
+            _ = imgui.igBegin("Playback", null, 0);
+            playback_size = imgui.igGetWindowSize();
             imgui.igEnd();
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.yield(2);
             const match_bar_height = match_bar_size.y;
-            const controls_height = controls_size.y;
+            const playback_height = playback_size.y;
             try testing.expect(match_bar_height < 200);
-            try testing.expect(controls_height < 200);
+            try testing.expect(playback_height < 200);
 
             ctx.windowResize("//Match Bar", .{ .x = 500, .y = 500 });
             try testing.expectEqual(500, match_bar_size.x);
@@ -549,16 +546,16 @@ test "should keep match bar and controls window heights fixed to their content w
             try testing.expectEqual(700, match_bar_size.x);
             try testing.expectEqual(match_bar_height, match_bar_size.y);
 
-            ctx.windowResize("//Controls", .{ .x = 500, .y = 500 });
-            try testing.expectEqual(500, controls_size.x);
-            try testing.expectEqual(controls_height, controls_size.y);
-            ctx.windowResize("//Controls", .{ .x = 700, .y = 10 });
-            try testing.expectEqual(700, controls_size.x);
-            try testing.expectEqual(controls_height, controls_size.y);
+            ctx.windowResize("//Playback", .{ .x = 500, .y = 500 });
+            try testing.expectEqual(500, playback_size.x);
+            try testing.expectEqual(playback_height, playback_size.y);
+            ctx.windowResize("//Playback", .{ .x = 700, .y = 10 });
+            try testing.expectEqual(700, playback_size.x);
+            try testing.expectEqual(playback_height, playback_size.y);
         }
     };
     Test.windows.is_open.set(.match_bar, true);
-    Test.windows.is_open.set(.controls, true);
+    Test.windows.is_open.set(.playback, true);
     Test.ui_settings = .init(testing.allocator);
     defer Test.ui_settings.deinit();
     Test.ui_tai = .init(testing.allocator);
@@ -616,9 +613,9 @@ test "should open windows when window menu items are clicked" {
             ctx.menuClick("Window/Details");
             try testing.expectEqual(true, windows.is_open.get(.details));
 
-            try testing.expectEqual(false, windows.is_open.get(.controls));
-            ctx.menuClick("Window/Controls");
-            try testing.expectEqual(true, windows.is_open.get(.controls));
+            try testing.expectEqual(false, windows.is_open.get(.playback));
+            ctx.menuClick("Window/Playback");
+            try testing.expectEqual(true, windows.is_open.get(.playback));
 
             try testing.expectEqual(false, windows.is_open.get(.game_memory));
             ctx.menuClick("Window/Game Memory");
@@ -745,11 +742,11 @@ test "should toggle windows when window keyboard shortcuts are pressed" {
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_V, 1);
             try testing.expectEqual(false, windows.is_open.get(.views));
 
-            try testing.expectEqual(false, windows.is_open.get(.controls));
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_C, 1);
-            try testing.expectEqual(true, windows.is_open.get(.controls));
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_C, 1);
-            try testing.expectEqual(false, windows.is_open.get(.controls));
+            try testing.expectEqual(false, windows.is_open.get(.playback));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_P, 1);
+            try testing.expectEqual(true, windows.is_open.get(.playback));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_P, 1);
+            try testing.expectEqual(false, windows.is_open.get(.playback));
 
             try testing.expectEqual(false, windows.is_open.get(.game_memory));
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_G, 1);

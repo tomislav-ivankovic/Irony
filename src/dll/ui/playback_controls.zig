@@ -5,11 +5,11 @@ const core = @import("../core/root.zig");
 const ui = @import("root.zig");
 const sdk = @import("../../sdk/root.zig");
 
-pub const ControlsConfig = struct {
+pub const PlaybackControlsConfig = struct {
     Controller: type = core.Controller,
 };
 
-pub fn Controls(comptime config: ControlsConfig) type {
+pub fn PlaybackControls(comptime config: PlaybackControlsConfig) type {
     return struct {
         was_playing_before_scrubbing: bool = false,
         total_frames_width: f32 = 0.0,
@@ -619,13 +619,13 @@ const MockController = struct {
 test "should display current frame index correctly when not null" {
     const Test = struct {
         var controller = MockController{ .mode = .playback, .current_frame_index = 123 };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -640,13 +640,13 @@ test "should display current frame index correctly when not null" {
 test "should display current frame index correctly when null" {
     const Test = struct {
         var controller = MockController{ .mode = .live, .current_frame_index = null };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -661,13 +661,13 @@ test "should display current frame index correctly when null" {
 test "should display total frames correctly when not zero" {
     const Test = struct {
         var controller = MockController{ .mode = .playback, .total_frames = 123 };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -682,13 +682,13 @@ test "should display total frames correctly when not zero" {
 test "should display total frames correctly when zero" {
     const Test = struct {
         var controller = MockController{ .mode = .live, .total_frames = 0 };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -707,13 +707,13 @@ test "should call setCurrentFrameIndex with correct value when seekbar is used" 
             .current_frame_index = 50,
             .total_frames = 100,
         };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -738,13 +738,13 @@ test "should call setCurrentFrameIndex with correct value when seekbar is used" 
 test "should call play when play button is clicked or F1 key is pressed" {
     const Test = struct {
         var controller = MockController{ .mode = .live };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -763,13 +763,13 @@ test "should call play when play button is clicked or F1 key is pressed" {
 test "should disable play when already in playback mode" {
     const Test = struct {
         var controller = MockController{ .mode = .playback };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -788,13 +788,13 @@ test "should disable play when already in playback mode" {
 test "should call pause when pause button is clicked or F2 key is pressed" {
     const Test = struct {
         var controller = MockController{ .mode = .live };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -813,13 +813,13 @@ test "should call pause when pause button is clicked or F2 key is pressed" {
 test "should disable pause when already paused" {
     const Test = struct {
         var controller = MockController{ .mode = .pause };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -838,13 +838,13 @@ test "should disable pause when already paused" {
 test "should call stop when stop button is clicked or F3 key is pressed" {
     const Test = struct {
         var controller = MockController{ .mode = .playback };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -863,13 +863,13 @@ test "should call stop when stop button is clicked or F3 key is pressed" {
 test "should disable stop when already stopped" {
     const Test = struct {
         var controller = MockController{ .mode = .live };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -888,13 +888,13 @@ test "should disable stop when already stopped" {
 test "should call record when record button is clicked or F4 key is pressed" {
     const Test = struct {
         var controller = MockController{ .mode = .live };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -913,13 +913,13 @@ test "should call record when record button is clicked or F4 key is pressed" {
 test "should disable record when already recording" {
     const Test = struct {
         var controller = MockController{ .mode = .record };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -938,13 +938,13 @@ test "should disable record when already recording" {
 test "should call scrub(.backward) and pause when rewind button is clicked or F5 key is pressed and controller is not in playback" {
     const Test = struct {
         var controller = MockController{ .mode = .record };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -992,13 +992,13 @@ test "should call scrub(.backward) and pause when rewind button is clicked or F5
 test "should call scrub(.backward) and play when rewind button is clicked or F5 key is pressed and controller is in playback" {
     const Test = struct {
         var controller = MockController{ .mode = .playback };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1046,13 +1046,13 @@ test "should call scrub(.backward) and play when rewind button is clicked or F5 
 test "should call scrub(.neutral) and scrub(.forward) when rewind button is clicked or F5 key is pressed and controller scrubbing forward" {
     const Test = struct {
         var controller = MockController{ .mode = .scrub, .scrub_direction = .forward };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1093,13 +1093,13 @@ test "should call scrub(.neutral) and scrub(.forward) when rewind button is clic
 test "should call scrub(.forward) and pause when fast forward button is clicked or F8 key is pressed and controller is not in playback" {
     const Test = struct {
         var controller = MockController{ .mode = .record };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1151,13 +1151,13 @@ test "should call scrub(.forward) and play when fast forward button is clicked o
             .current_frame_index = 50,
             .total_frames = 100,
         };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1205,13 +1205,13 @@ test "should call scrub(.forward) and play when fast forward button is clicked o
 test "should call scrub(.neutral) and scrub(.backward) when fast forward button is clicked or F8 key is pressed and controller scrubbing backward" {
     const Test = struct {
         var controller = MockController{ .mode = .scrub, .scrub_direction = .backward };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1256,13 +1256,13 @@ test "should call setCurrentFrameIndex(current - 1) and pause when previous fram
             .current_frame_index = 50,
             .total_frames = 100,
         };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1290,13 +1290,13 @@ test "should disable previous frame when already on first frame" {
             .current_frame_index = 0,
             .total_frames = 100,
         };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1319,13 +1319,13 @@ test "should call setCurrentFrameIndex(current + 1) and pause when next frame bu
             .current_frame_index = 50,
             .total_frames = 100,
         };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1353,13 +1353,13 @@ test "should disable next frame when already on last frame" {
             .current_frame_index = 99,
             .total_frames = 100,
         };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1378,13 +1378,13 @@ test "should disable next frame when already on last frame" {
 test "should call clear when clear button is clicked or F9 key is pressed" {
     const Test = struct {
         var controller = MockController{ .mode = .live };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1403,14 +1403,14 @@ test "should call clear when clear button is clicked or F9 key is pressed" {
 test "should open confirm dialog when clear button is clicked or F9 key is pressed and total frames is large enough" {
     const Test = struct {
         var controller = MockController{ .mode = .live, .total_frames = 1000 };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
-            controls.drawDialogs(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
+            playback_controls.drawDialogs(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1439,13 +1439,13 @@ test "should disable all buttons/keys except record when nothing is recorded" {
             .total_frames = 0,
             .current_frame_index = 0,
         };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1509,13 +1509,13 @@ test "should disable all buttons/keys except record when nothing is recorded" {
 test "should disable all buttons/keys except rewind and fast forward while scrubbing" {
     const Test = struct {
         var controller = MockController{ .mode = .scrub };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1579,13 +1579,13 @@ test "should disable all buttons/keys except rewind and fast forward while scrub
 test "should disable all buttons/keys while recording is being saved" {
     const Test = struct {
         var controller = MockController{ .mode = .save };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1649,13 +1649,13 @@ test "should disable all buttons/keys while recording is being saved" {
 test "should disable all buttons/keys while recording is being loaded" {
     const Test = struct {
         var controller = MockController{ .mode = .load };
-        var controls = Controls(.{ .Controller = MockController }){};
+        var playback_controls = PlaybackControls(.{ .Controller = MockController }){};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.handleKeybinds(&controller);
-            controls.draw(&controller);
+            playback_controls.handleKeybinds(&controller);
+            playback_controls.draw(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {

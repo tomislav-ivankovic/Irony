@@ -247,15 +247,15 @@ pub const TaiControls = struct {
         }
         if (imgui.igIsItemHovered(0)) {
             const tooltip = switch (self.play_only_selection) {
-                false => "Play Only Selection [Ctrl + P]",
-                true => "Play Entire Sequence [Ctrl + P]",
+                false => "Play Only Selection [Ctrl + Shift + P]",
+                true => "Play Entire Sequence [Ctrl + Shift + P]",
             };
             imgui.igSetTooltip(tooltip);
         }
     }
 
     fn handleSelectionShortcut(self: *Self) void {
-        if (!imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_P, window_route)) {
+        if (!imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Shift | imgui.ImGuiKey_P, window_route)) {
             return;
         }
         self.play_only_selection = !self.play_only_selection;
@@ -490,6 +490,7 @@ test "should toggle between selection and whole sequence when selection button i
             try testing.expectEqual(std.math.maxInt(usize), tai.play_config.length);
 
             ctx.keyDown(imgui.ImGuiKey_LeftCtrl);
+            ctx.keyDown(imgui.ImGuiKey_LeftShift);
             try testing.expectEqual(true, tai.play_config.enable_player_1);
             try testing.expectEqual(false, tai.play_config.enable_player_2);
             try testing.expectEqual(0, tai.play_config.start_index);
@@ -505,6 +506,7 @@ test "should toggle between selection and whole sequence when selection button i
             try testing.expectEqual(0, tai.play_config.start_index);
             try testing.expectEqual(std.math.maxInt(usize), tai.play_config.length);
             ctx.keyUp(imgui.ImGuiKey_LeftCtrl);
+            ctx.keyUp(imgui.ImGuiKey_LeftShift);
 
             ctx.keyPress(imgui.ImGuiKey_P, 1);
             try testing.expectEqual(true, tai.play_config.enable_player_1);

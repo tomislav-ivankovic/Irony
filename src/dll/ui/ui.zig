@@ -18,7 +18,7 @@ pub const Ui = struct {
     match_bar: ui.MatchBar,
     details: ui.Details,
     views: ui.Views,
-    controls: ui.Controls(.{}),
+    playback_controls: ui.PlaybackControls(.{}),
     settings: ui.Settings,
     tai: ui.Tai,
     simulation_controls: ui.SimulationControls,
@@ -37,7 +37,7 @@ pub const Ui = struct {
             .match_bar = .{},
             .details = .{},
             .views = .{},
-            .controls = .{},
+            .playback_controls = .{},
             .settings = .init(allocator),
             .tai = .init(allocator),
             .simulation_controls = .{},
@@ -119,7 +119,7 @@ pub const Ui = struct {
 
         self.handleFirstDraw();
         self.handleOpenKey();
-        self.controls.handleKeybinds(controller);
+        self.playback_controls.handleKeybinds(controller);
         ui.TaiControls.handleKeybinds(tai);
         ui.handleCameraShortcuts(camera_director);
         ui.handleSaveStatesShortcuts(save_states);
@@ -143,7 +143,7 @@ pub const Ui = struct {
                 &self.match_bar,
                 &self.views,
                 &self.details,
-                &self.controls,
+                &self.playback_controls,
                 controller,
                 camera_director,
                 settings,
@@ -168,7 +168,7 @@ pub const Ui = struct {
             dll.buffer_logger,
             &self.match_bar,
             &self.views,
-            &self.controls,
+            &self.playback_controls,
             &self.details,
             &self.settings,
             &self.tai,
@@ -182,7 +182,7 @@ pub const Ui = struct {
             simulation,
             game_memory,
         );
-        self.controls.drawDialogs(controller);
+        self.playback_controls.drawDialogs(controller);
     }
 
     pub fn draw3D(

@@ -142,7 +142,6 @@ test {
     _ = @import("dll/ui/colliders.zig");
     _ = @import("dll/ui/confirm_dialog.zig");
     _ = @import("dll/ui/control_hints.zig");
-    _ = @import("dll/ui/controls.zig");
     _ = @import("dll/ui/details.zig");
     _ = @import("dll/ui/dialog.zig");
     _ = @import("dll/ui/file_menu.zig");
@@ -160,6 +159,7 @@ test {
     _ = @import("dll/ui/menu_bar.zig");
     _ = @import("dll/ui/message_window.zig");
     _ = @import("dll/ui/navigation_layout.zig");
+    _ = @import("dll/ui/playback_controls.zig");
     _ = @import("dll/ui/projectiles.zig");
     _ = @import("dll/ui/quadrant_layout.zig");
     _ = @import("dll/ui/save_states.zig");
