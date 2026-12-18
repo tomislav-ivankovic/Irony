@@ -1023,9 +1023,7 @@ fn drawMatchBarSettings(value: *model.MatchBarSettings, default: *const model.Ma
         }
     }.call;
 
-    drawBool("Enabled", &value.enabled, &default.enabled);
-    imgui.igBeginDisabled(!value.enabled);
-    defer imgui.igEndDisabled();
+    drawBool("Show In Main Window", &value.show_in_main_window, &default.show_in_main_window);
 
     drawHealthBar("Health Bar", &value.health_bar, &default.health_bar);
     drawHeatBar("Heat Bar", &value.heat_bar, &default.heat_bar);
@@ -2379,12 +2377,12 @@ test "match bar settings should function correctly" {
             ctx.itemClick("**/Match Bar", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
 
-            ctx.itemUncheck("Enabled", 0);
-            try testing.expectEqual(false, current.enabled);
-            ctx.itemClick("Enabled/###default", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(default.enabled, current.enabled);
-            ctx.itemCheck("Enabled", 0);
-            try testing.expectEqual(true, current.enabled);
+            ctx.itemUncheck("Show In Main Window", 0);
+            try testing.expectEqual(false, current.show_in_main_window);
+            ctx.itemClick("Show In Main Window/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.show_in_main_window, current.show_in_main_window);
+            ctx.itemCheck("Show In Main Window", 0);
+            try testing.expectEqual(true, current.show_in_main_window);
 
             ctx.itemInputValueFloat("Health Bar/Text Color/##X", 153);
             try testing.expectEqual(0.6, current.health_bar.text_color.x());

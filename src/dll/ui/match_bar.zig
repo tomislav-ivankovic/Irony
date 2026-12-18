@@ -82,10 +82,7 @@ pub const MatchBar = struct {
         }
     }
 
-    pub fn draw(self: Self, settings: *const model.MatchBarSettings) void {
-        if (!settings.enabled) {
-            return;
-        }
+    pub fn draw(self: *const Self, settings: *const model.MatchBarSettings) void {
         const available_size = imgui.igGetContentRegionAvail();
         const spacing = imgui.igGetStyle().*.ItemSpacing.x;
         const inner_spacing = imgui.igGetStyle().*.ItemInnerSpacing.x;
@@ -577,9 +574,9 @@ pub const MatchBar = struct {
 
 const testing = std.testing;
 
-test "should draw all items when enabled in settings" {
+test "should draw all items" {
     const Test = struct {
-        const settings = model.MatchBarSettings{ .enabled = true };
+        const settings = model.MatchBarSettings{};
         var bar = MatchBar{};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -606,38 +603,9 @@ test "should draw all items when enabled in settings" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
-test "should draw nothing when disabled in settings" {
-    const Test = struct {
-        const settings = model.MatchBarSettings{ .enabled = false };
-        var bar = MatchBar{};
-
-        fn guiFunction(_: sdk.ui.TestContext) !void {
-            imgui.igSetNextWindowSize(.{ .x = 720, .y = 720 }, imgui.ImGuiCond_Always);
-            _ = imgui.igBegin("Window", null, 0);
-            defer imgui.igEnd();
-            bar.draw(&settings);
-        }
-
-        fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef("Window");
-            try ctx.expectItemNotExists("round_timer");
-            try ctx.expectItemNotExists("left/player_name");
-            try ctx.expectItemNotExists("left/round_count");
-            try ctx.expectItemNotExists("left/health_bar");
-            try ctx.expectItemNotExists("left/heat_bar");
-            try ctx.expectItemNotExists("right/player_name");
-            try ctx.expectItemNotExists("right/round_count");
-            try ctx.expectItemNotExists("right/health_bar");
-            try ctx.expectItemNotExists("right/heat_bar");
-        }
-    };
-    const context = try sdk.ui.getTestingContext();
-    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
-}
-
 test "should draw correct value inside round timer" {
     const Test = struct {
-        const settings = model.MatchBarSettings{ .enabled = true };
+        const settings = model.MatchBarSettings{};
         var bar = MatchBar{};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -677,7 +645,7 @@ test "should draw correct value inside round timer" {
 
 test "should draw correct value inside correct player name" {
     const Test = struct {
-        const settings = model.MatchBarSettings{ .enabled = true };
+        const settings = model.MatchBarSettings{};
         var bar = MatchBar{};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -705,7 +673,7 @@ test "should draw correct value inside correct player name" {
 
 test "should draw correct value inside correct round count" {
     const Test = struct {
-        const settings = model.MatchBarSettings{ .enabled = true };
+        const settings = model.MatchBarSettings{};
         var bar = MatchBar{};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -758,7 +726,7 @@ test "should draw correct value inside correct round count" {
 
 test "should draw correct value inside correct health bar" {
     const Test = struct {
-        const settings = model.MatchBarSettings{ .enabled = true };
+        const settings = model.MatchBarSettings{};
         var bar = MatchBar{};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -794,7 +762,7 @@ test "should draw correct value inside correct health bar" {
 
 test "should draw correct value inside correct heat bar" {
     const Test = struct {
-        const settings = model.MatchBarSettings{ .enabled = true };
+        const settings = model.MatchBarSettings{};
         var bar = MatchBar{};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -830,7 +798,7 @@ test "should draw correct value inside correct heat bar" {
 
 test "should copy correct text to clipboard when clicking on items" {
     const Test = struct {
-        const settings = model.MatchBarSettings{ .enabled = true };
+        const settings = model.MatchBarSettings{};
         var bar = MatchBar{};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {

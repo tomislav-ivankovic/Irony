@@ -16,7 +16,10 @@ pub const Windows = struct {
         tai,
         save_states,
         simulation,
+        match_bar,
+        views,
         details,
+        controls,
         game_memory,
         captured_frame,
         logs,
@@ -29,6 +32,9 @@ pub const Windows = struct {
                 .save_states => "Save States",
                 .simulation => "Simulation",
                 .details => "Details",
+                .match_bar => "Match Bar",
+                .views => "Views",
+                .controls => "Controls",
                 .game_memory => "Game Memory",
                 .captured_frame => "Captured Frame",
                 .logs => "Logs",
@@ -43,10 +49,31 @@ pub const Windows = struct {
                     .label = "Ctrl + Alt + S",
                 },
                 .tai => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, .label = "Ctrl + T" },
-                .save_states => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, .label = "Ctrl + L" },
+                .save_states => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_B, .label = "Ctrl + B" },
                 .simulation => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_G, .label = "Ctrl + G" },
+                .match_bar => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_M, .label = "Ctrl + M" },
+                .views => .{
+                    .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_V,
+                    .label = "Ctrl + Alt + V",
+                },
                 .details => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, .label = "Ctrl + D" },
-                .game_memory, .captured_frame, .logs, .about => null,
+                .controls => .{
+                    .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_C,
+                    .label = "Ctrl + Alt + C",
+                },
+                .game_memory => .{
+                    .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_G,
+                    .label = "Ctrl + Alt + G",
+                },
+                .captured_frame => .{
+                    .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_F,
+                    .label = "Ctrl + Alt + F",
+                },
+                .logs => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, .label = "Ctrl + L" },
+                .about => .{
+                    .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_A,
+                    .label = "Ctrl + Alt + A",
+                },
             };
         }
     };
@@ -57,6 +84,7 @@ pub const Windows = struct {
     const WindowConfig = struct {
         size: ?imgui.ImVec2 = null,
         min_size: ?imgui.ImVec2 = null,
+        fit_height: bool = false,
         flags: imgui.ImGuiWindowFlags = 0,
     };
 
@@ -89,7 +117,11 @@ pub const Windows = struct {
         self.drawMenuItem(.tai);
         self.drawMenuItem(.save_states);
         self.drawMenuItem(.simulation);
+        imgui.igSeparator();
+        self.drawMenuItem(.match_bar);
+        self.drawMenuItem(.views);
         self.drawMenuItem(.details);
+        self.drawMenuItem(.controls);
         imgui.igSeparator();
         self.drawMenuItem(.game_memory);
         self.drawMenuItem(.captured_frame);
@@ -139,11 +171,14 @@ pub const Windows = struct {
         self: *Self,
         io: std.Io,
         comptime buffer_logger: type,
+        match_bar: *const ui.MatchBar,
+        views: *ui.Views,
+        controls: *ui.Controls(.{}),
+        details: *const ui.Details,
         ui_settings: *ui.Settings,
         ui_tai: *ui.Tai,
         simulation_controls: *ui.SimulationControls,
         logs: *ui.Logs,
-        details: *const ui.Details,
         settings: *model.Settings,
         controller: *core.Controller,
         tai: *core.ToolAssistedInput,
@@ -181,6 +216,24 @@ pub const Windows = struct {
             .{ .size = .{ .x = 400, .y = 600 } },
             ui.Details.draw,
             .{ details, &settings.details },
+        );
+        self.drawWindow(
+            .match_bar,
+            .{ .size = .{ .x = 960, .y = 0 }, .fit_height = true },
+            ui.MatchBar.draw,
+            .{ match_bar, &settings.match_bar },
+        );
+        self.drawWindow(
+            .views,
+            .{ .size = .{ .x = 960, .y = 540 }, .flags = imgui.ImGuiWindowFlags_NoScrollbar },
+            ui.Views.draw,
+            .{ views, settings, details, controller.getCurrentFrame(), controller.getPreviousFrame() },
+        );
+        self.drawWindow(
+            .controls,
+            .{ .size = .{ .x = 960, .y = 0 }, .fit_height = true },
+            ui.Controls(.{}).draw,
+            .{ controls, controller },
         );
         self.drawWindow(
             .logs,
@@ -230,9 +283,24 @@ pub const Windows = struct {
             imgui.igSetNextWindowSize(size, imgui.ImGuiCond_FirstUseEver);
         }
 
-        if (config.min_size) |min_size| imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_WindowMinSize, min_size);
+        var min_size = config.min_size orelse imgui.igGetStyle().*.WindowMinSize;
+        if (config.fit_height) {
+            min_size.y = 0;
+        }
+        imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_WindowMinSize, min_size);
+        if (config.fit_height) {
+            if (imgui.igFindWindowByName(window.getName())) |imgui_window| {
+                const height = imgui.igCalcWindowNextAutoFitSize(imgui_window).y;
+                imgui.igSetNextWindowSizeConstraints(
+                    .{ .x = 0, .y = height },
+                    .{ .x = imgui.igGET_FLT_MAX(), .y = height },
+                    null,
+                    null,
+                );
+            }
+        }
         const render_content = imgui.igBegin(window.getName(), is_open, config.flags);
-        if (config.min_size != null) imgui.igPopStyleVar(1);
+        imgui.igPopStyleVar(1);
         defer imgui.igEnd();
         if (!render_content) {
             return;
@@ -266,11 +334,14 @@ test "should draw only the windows that are open" {
     logger.setIo(testing.io);
     const Test = struct {
         var windows: Windows = .{};
+        const match_bar = ui.MatchBar{};
+        var views: ui.Views = .{};
+        var controls: ui.Controls(.{}) = .{};
+        const details = ui.Details{};
         var ui_settings: ui.Settings = undefined;
         var ui_tai: ui.Tai = undefined;
         var simulation_controls: ui.SimulationControls = .{};
         var logs: ui.Logs = .{};
-        const details = ui.Details{};
         var settings: model.Settings = .{};
         var controller: core.Controller = undefined;
         var tai: core.ToolAssistedInput = undefined;
@@ -283,11 +354,14 @@ test "should draw only the windows that are open" {
             windows.draw(
                 testing.io,
                 logger,
+                &match_bar,
+                &views,
+                &controls,
+                &details,
                 &ui_settings,
                 &ui_tai,
                 &simulation_controls,
                 &logs,
-                &details,
                 &settings,
                 &controller,
                 &tai,
@@ -344,11 +418,14 @@ test "should close the window when its close button is clicked" {
     logger.setIo(testing.io);
     const Test = struct {
         var windows: Windows = .{};
+        const match_bar = ui.MatchBar{};
+        var views: ui.Views = .{};
+        var controls: ui.Controls(.{}) = .{};
+        const details = ui.Details{};
         var ui_settings: ui.Settings = undefined;
         var ui_tai: ui.Tai = undefined;
         var simulation_controls: ui.SimulationControls = .{};
         var logs: ui.Logs = .{};
-        const details = ui.Details{};
         var settings: model.Settings = .{};
         var controller: core.Controller = undefined;
         var tai: core.ToolAssistedInput = undefined;
@@ -361,11 +438,14 @@ test "should close the window when its close button is clicked" {
             windows.draw(
                 testing.io,
                 logger,
+                &match_bar,
+                &views,
+                &controls,
+                &details,
                 &ui_settings,
                 &ui_tai,
                 &simulation_controls,
                 &logs,
-                &details,
                 &settings,
                 &controller,
                 &tai,
@@ -383,6 +463,102 @@ test "should close the window when its close button is clicked" {
         }
     };
     Test.windows.is_open.set(.save_states, true);
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
+    Test.ui_tai = .init(testing.allocator);
+    defer Test.ui_tai.deinit();
+    Test.controller = .init(testing.allocator);
+    defer Test.controller.deinit();
+    Test.tai = .init(testing.allocator);
+    defer Test.tai.deinit();
+    Test.save_states = .init(testing.allocator);
+    defer Test.save_states.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should keep match bar and controls window heights fixed to their content while widths are resizable" {
+    const logger = sdk.log.BufferLogger(.{
+        .level = .debug,
+        .time_zone = .utc,
+        .buffer_size = 4096,
+        .max_entries = 64,
+    });
+    logger.setIo(testing.io);
+    const Test = struct {
+        var windows: Windows = .{};
+        const match_bar = ui.MatchBar{};
+        var views: ui.Views = .{};
+        var controls: ui.Controls(.{}) = .{};
+        const details = ui.Details{};
+        var ui_settings: ui.Settings = undefined;
+        var ui_tai: ui.Tai = undefined;
+        var simulation_controls: ui.SimulationControls = .{};
+        var logs: ui.Logs = .{};
+        var settings: model.Settings = .{};
+        var controller: core.Controller = undefined;
+        var tai: core.ToolAssistedInput = undefined;
+        var tai_coordinator: core.TaiRecordingCoordinator = .{};
+        var save_states: core.SaveStates(.{}) = undefined;
+        var simulation: core.Simulation = .{};
+        const game_memory = std.mem.zeroes(game.Memory(build_info.game));
+        var match_bar_size: imgui.ImVec2 = .{};
+        var controls_size: imgui.ImVec2 = .{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_WindowMinSize, .{ .x = 240, .y = 200 });
+            defer imgui.igPopStyleVar(1);
+            windows.draw(
+                testing.io,
+                logger,
+                &match_bar,
+                &views,
+                &controls,
+                &details,
+                &ui_settings,
+                &ui_tai,
+                &simulation_controls,
+                &logs,
+                &settings,
+                &controller,
+                &tai,
+                &tai_coordinator,
+                &save_states,
+                &simulation,
+                &game_memory,
+            );
+            _ = imgui.igBegin("Match Bar", null, 0);
+            match_bar_size = imgui.igGetWindowSize();
+            imgui.igEnd();
+            _ = imgui.igBegin("Controls", null, 0);
+            controls_size = imgui.igGetWindowSize();
+            imgui.igEnd();
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.yield(2);
+            const match_bar_height = match_bar_size.y;
+            const controls_height = controls_size.y;
+            try testing.expect(match_bar_height < 200);
+            try testing.expect(controls_height < 200);
+
+            ctx.windowResize("//Match Bar", .{ .x = 500, .y = 500 });
+            try testing.expectEqual(500, match_bar_size.x);
+            try testing.expectEqual(match_bar_height, match_bar_size.y);
+            ctx.windowResize("//Match Bar", .{ .x = 700, .y = 10 });
+            try testing.expectEqual(700, match_bar_size.x);
+            try testing.expectEqual(match_bar_height, match_bar_size.y);
+
+            ctx.windowResize("//Controls", .{ .x = 500, .y = 500 });
+            try testing.expectEqual(500, controls_size.x);
+            try testing.expectEqual(controls_height, controls_size.y);
+            ctx.windowResize("//Controls", .{ .x = 700, .y = 10 });
+            try testing.expectEqual(700, controls_size.x);
+            try testing.expectEqual(controls_height, controls_size.y);
+        }
+    };
+    Test.windows.is_open.set(.match_bar, true);
+    Test.windows.is_open.set(.controls, true);
     Test.ui_settings = .init(testing.allocator);
     defer Test.ui_settings.deinit();
     Test.ui_tai = .init(testing.allocator);
@@ -428,9 +604,21 @@ test "should open windows when window menu items are clicked" {
             ctx.menuClick("Window/Simulation");
             try testing.expectEqual(true, windows.is_open.get(.simulation));
 
+            try testing.expectEqual(false, windows.is_open.get(.match_bar));
+            ctx.menuClick("Window/Match Bar");
+            try testing.expectEqual(true, windows.is_open.get(.match_bar));
+
+            try testing.expectEqual(false, windows.is_open.get(.views));
+            ctx.menuClick("Window/Views");
+            try testing.expectEqual(true, windows.is_open.get(.views));
+
             try testing.expectEqual(false, windows.is_open.get(.details));
             ctx.menuClick("Window/Details");
             try testing.expectEqual(true, windows.is_open.get(.details));
+
+            try testing.expectEqual(false, windows.is_open.get(.controls));
+            ctx.menuClick("Window/Controls");
+            try testing.expectEqual(true, windows.is_open.get(.controls));
 
             try testing.expectEqual(false, windows.is_open.get(.game_memory));
             ctx.menuClick("Window/Game Memory");
@@ -528,9 +716,9 @@ test "should toggle windows when window keyboard shortcuts are pressed" {
             try testing.expectEqual(false, windows.is_open.get(.tai));
 
             try testing.expectEqual(false, windows.is_open.get(.save_states));
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_B, 1);
             try testing.expectEqual(true, windows.is_open.get(.save_states));
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_B, 1);
             try testing.expectEqual(false, windows.is_open.get(.save_states));
 
             try testing.expectEqual(false, windows.is_open.get(.simulation));
@@ -544,6 +732,48 @@ test "should toggle windows when window keyboard shortcuts are pressed" {
             try testing.expectEqual(true, windows.is_open.get(.details));
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_D, 1);
             try testing.expectEqual(false, windows.is_open.get(.details));
+
+            try testing.expectEqual(false, windows.is_open.get(.match_bar));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_M, 1);
+            try testing.expectEqual(true, windows.is_open.get(.match_bar));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_M, 1);
+            try testing.expectEqual(false, windows.is_open.get(.match_bar));
+
+            try testing.expectEqual(false, windows.is_open.get(.views));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_V, 1);
+            try testing.expectEqual(true, windows.is_open.get(.views));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_V, 1);
+            try testing.expectEqual(false, windows.is_open.get(.views));
+
+            try testing.expectEqual(false, windows.is_open.get(.controls));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_C, 1);
+            try testing.expectEqual(true, windows.is_open.get(.controls));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_C, 1);
+            try testing.expectEqual(false, windows.is_open.get(.controls));
+
+            try testing.expectEqual(false, windows.is_open.get(.game_memory));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_G, 1);
+            try testing.expectEqual(true, windows.is_open.get(.game_memory));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_G, 1);
+            try testing.expectEqual(false, windows.is_open.get(.game_memory));
+
+            try testing.expectEqual(false, windows.is_open.get(.captured_frame));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_F, 1);
+            try testing.expectEqual(true, windows.is_open.get(.captured_frame));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_F, 1);
+            try testing.expectEqual(false, windows.is_open.get(.captured_frame));
+
+            try testing.expectEqual(false, windows.is_open.get(.logs));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
+            try testing.expectEqual(true, windows.is_open.get(.logs));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
+            try testing.expectEqual(false, windows.is_open.get(.logs));
+
+            try testing.expectEqual(false, windows.is_open.get(.about));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_A, 1);
+            try testing.expectEqual(true, windows.is_open.get(.about));
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_A, 1);
+            try testing.expectEqual(false, windows.is_open.get(.about));
         }
     };
     const context = try sdk.ui.getTestingContext();
@@ -574,7 +804,7 @@ test "should not toggle windows when window keyboard shortcuts are pressed while
             try testing.expectEqual(false, windows.is_open.get(.settings));
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, 1);
             try testing.expectEqual(false, windows.is_open.get(.tai));
-            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_L, 1);
+            ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_B, 1);
             try testing.expectEqual(false, windows.is_open.get(.save_states));
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_G, 1);
             try testing.expectEqual(false, windows.is_open.get(.simulation));

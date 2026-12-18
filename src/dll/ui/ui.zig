@@ -14,6 +14,11 @@ pub const Ui = struct {
     is_open: bool,
     main_window: ui.MainWindow,
     windows: ui.Windows,
+    menu_bar: ui.MenuBar,
+    match_bar: ui.MatchBar,
+    details: ui.Details,
+    views: ui.Views,
+    controls: ui.Controls(.{}),
     settings: ui.Settings,
     tai: ui.Tai,
     simulation_controls: ui.SimulationControls,
@@ -28,6 +33,11 @@ pub const Ui = struct {
             .is_open = false,
             .main_window = .{},
             .windows = .{},
+            .menu_bar = .{},
+            .match_bar = .{},
+            .details = .{},
+            .views = .{},
+            .controls = .{},
             .settings = .init(allocator),
             .tai = .init(allocator),
             .simulation_controls = .{},
@@ -48,12 +58,17 @@ pub const Ui = struct {
         previous_frame: ?*const model.Frame,
         catalog: ?*const game.Catalog,
     ) void {
-        self.main_window.processFrame(settings, frame, previous_frame, catalog);
+        self.match_bar.processFrame(&settings.match_bar, frame);
+        self.details.processFrame(&settings.details, frame, previous_frame, catalog);
+        self.views.processFrame(settings, frame);
     }
 
     pub fn update(self: *Self, io: std.Io, delta_time: f32, controller: *core.Controller) void {
         sdk.ui.toasts.update(delta_time);
-        self.main_window.update(io, delta_time, controller);
+        self.match_bar.update(delta_time);
+        self.details.update(delta_time);
+        self.views.update(delta_time);
+        self.menu_bar.update(io, controller);
     }
 
     pub fn draw(
@@ -104,7 +119,7 @@ pub const Ui = struct {
 
         self.handleFirstDraw();
         self.handleOpenKey();
-        self.main_window.handleKeybinds(controller);
+        self.controls.handleKeybinds(controller);
         ui.TaiControls.handleKeybinds(tai);
         ui.handleCameraShortcuts(camera_director);
         ui.handleSaveStatesShortcuts(save_states);
@@ -122,7 +137,12 @@ pub const Ui = struct {
             io,
             file_dialog_context,
             &self.is_open,
+            &self.menu_bar,
             &self.windows,
+            &self.match_bar,
+            &self.views,
+            &self.details,
+            &self.controls,
             controller,
             camera_director,
             settings,
@@ -132,11 +152,14 @@ pub const Ui = struct {
         self.windows.draw(
             io,
             dll.buffer_logger,
+            &self.match_bar,
+            &self.views,
+            &self.controls,
+            &self.details,
             &self.settings,
             &self.tai,
             &self.simulation_controls,
             &self.logs,
-            &self.main_window.details,
             settings,
             controller,
             tai,
@@ -145,6 +168,7 @@ pub const Ui = struct {
             simulation,
             game_memory,
         );
+        self.controls.drawDialogs(controller);
     }
 
     pub fn draw3D(
@@ -156,7 +180,8 @@ pub const Ui = struct {
         if (!settings.general.rendering_3d.enabled) {
             return;
         }
-        self.main_window.draw3D(shape_renderer, settings, controller);
+        const frame = controller.getCurrentFrame() orelse return;
+        self.views.draw3D(shape_renderer, settings, frame, controller.getPreviousFrame());
     }
 
     fn handleFirstDraw(self: *Self) void {

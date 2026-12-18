@@ -474,6 +474,9 @@ pub fn Controls(comptime config: ControlsConfig) type {
             if (imgui.igIsItemHovered(0)) {
                 imgui.igSetTooltip("Clear Recording [F9]");
             }
+        }
+
+        pub fn drawDialogs(self: *Self, controller: *config.Controller) void {
             const action = ui.drawConfirmDialog(
                 &self.clear_confirm_open,
                 "Clear recording?",
@@ -1407,6 +1410,7 @@ test "should open confirm dialog when clear button is clicked or F9 key is press
             defer imgui.igEnd();
             controls.handleKeybinds(&controller);
             controls.draw(&controller);
+            controls.drawDialogs(&controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {

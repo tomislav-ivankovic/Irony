@@ -407,7 +407,7 @@ pub const MeasureToolSettings = struct {
 };
 
 pub const MatchBarSettings = struct {
-    enabled: bool = true,
+    show_in_main_window: bool = true,
     health_bar: HealthBar = .{},
     heat_bar: HeatBar = .{},
     round_count: RoundCount = .{},

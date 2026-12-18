@@ -31,6 +31,7 @@ pub const QuadrantLayout = struct {
     }
 
     fn drawQuadrants(self: *const Self, context: anytype, quadrants: *const Quadrants(@TypeOf(context))) void {
+        const origin = imgui.igGetCursorPos();
         const content_size = imgui.igGetContentRegionAvail();
         const border_size = imgui.igGetStyle().*.ChildBorderSize;
 
@@ -51,7 +52,7 @@ pub const QuadrantLayout = struct {
         defer imgui.igPopStyleVar(1);
 
         if (size_1.x > 0.0 and size_1.y > 0.0) {
-            imgui.igSetCursorPos(.{ .x = border_size, .y = border_size });
+            imgui.igSetCursorPos(.{ .x = origin.x + border_size, .y = origin.y + border_size });
             if (imgui.igBeginChild_Str(
                 quadrants.top_left.id,
                 size_1,
@@ -64,7 +65,7 @@ pub const QuadrantLayout = struct {
         }
 
         if (size_2.x > 0.0 and size_1.y > 0.0) {
-            imgui.igSetCursorPos(.{ .x = size_1.x + (2.0 * border_size), .y = border_size });
+            imgui.igSetCursorPos(.{ .x = origin.x + size_1.x + (2.0 * border_size), .y = origin.y + border_size });
             if (imgui.igBeginChild_Str(
                 quadrants.top_right.id,
                 .{ .x = size_2.x, .y = size_1.y },
@@ -77,7 +78,7 @@ pub const QuadrantLayout = struct {
         }
 
         if (size_1.x > 0.0 and size_2.y > 0.0) {
-            imgui.igSetCursorPos(.{ .x = border_size, .y = size_1.y + (2.0 * border_size) });
+            imgui.igSetCursorPos(.{ .x = origin.x + border_size, .y = origin.y + size_1.y + (2.0 * border_size) });
             if (imgui.igBeginChild_Str(
                 quadrants.bottom_left.id,
                 .{ .x = size_1.x, .y = size_2.y },
@@ -90,7 +91,10 @@ pub const QuadrantLayout = struct {
         }
 
         if (size_2.x > 0.0 and size_2.y > 0.0) {
-            imgui.igSetCursorPos(.{ .x = size_1.x + (2.0 * border_size), .y = size_1.y + (2.0 * border_size) });
+            imgui.igSetCursorPos(.{
+                .x = origin.x + size_1.x + (2.0 * border_size),
+                .y = origin.y + size_1.y + (2.0 * border_size),
+            });
             if (imgui.igBeginChild_Str(
                 quadrants.bottom_right.id,
                 size_2,
@@ -285,6 +289,54 @@ test "should pass the context to content functions" {
             try testing.expectEqual(123, top_right_context);
             try testing.expectEqual(123, bottom_left_context);
             try testing.expectEqual(123, bottom_right_context);
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should place quadrants relative to where the layout starts" {
+    const Test = struct {
+        var layout = QuadrantLayout{};
+        var layout_start: imgui.ImVec2 = .{};
+        var top_left_position: imgui.ImVec2 = .{};
+        var bottom_right_position: imgui.ImVec2 = .{};
+        var bottom_right_size: imgui.ImVec2 = .{};
+        var window_end: imgui.ImVec2 = .{};
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 1280, .y = 720 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            imgui.igText("Above the layout.");
+            layout_start = imgui.igGetCursorScreenPos();
+            const available_size = imgui.igGetContentRegionAvail();
+            window_end = .{ .x = layout_start.x + available_size.x, .y = layout_start.y + available_size.y };
+            layout.draw({}, &.{
+                .top_left = .{ .id = "top-left", .content = drawTopLeft },
+                .top_right = .{ .id = "top-right", .content = drawNothing },
+                .bottom_left = .{ .id = "bottom-left", .content = drawNothing },
+                .bottom_right = .{ .id = "bottom-right", .content = drawBottomRight },
+            });
+        }
+
+        fn drawTopLeft(_: void) void {
+            top_left_position = imgui.igGetWindowPos();
+        }
+
+        fn drawBottomRight(_: void) void {
+            bottom_right_position = imgui.igGetWindowPos();
+            bottom_right_size = imgui.igGetWindowSize();
+        }
+
+        fn drawNothing(_: void) void {}
+
+        fn testFunction(_: sdk.ui.TestContext) !void {
+            const border_size = imgui.igGetStyle().*.ChildBorderSize;
+            try testing.expectEqual(layout_start.x + border_size, top_left_position.x);
+            try testing.expectEqual(layout_start.y + border_size, top_left_position.y);
+            try testing.expectEqual(window_end.x - border_size, bottom_right_position.x + bottom_right_size.x);
+            try testing.expectEqual(window_end.y - border_size, bottom_right_position.y + bottom_right_size.y);
         }
     };
     const context = try sdk.ui.getTestingContext();
