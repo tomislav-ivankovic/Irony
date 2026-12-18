@@ -4,19 +4,15 @@ const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
 const ui = @import("root.zig");
 
-pub const TaiWindow = struct {
-    is_open: bool,
+pub const Tai = struct {
     table: ui.TaiTable(.{}),
     controls: ui.TaiControls,
     controls_height: f32 = 0,
 
     const Self = @This();
 
-    pub const name = "Tool Assisted Input";
-
     pub fn init(allocator: std.mem.Allocator) Self {
         return .{
-            .is_open = false,
             .table = .init(allocator),
             .controls = .{},
         };
@@ -26,10 +22,6 @@ pub const TaiWindow = struct {
         self.table.deinit();
     }
 
-    pub fn handleKeybinds(tai: *core.ToolAssistedInput) void {
-        ui.TaiControls.handleKeybinds(tai);
-    }
-
     pub fn draw(
         self: *Self,
         controller: *core.Controller,
@@ -37,23 +29,6 @@ pub const TaiWindow = struct {
         coordinator: *core.TaiRecordingCoordinator,
         save_states: *const core.SaveStates(.{}),
     ) void {
-        const display_size = imgui.igGetIO_Nil().*.DisplaySize;
-        imgui.igSetNextWindowPos(
-            .{ .x = 0.5 * display_size.x, .y = 0.5 * display_size.y },
-            imgui.ImGuiCond_FirstUseEver,
-            .{ .x = 0.5, .y = 0.5 },
-        );
-        imgui.igSetNextWindowSize(.{ .x = 520, .y = 640 }, imgui.ImGuiCond_FirstUseEver);
-
-        if (!self.is_open) {
-            return;
-        }
-        const render_content = imgui.igBegin(name, &self.is_open, 0);
-        defer imgui.igEnd();
-        if (!render_content) {
-            return;
-        }
-
         const available_size = imgui.igGetContentRegionAvail();
         const table_height = available_size.y - self.controls_height;
 

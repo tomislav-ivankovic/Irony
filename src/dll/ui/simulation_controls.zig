@@ -3,12 +3,10 @@ const imgui = @import("imgui");
 const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
 
-pub const SimulationWindow = struct {
-    is_open: bool = false,
+pub const SimulationControls = struct {
     advance_frames: usize = 60,
 
     const Self = @This();
-    pub const name = "Simulation";
 
     pub fn handleShortcuts(self: *const Self, simulation: *core.Simulation) void {
         if (imgui.igGetTopMostPopupModal() != null) {
@@ -22,25 +20,6 @@ pub const SimulationWindow = struct {
     }
 
     pub fn draw(self: *Self, simulation: *core.Simulation) void {
-        if (!self.is_open) {
-            return;
-        }
-
-        const display_size = imgui.igGetIO_Nil().*.DisplaySize;
-        imgui.igSetNextWindowPos(
-            .{ .x = 0.5 * display_size.x, .y = 0.5 * display_size.y },
-            imgui.ImGuiCond_FirstUseEver,
-            .{ .x = 0.5, .y = 0.5 },
-        );
-
-        imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_WindowMinSize, .{ .x = 0, .y = 0 });
-        const render_content = imgui.igBegin(name, &self.is_open, imgui.ImGuiWindowFlags_AlwaysAutoResize);
-        imgui.igPopStyleVar(1);
-        defer imgui.igEnd();
-        if (!render_content) {
-            return;
-        }
-
         const spacing = imgui.igGetStyle().*.ItemSpacing.x;
         drawRealtimeButton(simulation);
         imgui.igSameLine(0, spacing);
@@ -263,16 +242,18 @@ const testing = std.testing;
 
 test "should change simulation mode when mode buttons are clicked or mode shortcuts are pressed" {
     const Test = struct {
-        var window = SimulationWindow{ .is_open = true };
+        var controls = SimulationControls{};
         var simulation = core.Simulation{ .is_allowed = true };
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.handleShortcuts(&simulation);
-            window.draw(&simulation);
+            controls.handleShortcuts(&simulation);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_AlwaysAutoResize);
+            defer imgui.igEnd();
+            controls.draw(&simulation);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef(SimulationWindow.name);
+            ctx.setRef("Window");
 
             try testing.expectEqual(.realtime, simulation.mode);
             ctx.itemClick("###pause", imgui.ImGuiMouseButton_Left, 0);
@@ -296,15 +277,17 @@ test "should change simulation mode when mode buttons are clicked or mode shortc
 
 test "should not change the mode when the button of the active mode is clicked" {
     const Test = struct {
-        var window = SimulationWindow{ .is_open = true };
+        var controls = SimulationControls{};
         var simulation = core.Simulation{ .is_allowed = true, .mode = .paused };
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(&simulation);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_AlwaysAutoResize);
+            defer imgui.igEnd();
+            controls.draw(&simulation);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef(SimulationWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("###pause", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(.paused, simulation.mode);
             try testing.expectEqual(null, simulation.advance);
@@ -316,15 +299,17 @@ test "should not change the mode when the button of the active mode is clicked" 
 
 test "should set speed and speed mode when speed is selected inside speed selection" {
     const Test = struct {
-        var window = SimulationWindow{ .is_open = true };
+        var controls = SimulationControls{};
         var simulation = core.Simulation{ .is_allowed = true, .speed = 2 };
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(&simulation);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_AlwaysAutoResize);
+            defer imgui.igEnd();
+            controls.draw(&simulation);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef(SimulationWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("###speed_selection", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(.realtime, simulation.mode);
             ctx.itemClick("//$FOCUSED/0.25x", imgui.ImGuiMouseButton_Left, 0);
@@ -338,16 +323,18 @@ test "should set speed and speed mode when speed is selected inside speed select
 
 test "should request advancing one frame when next frame button is clicked or Shift+F7 is pressed" {
     const Test = struct {
-        var window = SimulationWindow{ .is_open = true };
+        var controls = SimulationControls{};
         var simulation = core.Simulation{ .is_allowed = true };
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.handleShortcuts(&simulation);
-            window.draw(&simulation);
+            controls.handleShortcuts(&simulation);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_AlwaysAutoResize);
+            defer imgui.igEnd();
+            controls.draw(&simulation);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef(SimulationWindow.name);
+            ctx.setRef("Window");
 
             try testing.expectEqual(null, simulation.advance);
             ctx.itemClick("###next_frame", imgui.ImGuiMouseButton_Left, 0);
@@ -371,19 +358,21 @@ test "should request advancing one frame when next frame button is clicked or Sh
 
 test "should request advancing the entered number of frames when advance button is clicked or Shift+F8 is pressed" {
     const Test = struct {
-        var window = SimulationWindow{ .is_open = true };
+        var controls = SimulationControls{};
         var simulation = core.Simulation{ .is_allowed = true };
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.handleShortcuts(&simulation);
-            window.draw(&simulation);
+            controls.handleShortcuts(&simulation);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_AlwaysAutoResize);
+            defer imgui.igEnd();
+            controls.draw(&simulation);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef(SimulationWindow.name);
+            ctx.setRef("Window");
 
             ctx.itemInputValueInt("###advance_frames", 123);
-            try testing.expectEqual(123, window.advance_frames);
+            try testing.expectEqual(123, controls.advance_frames);
 
             try testing.expectEqual(null, simulation.advance);
             ctx.itemClick("###advance", imgui.ImGuiMouseButton_Left, 0);
@@ -407,19 +396,21 @@ test "should request advancing the entered number of frames when advance button 
 
 test "should not request advancing while already advancing" {
     const Test = struct {
-        var window = SimulationWindow{ .is_open = true, .advance_frames = 60 };
+        var controls = SimulationControls{ .advance_frames = 60 };
         var simulation = core.Simulation{
             .is_allowed = true,
             .advance = .{ .total_frames = 10, .frames_left = 4, .owner = .user },
         };
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.handleShortcuts(&simulation);
-            window.draw(&simulation);
+            controls.handleShortcuts(&simulation);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_AlwaysAutoResize);
+            defer imgui.igEnd();
+            controls.draw(&simulation);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef(SimulationWindow.name);
+            ctx.setRef("Window");
             const expected = core.Simulation.Advance{ .total_frames = 10, .frames_left = 4, .owner = .user };
 
             ctx.itemClick("###next_frame", imgui.ImGuiMouseButton_Left, 0);
@@ -438,7 +429,7 @@ test "should not request advancing while already advancing" {
 
 test "should cancel advancing when the button of the active mode is clicked while advancing" {
     const Test = struct {
-        var window = SimulationWindow{ .is_open = true };
+        var controls = SimulationControls{};
         var simulation = core.Simulation{
             .is_allowed = true,
             .mode = .paused,
@@ -446,11 +437,13 @@ test "should cancel advancing when the button of the active mode is clicked whil
         };
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(&simulation);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_AlwaysAutoResize);
+            defer imgui.igEnd();
+            controls.draw(&simulation);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef(SimulationWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("###pause", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(.paused, simulation.mode);
             try testing.expectEqual(null, simulation.advance);
@@ -462,16 +455,18 @@ test "should cancel advancing when the button of the active mode is clicked whil
 
 test "should not change the simulation when simulation control is not allowed" {
     const Test = struct {
-        var window = SimulationWindow{ .is_open = true };
+        var controls = SimulationControls{};
         var simulation = core.Simulation{ .is_allowed = false };
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.handleShortcuts(&simulation);
-            window.draw(&simulation);
+            controls.handleShortcuts(&simulation);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_AlwaysAutoResize);
+            defer imgui.igEnd();
+            controls.draw(&simulation);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef(SimulationWindow.name);
+            ctx.setRef("Window");
 
             ctx.itemClick("###pause", imgui.ImGuiMouseButton_Left, 0);
             ctx.itemClick("###next_frame", imgui.ImGuiMouseButton_Left, 0);
@@ -487,15 +482,17 @@ test "should not change the simulation when simulation control is not allowed" {
 
 test "should change only the speed and the number of frames when simulation control is not allowed" {
     const Test = struct {
-        var window = SimulationWindow{ .is_open = true, .advance_frames = 60 };
+        var controls = SimulationControls{ .advance_frames = 60 };
         var simulation = core.Simulation{ .is_allowed = false, .speed = 2 };
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(&simulation);
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_AlwaysAutoResize);
+            defer imgui.igEnd();
+            controls.draw(&simulation);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef(SimulationWindow.name);
+            ctx.setRef("Window");
 
             ctx.itemClick("###speed_selection", imgui.ImGuiMouseButton_Left, 0);
             ctx.itemClick("//$FOCUSED/0.25x", imgui.ImGuiMouseButton_Left, 0);
@@ -503,7 +500,7 @@ test "should change only the speed and the number of frames when simulation cont
             try testing.expectEqual(.realtime, simulation.mode);
 
             ctx.itemInputValueInt("###advance_frames", 123);
-            try testing.expectEqual(123, window.advance_frames);
+            try testing.expectEqual(123, controls.advance_frames);
             try testing.expectEqual(null, simulation.advance);
         }
     };

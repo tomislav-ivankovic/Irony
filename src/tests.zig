@@ -136,24 +136,23 @@ test {
     _ = @import("dll/rendering/shapes.zig");
     _ = @import("dll/rendering/triangles.zig");
 
-    _ = @import("dll/ui/about_window.zig");
+    _ = @import("dll/ui/about.zig");
     _ = @import("dll/ui/camera_menu.zig");
+    _ = @import("dll/ui/captured_frame.zig");
     _ = @import("dll/ui/colliders.zig");
     _ = @import("dll/ui/confirm_dialog.zig");
     _ = @import("dll/ui/control_hints.zig");
     _ = @import("dll/ui/controls.zig");
     _ = @import("dll/ui/details.zig");
-    _ = @import("dll/ui/details_window.zig");
     _ = @import("dll/ui/dialog.zig");
     _ = @import("dll/ui/file_menu.zig");
     _ = @import("dll/ui/forward_directions.zig");
     _ = @import("dll/ui/free_look_camera.zig");
-    _ = @import("dll/ui/frame_window.zig");
-    _ = @import("dll/ui/game_memory_window.zig");
+    _ = @import("dll/ui/game_memory.zig");
     _ = @import("dll/ui/hit_lines.zig");
     _ = @import("dll/ui/hurt_cylinders.zig");
     _ = @import("dll/ui/ingame_camera.zig");
-    _ = @import("dll/ui/logs_window.zig");
+    _ = @import("dll/ui/logs.zig");
     _ = @import("dll/ui/main_window.zig");
     _ = @import("dll/ui/match_bar.zig");
     _ = @import("dll/ui/measure_tool.zig");
@@ -162,20 +161,21 @@ test {
     _ = @import("dll/ui/navigation_layout.zig");
     _ = @import("dll/ui/projectiles.zig");
     _ = @import("dll/ui/quadrant_layout.zig");
-    _ = @import("dll/ui/save_states_window.zig");
-    _ = @import("dll/ui/settings_window.zig");
+    _ = @import("dll/ui/save_states.zig");
+    _ = @import("dll/ui/settings.zig");
     _ = @import("dll/ui/shapes.zig");
-    _ = @import("dll/ui/simulation_window.zig");
+    _ = @import("dll/ui/simulation_controls.zig");
     _ = @import("dll/ui/skeletons.zig");
     _ = @import("dll/ui/stage.zig");
+    _ = @import("dll/ui/tai.zig");
     _ = @import("dll/ui/tai_controls.zig");
     _ = @import("dll/ui/tai_editor.zig");
     _ = @import("dll/ui/tai_table.zig");
-    _ = @import("dll/ui/tai_window.zig");
     _ = @import("dll/ui/ui.zig");
     _ = @import("dll/ui/version_info.zig");
     _ = @import("dll/ui/view.zig");
     _ = @import("dll/ui/view_camera.zig");
+    _ = @import("dll/ui/windows.zig");
 
     _ = struct {
         test "should have no memory leaks after de-initializing UI testing context" {

@@ -1018,7 +1018,7 @@ pub const Details = struct {
         }
     }
 
-    pub fn draw(self: Self, settings: *const model.DetailsSettings) void {
+    pub fn draw(self: *const Self, settings: *const model.DetailsSettings) void {
         const table_flags = imgui.ImGuiTableFlags_RowBg |
             imgui.ImGuiTableFlags_BordersInner |
             imgui.ImGuiTableFlags_PadOuterX |

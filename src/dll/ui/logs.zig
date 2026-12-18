@@ -3,33 +3,13 @@ const builtin = @import("builtin");
 const imgui = @import("imgui");
 const sdk = @import("../../sdk/root.zig");
 
-pub const LogsWindow = struct {
-    is_open: bool = false,
+pub const Logs = struct {
     is_scroll_at_bottom: bool = true,
     scroll_y: f32 = 0.0,
 
     const Self = @This();
-    pub const name = "Logs";
 
     pub fn draw(self: *Self, comptime buffer_logger: type) void {
-        if (!self.is_open) {
-            return;
-        }
-
-        const display_size = imgui.igGetIO_Nil().*.DisplaySize;
-        imgui.igSetNextWindowPos(
-            .{ .x = 0.5 * display_size.x, .y = 0.5 * display_size.y },
-            imgui.ImGuiCond_FirstUseEver,
-            .{ .x = 0.5, .y = 0.5 },
-        );
-        imgui.igSetNextWindowSize(.{ .x = 600, .y = 600 }, imgui.ImGuiCond_FirstUseEver);
-
-        const render_content = imgui.igBegin(name, &self.is_open, imgui.ImGuiWindowFlags_HorizontalScrollbar);
-        defer imgui.igEnd();
-        if (!render_content) {
-            return;
-        }
-
         if (buffer_logger.lockAndGetEntries()) |entries| {
             defer buffer_logger.unlock();
             for (0..entries.len) |index| {
@@ -73,7 +53,7 @@ pub const LogsWindow = struct {
 
 const testing = std.testing;
 
-test "should not draw anything when window is closed" {
+test "should draw every log message" {
     var io = testing.io;
     var vtable = io.vtable.*;
     vtable.now = struct {
@@ -97,52 +77,16 @@ test "should not draw anything when window is closed" {
     logger.logFn(.err, std.log.default_log_scope, "Message: 4", .{});
 
     const Test = struct {
-        var window = LogsWindow{ .is_open = false };
+        var logs = Logs{};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(logger);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            logs.draw(logger);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            try ctx.expectItemNotExists("//" ++ LogsWindow.name);
-        }
-    };
-    const context = try sdk.ui.getTestingContext();
-    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
-}
-
-test "should draw every log message when window is open" {
-    var io = testing.io;
-    var vtable = io.vtable.*;
-    vtable.now = struct {
-        fn call(_: ?*anyopaque, _: std.Io.Clock) std.Io.Timestamp {
-            return .fromNanoseconds(1577934245123456789);
-        }
-    }.call;
-    io.vtable = &vtable;
-
-    const logger = sdk.log.BufferLogger(.{
-        .level = .debug,
-        .time_zone = .utc,
-        .buffer_size = 4096,
-        .max_entries = 64,
-    });
-    logger.setIo(io);
-
-    logger.logFn(.debug, std.log.default_log_scope, "Message: 1", .{});
-    logger.logFn(.info, std.log.default_log_scope, "Message: 2", .{});
-    logger.logFn(.warn, std.log.default_log_scope, "Message: 3", .{});
-    logger.logFn(.err, std.log.default_log_scope, "Message: 4", .{});
-
-    const Test = struct {
-        var window = LogsWindow{ .is_open = true };
-
-        fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(logger);
-        }
-
-        fn testFunction(ctx: sdk.ui.TestContext) !void {
-            ctx.setRef("Logs");
+            ctx.setRef("Window");
             try ctx.expectItemExists("2020-01-02T03:04:05.123456789 [debug] Message: 1");
             try ctx.expectItemExists("2020-01-02T03:04:05.123456789 [info] Message: 2");
             try ctx.expectItemExists("2020-01-02T03:04:05.123456789 [warning] Message: 3");
@@ -176,17 +120,19 @@ test "should scroll to the bottom by default and still be able to scroll up" {
     }
 
     const Test = struct {
-        var window = LogsWindow{ .is_open = true };
+        var logs = Logs{};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(logger);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            logs.draw(logger);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            try testing.expectEqual(ctx.getScrollMaxY("Logs"), ctx.getScrollY("Logs"));
-            ctx.scrollToTop("Logs");
+            try testing.expectEqual(ctx.getScrollMaxY("Window"), ctx.getScrollY("Window"));
+            ctx.scrollToTop("Window");
             ctx.yield(1);
-            try testing.expectEqual(0, ctx.getScrollY("Logs"));
+            try testing.expectEqual(0, ctx.getScrollY("Window"));
         }
     };
     const context = try sdk.ui.getTestingContext();

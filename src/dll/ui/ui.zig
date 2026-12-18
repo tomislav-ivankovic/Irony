@@ -13,15 +13,11 @@ pub const Ui = struct {
     is_first_draw: bool,
     is_open: bool,
     main_window: ui.MainWindow,
-    settings_window: ui.SettingsWindow,
-    tai_window: ui.TaiWindow,
-    save_states_window: ui.SaveStatesWindow,
-    simulation_window: ui.SimulationWindow,
-    details_window: ui.DetailsWindow,
-    logs_window: ui.LogsWindow,
-    game_memory_window: ui.GameMemoryWindow,
-    frame_window: ui.FrameWindow,
-    about_window: ui.AboutWindow(.{}),
+    windows: ui.Windows,
+    settings: ui.Settings,
+    tai: ui.Tai,
+    simulation_controls: ui.SimulationControls,
+    logs: ui.Logs,
     free_look_camera: ui.FreeLookCamera,
 
     const Self = @This();
@@ -31,22 +27,18 @@ pub const Ui = struct {
             .is_first_draw = true,
             .is_open = false,
             .main_window = .{},
-            .settings_window = .init(allocator),
-            .tai_window = .init(allocator),
-            .save_states_window = .{},
-            .simulation_window = .{},
-            .details_window = .{},
-            .logs_window = .{},
-            .game_memory_window = .{},
-            .frame_window = .{},
-            .about_window = .{},
+            .windows = .{},
+            .settings = .init(allocator),
+            .tai = .init(allocator),
+            .simulation_controls = .{},
+            .logs = .{},
             .free_look_camera = .{},
         };
     }
 
     pub fn deinit(self: *Self) void {
-        self.tai_window.deinit();
-        self.settings_window.deinit();
+        self.tai.deinit();
+        self.settings.deinit();
     }
 
     pub fn processFrame(
@@ -113,37 +105,46 @@ pub const Ui = struct {
         self.handleFirstDraw();
         self.handleOpenKey();
         self.main_window.handleKeybinds(controller);
-        ui.TaiWindow.handleKeybinds(tai);
+        ui.TaiControls.handleKeybinds(tai);
         ui.handleCameraShortcuts(camera_director);
-        ui.SaveStatesWindow.handleShortcuts(save_states);
-        self.simulation_window.handleShortcuts(simulation);
+        ui.handleSaveStatesShortcuts(save_states);
+        self.simulation_controls.handleShortcuts(simulation);
         self.free_look_camera.processInput(camera_director, delta_time, &settings.free_look_camera);
 
         if (!self.is_open) {
             return;
         }
+        self.windows.handleToggleShortcuts();
         imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_WindowMinSize, .{ .x = 240, .y = 200 });
         defer imgui.igPopStyleVar(1);
 
         self.main_window.draw(
-            self,
             io,
             file_dialog_context,
+            &self.is_open,
+            &self.windows,
             controller,
             camera_director,
             settings,
             latest_version,
             memory_usage,
         );
-        self.settings_window.draw(io, settings);
-        self.tai_window.draw(controller, tai, tai_coordinator, save_states);
-        self.save_states_window.draw(save_states);
-        self.simulation_window.draw(simulation);
-        self.details_window.draw(&self.main_window.details, &settings.details);
-        self.logs_window.draw(dll.buffer_logger);
-        self.game_memory_window.draw(build_info.game, game_memory);
-        self.frame_window.draw(controller.getCurrentFrame());
-        self.about_window.draw(io);
+        self.windows.draw(
+            io,
+            dll.buffer_logger,
+            &self.settings,
+            &self.tai,
+            &self.simulation_controls,
+            &self.logs,
+            &self.main_window.details,
+            settings,
+            controller,
+            tai,
+            tai_coordinator,
+            save_states,
+            simulation,
+            game_memory,
+        );
     }
 
     pub fn draw3D(

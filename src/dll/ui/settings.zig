@@ -4,19 +4,16 @@ const sdk = @import("../../sdk/root.zig");
 const model = @import("../model/root.zig");
 const ui = @import("root.zig");
 
-pub const SettingsWindow = struct {
-    is_open: bool,
+pub const Settings = struct {
     navigation_layout: ui.NavigationLayout,
     general_settings: GeneralSettings,
     save_button: SaveButton,
 
     const Self = @This();
-    pub const name = "Settings";
     const default_settings = model.Settings{};
 
     pub fn init(allocator: std.mem.Allocator) Self {
         return .{
-            .is_open = false,
             .navigation_layout = .{},
             .general_settings = .init(allocator),
             .save_button = .init(allocator),
@@ -29,24 +26,6 @@ pub const SettingsWindow = struct {
     }
 
     pub fn draw(self: *Self, io: std.Io, settings: *model.Settings) void {
-        if (!self.is_open) {
-            return;
-        }
-
-        const display_size = imgui.igGetIO_Nil().*.DisplaySize;
-        imgui.igSetNextWindowPos(
-            .{ .x = 0.5 * display_size.x, .y = 0.5 * display_size.y },
-            imgui.ImGuiCond_FirstUseEver,
-            .{ .x = 0.5, .y = 0.5 },
-        );
-        imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_FirstUseEver);
-
-        const render_content = imgui.igBegin(name, &self.is_open, imgui.ImGuiWindowFlags_HorizontalScrollbar);
-        defer imgui.igEnd();
-        if (!render_content) {
-            return;
-        }
-
         const content_size = imgui.igGetContentRegionAvail();
 
         const navigation_layout_height = content_size.y - self.save_button.height - imgui.igGetStyle().*.ItemSpacing.y;
@@ -1211,40 +1190,23 @@ fn drawDefaultButton(value: anytype, default: *const @TypeOf(value.*)) void {
 
 const testing = std.testing;
 
-test "should not draw anything when window is closed" {
-    const Test = struct {
-        var settings = model.Settings{};
-        var window: SettingsWindow = undefined;
-
-        fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
-        }
-
-        fn testFunction(ctx: sdk.ui.TestContext) !void {
-            try ctx.expectItemNotExists("//" ++ SettingsWindow.name);
-        }
-    };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = false;
-    const context = try sdk.ui.getTestingContext();
-    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
-}
-
 test "reset settings to defaults button should set settings to default value when clicked and confirmed" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            ui_settings.draw(testing.io, &settings);
+            imgui.igEnd();
             sdk.ui.toasts.draw();
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             sdk.ui.toasts.update(100);
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/General", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
 
@@ -1264,9 +1226,8 @@ test "reset settings to defaults button should set settings to default value whe
             try testing.expectEqual(default_settings, settings);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     sdk.ui.toasts.setIo(testing.io);
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
@@ -1275,10 +1236,13 @@ test "reset settings to defaults button should set settings to default value whe
 test "reload settings button should load the same settings that the save button saved" {
     const Test = struct {
         var settings = model.Settings{};
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            ui_settings.draw(testing.io, &settings);
+            imgui.igEnd();
             sdk.ui.toasts.draw();
         }
 
@@ -1286,7 +1250,7 @@ test "reload settings button should load the same settings that the save button 
             sdk.ui.toasts.update(100);
             settings.ingame_camera.thickness = 123;
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("Save", imgui.ImGuiMouseButton_Left, 0);
             while (ctx.itemExists("Saving...")) {
                 ctx.yield(1);
@@ -1321,9 +1285,8 @@ test "reload settings button should load the same settings that the save button 
             try ctx.expectItemExists("//toast-0/Settings reloaded successfully.");
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     sdk.ui.toasts.setIo(testing.io);
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
@@ -1332,16 +1295,19 @@ test "reload settings button should load the same settings that the save button 
 test "player settings separation should function correctly" {
     const Test = struct {
         var settings = model.Settings{};
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.skeletons;
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Skeletons", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
 
@@ -1394,9 +1360,8 @@ test "player settings separation should function correctly" {
             try testing.expectEqual(true, current.players[1].enabled);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -1405,17 +1370,20 @@ test "general settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.general;
             const default = &default_settings.general;
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/General", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
 
@@ -1483,9 +1451,8 @@ test "general settings should function correctly" {
             try testing.expectEqual(default.rendering_3d.anti_aliasing, current.rendering_3d.anti_aliasing);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -1494,17 +1461,20 @@ test "automation settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.automation;
             const default = &default_settings.automation;
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Automation", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
 
@@ -1534,9 +1504,8 @@ test "automation settings should function correctly" {
             try testing.expectEqual(default.save_format, current.save_format);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -1545,17 +1514,20 @@ test "hit line settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.hit_lines.players[0];
             const default = &default_settings.hit_lines.players[0];
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Hit Lines", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
             ctx.itemClick("Player Separation", imgui.ImGuiMouseButton_Left, 0);
@@ -1655,9 +1627,8 @@ test "hit line settings should function correctly" {
             try testing.expectEqual(default.volume.thickness, current.volume.thickness);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -1666,17 +1637,20 @@ test "hurt cylinders settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.hurt_cylinders.players[0];
             const default = &default_settings.hurt_cylinders.players[0];
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Hurt Cylinders", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
             ctx.itemClick("Player Separation", imgui.ImGuiMouseButton_Left, 0);
@@ -1774,9 +1748,8 @@ test "hurt cylinders settings should function correctly" {
             try testing.expectEqual(default.lingering.duration, current.lingering.duration);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -1785,17 +1758,20 @@ test "colliders settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.colliders.players[0];
             const default = &default_settings.colliders.players[0];
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Colliders", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
             ctx.itemClick("Player Separation", imgui.ImGuiMouseButton_Left, 0);
@@ -1843,9 +1819,8 @@ test "colliders settings should function correctly" {
             try testing.expectEqual(default.wall_colliders.thickness, current.wall_colliders.thickness);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -1854,17 +1829,20 @@ test "skeletons settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.skeletons.players[0];
             const default = &default_settings.skeletons.players[0];
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Skeletons", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
             ctx.itemClick("Player Separation", imgui.ImGuiMouseButton_Left, 0);
@@ -1919,9 +1897,8 @@ test "skeletons settings should function correctly" {
             try testing.expectEqual(default.cant_interact_alpha, current.cant_interact_alpha);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -1930,17 +1907,20 @@ test "forward directions settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.forward_directions.players[0];
             const default = &default_settings.forward_directions.players[0];
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Forward Directions", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
             ctx.itemClick("Player Separation", imgui.ImGuiMouseButton_Left, 0);
@@ -2035,9 +2015,8 @@ test "forward directions settings should function correctly" {
             try testing.expectEqual(default.predicted_body_direction.height, current.predicted_body_direction.height);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2046,17 +2025,20 @@ test "stage settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.stage;
             const default = &default_settings.stage;
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Stage", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
 
@@ -2194,9 +2176,8 @@ test "stage settings should function correctly" {
             );
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2205,17 +2186,20 @@ test "ingame camera settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.ingame_camera;
             const default = &default_settings.ingame_camera;
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Ingame Camera", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
 
@@ -2242,9 +2226,8 @@ test "ingame camera settings should function correctly" {
             try testing.expectEqual(default.thickness, current.thickness);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2253,17 +2236,20 @@ test "free look camera settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.free_look_camera;
             const default = &default_settings.free_look_camera;
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Free Look Camera", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
 
@@ -2298,9 +2284,8 @@ test "free look camera settings should function correctly" {
             try testing.expectEqual(default.vertical_fov, current.vertical_fov);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2309,17 +2294,20 @@ test "measure tool settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.measure_tool;
             const default = &default_settings.measure_tool;
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Measure Tool", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
 
@@ -2364,9 +2352,8 @@ test "measure tool settings should function correctly" {
             try testing.expectEqual(default.hover_distance, current.hover_distance);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2375,17 +2362,20 @@ test "match bar settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.match_bar;
             const default = &default_settings.match_bar;
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Match Bar", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
 
@@ -2483,9 +2473,8 @@ test "match bar settings should function correctly" {
             try testing.expectEqual(default.round_count.animation_duration, current.round_count.animation_duration);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2494,17 +2483,20 @@ test "details table settings should function correctly" {
     const Test = struct {
         const default_settings = model.Settings{};
         var settings = default_settings;
-        var window: SettingsWindow = undefined;
+        var ui_settings: Settings = undefined;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
-            window.draw(testing.io, &settings);
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             const current = &settings.details;
             const default = &default_settings.details;
 
-            ctx.setRef(SettingsWindow.name);
+            ctx.setRef("Window");
             ctx.itemClick("**/Details Table", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
 
@@ -2549,9 +2541,8 @@ test "details table settings should function correctly" {
             try testing.expectEqual(default.rows_enabled, current.rows_enabled);
         }
     };
-    Test.window = .init(testing.allocator);
-    defer Test.window.deinit();
-    Test.window.is_open = true;
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
