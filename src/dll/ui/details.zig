@@ -413,7 +413,9 @@ pub const Details = struct {
         \\Homing - Spreads the turn until the first active frame. Max 30 degrees per frame.
         \\Arc - Movement curves away from the opponent. The number is the max angle in degrees.
         \\Proportional - Turns the given part of the angle each frame.
-        \\One-Sided - Starts like slow, then only follows the opponent to one side.
+        \\One-Sided - Only follows an opponent that stays on one side. Like slow until 8 frames before the first active frame,
+        \\then turns up to 10 degrees per frame towards the front or back, without a budget, until the move ends.
+        \\Stops for the rest of the move once the opponent moves to the other side (see "Realignment End").
         \\Capped - Spreads the turn until the first active frame. The number is the max degrees per frame, halved later.
         \\Face World Origin - Turns towards the world origin, which is not necessarily the stage center.
         \\Half - Halves the limits.
@@ -423,6 +425,7 @@ pub const Details = struct {
         \\With Movement - Also turns the direction of movement.
         \\Far - Only turns when far from the opponent.
         \\Offset - Aims 10 degrees off the opponent.
+        \\With Budget - Stops for the rest of the move after turning 180 degrees. Used while running.
         \\By Distance - The turned part depends on the distance to the opponent.
         \\Tracks Side Movement - Turns towards an opponent that starts moving sideways.
     ,
@@ -478,8 +481,13 @@ pub const Details = struct {
         \\By Distance - The fraction gets bigger the further away the opponent is.
         \\Gradual - Turns a growing part of the remaining angle, reaching the full angle after the given frames.
         \\The turn per frame is limited by the max.
+        \\Over Move - Reaches the full angle at the end of the move.
+        \\Over Airborne End Or Move - Reaches the full angle when the move's airborne phase ends, or at the end of the
+        \\move if it has no airborne phase. Stops turning after that.
         \\Spread Over Recovery - Starting 5 frames after the first active frame and every 5 frames after that, spreads the
-        \\remaining angle over the remaining frames of the move. Only while the opponent is less than 120° away.
+        \\remaining angle over the remaining frames of the move, max 3° per frame. Skipped while the opponent is 120° or
+        \\more away. Can stop early, for example when the player lands after the active frames of a move with an airborne
+        \\phase.
     ,
         model.RealignmentSpeed,
         .none,
@@ -491,9 +499,10 @@ pub const Details = struct {
         \\The opponent is starting a sideways movement while their "Starting Side Movement" is "Yes".
         \\One of the following:
         \\None - Does not react.
-        \\Fixed Turn - Turns towards the opponent's position at the moment the reaction happened, spread over the
-        \\frames left until the first active frame. The realignment mode becomes "Finished", so the turn does not
-        \\follow the opponent any more. The turn itself is shown in "Fixed Turn".
+        \\Fixed Turn - Turns the side of the body shown in "Realignment Facing" towards the opponent's position at the
+        \\moment the reaction happened, spread over the frames left until the first active frame, max 14° per frame.
+        \\The realignment mode becomes "Finished", so the turn does not follow the opponent any more.
+        \\The turn itself is shown in "Fixed Turn".
         \\Early Fixed Turn - Same as fixed turn but can only be triggered during the first 8 frames of the move.
         \\Pause - Stops turning while the opponent is starting sideways movement, then resumes turning normally.
         \\Reactions only happen during attacks.
@@ -518,7 +527,7 @@ pub const Details = struct {
         \\Used realignment angle / maximum realignment angle during the current move.
         \\The maximum is set by the realignment mode.
         \\Used angle is negative when turning in the opposite direction. Turning back refunds the used angle.
-        \\When the used angle reaches the maximum, the realignment stops.
+        \\When the used angle reaches the maximum, the realignment mode switches to "Post Active" or "Finished".
     ,
         model.RealignmentBudget,
         null,
@@ -528,9 +537,15 @@ pub const Details = struct {
         "Realignment End",
         \\When the current realignment mode stops on its own. One of the following:
         \\Move End - Keeps going until the move ends.
-        \\At Active - Stops on the first active frame.
+        \\At Active - Stops on the first active frame. Slow realignment only stops on a frame where it turns, so pausing
+        \\on the first active frame delays the stop.
         \\3 Frames After Active - Stops 3 frames after the first active frame.
-        \\Running out of realignment budget also stops the realignment.
+        \\Opponent Moves Left - Keeps going until the move ends, but stops for the rest of the move once the direction
+        \\to the opponent turns at least 5 degrees to the left, or at least 120 degrees to the right. The direction is
+        \\compared to the one when the check started, normally 8 frames before the first active frame, or earlier if
+        \\the realignment paused before that. The movement of both players counts.
+        \\Opponent Moves Right - Same as above, mirrored: at least 5 degrees to the right, or at least 120 degrees to the left.
+        \\Running out of realignment budget also ends the mode, see "Realignment Budget".
     ,
         model.RealignmentEnd,
         .move_end,
@@ -555,6 +570,8 @@ pub const Details = struct {
         \\None - There is no fixed turn.
         \\Sole - The body turns exactly by the fixed turn. The realignment mode does not turn the body.
         \\Combined - The realignment mode also turns the body. Both turns add up.
+        \\With "Arc" realignment, the body also moves 1/5 of the way towards the arc direction every frame, which partly
+        \\undoes the fixed turn.
         \\Overridden - The realignment mode sets the body direction every frame. The fixed turn has no effect.
     ,
         model.FixedTurnEffect,
@@ -877,18 +894,18 @@ pub const Details = struct {
         );
         self.realignment_facing.processFrame(
             s,
-            if (c1.realignment) |r| r.getFacing() else null,
-            if (c2.realignment) |r| r.getFacing() else null,
+            if (c1.realignment) |r| r.getFacing(c1.animation_frame, c1.animation_active_start) else null,
+            if (c2.realignment) |r| r.getFacing(c2.animation_frame, c2.animation_active_start) else null,
         );
         self.realignment_speed.processFrame(
             s,
-            if (c1.realignment) |r| r.getSpeed() else null,
-            if (c2.realignment) |r| r.getSpeed() else null,
+            if (c1.realignment) |r| r.getSpeed(c1.animation_frame, c1.animation_active_start) else null,
+            if (c2.realignment) |r| r.getSpeed(c2.animation_frame, c2.animation_active_start) else null,
         );
         self.realignment_reaction.processFrame(
             s,
-            if (c1.realignment) |r| r.getSideMovementReaction() else null,
-            if (c2.realignment) |r| r.getSideMovementReaction() else null,
+            if (c1.realignment) |r| r.getSideMovementReaction(c1.animation_frame, c1.animation_active_start) else null,
+            if (c2.realignment) |r| r.getSideMovementReaction(c2.animation_frame, c2.animation_active_start) else null,
         );
         self.starting_side_movement.processFrame(s, .fromPlayer(c1), .fromPlayer(c2));
         self.realignment_budget.processFrame(s, c1.realignment_budget, c2.realignment_budget);
@@ -1597,6 +1614,7 @@ fn drawRealignmentMode(value: model.Realignment, alpha: f32) void {
         .slow_plus => "Slow Plus",
         .gradual_front_or_back_5 => "Gradual Front Or Back 5",
         .gradual_front_or_back_10 => "Gradual Front Or Back 10",
+        .gradual_front_or_back_10_with_budget => "Gradual Front Or Back 10 With Budget",
         .gradual_12 => "Gradual 12",
         .gradual_front_or_back_8_with_movement_far => "Gradual Front Or Back 8 With Movement Far",
         .homing_front_or_back_with_movement => "Homing Front Or Back With Movement",
@@ -1666,10 +1684,10 @@ fn drawRealignmentSpeed(value: model.RealignmentSpeed, alpha: f32) void {
         .fraction_by_distance => writer.writeAll("Fraction (By Distance)") catch {},
         .gradual => |speed| {
             writer.print("Gradual (Max {d}°, ", .{degrees(speed.max)}) catch {};
-            if (speed.ramp_frames) |ramp_frames| {
-                writer.print("Over {}f)", .{ramp_frames}) catch {};
-            } else {
-                writer.writeAll("Over Move)") catch {};
+            switch (speed.ramp) {
+                .frames => |frames| writer.print("Over {}f)", .{frames}) catch {},
+                .move => writer.writeAll("Over Move)") catch {},
+                .airborne_end_or_move => writer.writeAll("Over Airborne End Or Move)") catch {},
             }
         },
         .spread_over_recovery => writer.writeAll("Spread Over Recovery") catch {},
@@ -1742,6 +1760,8 @@ fn drawRealignmentEnd(value: model.RealignmentEnd, alpha: f32) void {
         .move_end => "Move End",
         .at_active => "At Active",
         .at_active_plus_3 => "3 Frames After Active",
+        .opponent_moves_left => "Opponent Moves Left",
+        .opponent_moves_right => "Opponent Moves Right",
     };
     drawText(text, alpha);
 }
@@ -3971,6 +3991,14 @@ test "should draw realignment facing correctly" {
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/Front Or Back");
             try ctx.expectItemExists("cell_2/Front");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .one_sided_left, .animation_frame = 11, .animation_active_start = 20 },
+                .{ .realignment = .one_sided_right, .animation_frame = 12, .animation_active_start = 20 },
+            } }, null, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Front");
+            try ctx.expectItemExists("cell_2/Front Or Back");
         }
     };
     const context = try sdk.ui.getTestingContext();
@@ -4029,8 +4057,16 @@ test "should draw realignment speed correctly" {
                 .{ .realignment = .post_active },
             } }, null, null);
             ctx.yield(1);
-            try ctx.expectItemExists("cell_1/Gradual (Max 5°, Over Move)");
+            try ctx.expectItemExists("cell_1/Gradual (Max 5°, Over Airborne End Or Move)");
             try ctx.expectItemExists("cell_2/Spread Over Recovery");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .one_sided_left, .animation_frame = 11, .animation_active_start = 20 },
+                .{ .realignment = .one_sided_right, .animation_frame = 12, .animation_active_start = 20 },
+            } }, null, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Spread To Active (Max 2° For 7f, Then 3°, Airborne 1°)");
+            try ctx.expectItemExists("cell_2/Gradual (Max 10°, Over 8f)");
         }
     };
     const context = try sdk.ui.getTestingContext();
@@ -4058,6 +4094,14 @@ test "should draw realignment reaction correctly" {
             } }, null, null);
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/None");
+            try ctx.expectItemExists("cell_2/None");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .one_sided_left, .animation_frame = 11, .animation_active_start = 20 },
+                .{ .realignment = .one_sided_right, .animation_frame = 12, .animation_active_start = 20 },
+            } }, null, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Pause");
             try ctx.expectItemExists("cell_2/None");
 
             details.processFrame(&settings, &.{ .players = .{
@@ -4288,6 +4332,14 @@ test "should draw realignment end correctly" {
             ctx.yield(1);
             try ctx.expectItemExists("cell_1/At Active");
             try ctx.expectItemExists("cell_2/3 Frames After Active");
+
+            details.processFrame(&settings, &.{ .players = .{
+                .{ .realignment = .one_sided_left },
+                .{ .realignment = .one_sided_right },
+            } }, null, null);
+            ctx.yield(1);
+            try ctx.expectItemExists("cell_1/Opponent Moves Right");
+            try ctx.expectItemExists("cell_2/Opponent Moves Left");
         }
     };
     const context = try sdk.ui.getTestingContext();

@@ -804,7 +804,14 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 .standard_half_back => .standard_half_back,
                 .post_active => .post_active,
                 .gradual_front_or_back_5 => .gradual_front_or_back_5,
-                .gradual_front_or_back_10 => .gradual_front_or_back_10,
+                // T8 adds a budget to this mode while running. T7 has no running flag.
+                .gradual_front_or_back_10 => switch (game_id) {
+                    .t7 => .gradual_front_or_back_10,
+                    .t8 => if (player.running.toBool() orelse return null)
+                        .gradual_front_or_back_10_with_budget
+                    else
+                        .gradual_front_or_back_10,
+                },
                 .gradual_12 => .gradual_12,
                 .gradual_front_or_back_8_with_movement_far => .gradual_front_or_back_8_with_movement_far,
                 .arc_front_or_back_25 => .arc_front_or_back_25,
@@ -883,8 +890,11 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
             // The game switches to a mode without a limit on the same tick the limit gets reached.
             // So the limit is kept until the move changes, otherwise the reached limit would never get captured.
             if (realignment) |r| {
-                if (r.getBudgetLimit()) |limit| {
+                if (r.getBudgetLimit(animation_frame, captureAnimationActiveStart(player))) |limit| {
                     state.limit = limit;
+                } else if (r.getFamily() == .one_sided) {
+                    // One-sided realignment keeps the mode but stops using the budget 8 frames before active.
+                    state.limit = null;
                 }
             }
             const limit = state.limit orelse return null;
@@ -3592,10 +3602,15 @@ test "should capture realignment correctly in T7" {
         .player_1 = &.{ .realignment_mode = @fromBackingInt(@intCast(0x39)) },
         .player_2 = null,
     }));
+    const frame_3 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = .gradual_front_or_back_10 },
+        .player_2 = null,
+    }));
     try testing.expectEqual(model.Realignment.homing, frame_1.getPlayerById(.player_1).realignment);
     try testing.expectEqual(model.Realignment.none, frame_1.getPlayerById(.player_2).realignment);
     try testing.expectEqual(null, frame_2.getPlayerById(.player_1).realignment);
     try testing.expectEqual(null, frame_2.getPlayerById(.player_2).realignment);
+    try testing.expectEqual(model.Realignment.gradual_front_or_back_10, frame_3.getPlayerById(.player_1).realignment);
 }
 
 test "should capture realignment correctly in T8" {
@@ -3625,6 +3640,10 @@ test "should capture realignment correctly in T8" {
         .player_1 = &.{ .realignment_mode = @fromBackingInt(@intCast(0x39)) },
         .player_2 = null,
     }));
+    const frame_7 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{ .realignment_mode = .gradual_front_or_back_10, .running = .true },
+        .player_2 = &.{ .realignment_mode = .gradual_front_or_back_10, .running = .false },
+    }));
     try testing.expectEqual(model.Realignment.standard_half_back, frame_1.getPlayerById(.player_1).realignment);
     try testing.expectEqual(model.Realignment.one_sided_right, frame_1.getPlayerById(.player_2).realignment);
     try testing.expectEqual(
@@ -3640,6 +3659,11 @@ test "should capture realignment correctly in T8" {
     try testing.expectEqual(model.Realignment.finished, frame_5.getPlayerById(.player_2).realignment);
     try testing.expectEqual(null, frame_6.getPlayerById(.player_1).realignment);
     try testing.expectEqual(null, frame_6.getPlayerById(.player_2).realignment);
+    try testing.expectEqual(
+        model.Realignment.gradual_front_or_back_10_with_budget,
+        frame_7.getPlayerById(.player_1).realignment,
+    );
+    try testing.expectEqual(model.Realignment.gradual_front_or_back_10, frame_7.getPlayerById(.player_2).realignment);
 }
 
 test "should capture realignment budget limit depending on realignment mode" {
@@ -3677,6 +3701,37 @@ test "should capture realignment budget as null for T8 only realignment modes in
     }));
     try testing.expectEqual(null, frame.getPlayerById(.player_1).realignment_budget);
     try testing.expectEqual(null, frame.getPlayerById(.player_2).realignment_budget);
+}
+
+test "should capture one sided realignment budget only until 8 frames before active" {
+    const gm = game.Memory(.t8).testingInit;
+    var capturer = Capturer(.t8){};
+    const frame_1 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_id = 10,
+            .animation_frame = 11,
+            .animation = .fromPointer(&.{ .active_start = 20 }),
+            .realignment_mode = .one_sided_left,
+            .realignment_used = .fromConverted(0.25),
+        },
+        .player_2 = null,
+    }));
+    const frame_2 = capturer.captureFrame(&gm(.{
+        .player_1 = &.{
+            .animation_id = 10,
+            .animation_frame = 12,
+            .animation = .fromPointer(&.{ .active_start = 20 }),
+            .realignment_mode = .one_sided_left,
+            .realignment_used = .fromConverted(0.25),
+        },
+        .player_2 = null,
+    }));
+
+    const budget_1 = frame_1.getPlayerById(.player_1).realignment_budget orelse return error.TestUnexpectedResult;
+    try testing.expectApproxEqAbs(0.25, budget_1.used, 0.001);
+    try testing.expectApproxEqAbs(std.math.degreesToRadians(20.0), budget_1.limit, 0.001);
+
+    try testing.expectEqual(null, frame_2.getPlayerById(.player_1).realignment_budget);
 }
 
 test "should keep realignment budget limit until the move changes" {

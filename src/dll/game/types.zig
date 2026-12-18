@@ -779,6 +779,7 @@ pub fn Player(comptime game_id: build_info.Game) type {
             field(0x06B0, "correct_throw_escape_input", ThrowEscapeInput, &.none),
             field(0x06D4, "realignment_mode", RealignmentMode, &.face_movement),
             field(0x0710, "throw_escape_flags", ThrowEscapeFlags, &.{}),
+            field(0x091E, "running", Bool, &.false),
             field(0x0C41, "power_crushing", Bool, &.false),
             field(0x0FDC, "hit_flags", HitFlags(.t8), &.{}),
             field(0x1011, "in_rage", Bool, &.false),

@@ -306,7 +306,14 @@ pub const Player = struct {
 
     pub fn getFixedTurnEffect(self: *const Self, other: *const Self) ?model.FixedTurnEffect {
         const fixed_turn = self.fixed_turn orelse return null;
-        return .from(fixed_turn, self.realignment, self.getCentroidDistanceTo(other));
+        return .from(
+            fixed_turn,
+            self.realignment,
+            self.getCentroidDistanceTo(other),
+            self.animation_frame,
+            self.animation_active_start,
+            self.animation_length,
+        );
     }
 
     pub fn predictBodyRotation(self: *const Self, other: *const Self, previous_self: *const Self) ?f32 {
