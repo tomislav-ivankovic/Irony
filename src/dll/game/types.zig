@@ -1459,7 +1459,13 @@ pub const Snapshot = opaque {};
 // T7
 pub const CharacterVisual = opaque {};
 
-pub fn TickFunction(comptime game_id: build_info.Game) type {
+// UE: FEngineLoop
+pub const EngineLoop = opaque {};
+
+// UE: FEngineLoop::Tick
+pub const EngineTickFunction = fn (engine_loop: *EngineLoop) callconv(.c) void;
+
+pub fn GameplayTickFunction(comptime game_id: build_info.Game) type {
     return switch (game_id) {
         .t7 => fn (use_fixed_step: Bool, delta_time: f32) callconv(.c) void,
         .t8 => fn (

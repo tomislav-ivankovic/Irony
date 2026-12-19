@@ -28,8 +28,10 @@ const dx = switch (build_info.rendering_api) {
 const MemorySearchTask = sdk.misc.Task(dll.game.Memory(build_info.game));
 const Event = union(enum) {
     present: dx.HostContext,
-    before_tick: void,
-    after_tick: bool,
+    before_engine_tick: void,
+    after_engine_tick: void,
+    before_gameplay_tick: void,
+    after_gameplay_tick: bool,
     before_resize: dx.HostContext,
     after_resize: dx.HostContext,
     shut_down: void,
@@ -43,7 +45,12 @@ const main_allocator_kind: MainAllocatorKind = switch (builtin.mode) {
 };
 
 const dx_hooks = dx.Hooks(onPresent, beforeResize, afterResize);
-const game_hooks = dll.game.Hooks(build_info.game, beforeTick, afterTick);
+const game_hooks = dll.game.Hooks(build_info.game, .{
+    .beforeEngineTick = beforeEngineTick,
+    .afterEngineTick = afterEngineTick,
+    .beforeGameplayTick = beforeGameplayTick,
+    .afterGameplayTick = afterGameplayTick,
+});
 const raw_input_hook = sdk.os.RawInputHook(getRawInputData);
 const window_procedure = sdk.os.WindowProcedure(processWindowMessage);
 
@@ -411,16 +418,33 @@ pub fn main() void {
                     break;
                 },
             },
-            .before_tick => {
+            .before_engine_tick => {
                 if (event_bus) |*bus| {
                     const game_memory = memory_search_task.join();
-                    bus.beforeTick(io, game_memory, &game_hooks.input_override, &game_hooks.simulation_override);
+                    bus.beforeEngineTick(io, game_memory);
                 }
             },
-            .after_tick => |did_tick| {
+            .after_engine_tick => {
                 if (event_bus) |*bus| {
                     const game_memory = memory_search_task.join();
-                    bus.afterTick(io, game_memory, &game_hooks.input_override, did_tick);
+                    bus.afterEngineTick(io, game_memory);
+                }
+            },
+            .before_gameplay_tick => {
+                if (event_bus) |*bus| {
+                    const game_memory = memory_search_task.join();
+                    bus.beforeGameplayTick(
+                        io,
+                        game_memory,
+                        &game_hooks.input_override,
+                        &game_hooks.simulation_override,
+                    );
+                }
+            },
+            .after_gameplay_tick => |did_tick| {
+                if (event_bus) |*bus| {
+                    const game_memory = memory_search_task.join();
+                    bus.afterGameplayTick(io, game_memory, &game_hooks.input_override, did_tick);
                 }
             },
             .before_resize => |*host_context| {
@@ -543,12 +567,20 @@ fn onPresent(context: dx.HostContext) void {
     sendEvent(&.{ .present = context });
 }
 
-fn beforeTick() void {
-    sendEvent(&.before_tick);
+fn beforeEngineTick() void {
+    sendEvent(&.before_engine_tick);
 }
 
-fn afterTick(did_tick: bool) void {
-    sendEvent(&.{ .after_tick = did_tick });
+fn afterEngineTick() void {
+    sendEvent(&.after_engine_tick);
+}
+
+fn beforeGameplayTick() void {
+    sendEvent(&.before_gameplay_tick);
+}
+
+fn afterGameplayTick(did_tick: bool) void {
+    sendEvent(&.{ .after_gameplay_tick = did_tick });
 }
 
 fn beforeResize(context: dx.HostContext) void {

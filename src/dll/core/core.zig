@@ -40,7 +40,7 @@ pub const Core = struct {
         self.tool_assisted_input.deinit();
     }
 
-    pub fn beforeTick(
+    pub fn beforeGameplayTick(
         self: *Self,
         game_memory: *const game.Memory(build_info.game),
         simulation_override: *game.SimulationOverride,
@@ -64,7 +64,7 @@ pub const Core = struct {
         self.simulation.beforeTick(source, is_tai_playing, simulation_override);
     }
 
-    pub fn afterTick(
+    pub fn afterGameplayTick(
         self: *Self,
         io: std.Io,
         settings: *const model.Settings,

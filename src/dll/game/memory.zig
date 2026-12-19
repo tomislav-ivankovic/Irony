@@ -50,7 +50,8 @@ pub fn Memory(comptime game_id: build_info.Game) type {
         };
         pub const Functions = switch (game_id) {
             .t7 => struct {
-                tick: ?*const game.TickFunction(.t7) = null,
+                engineTick: ?*const game.EngineTickFunction = null,
+                gameplayTick: ?*const game.GameplayTickFunction(.t7) = null,
                 processInput: ?*const game.ProcessInputFunction(.t7) = null,
                 processCancelRequirement: ?*const game.ProcessCancelRequirementFunction = null,
                 unrealFree: ?*const game.UnrealFreeFunction = null,
@@ -70,7 +71,8 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 getText: ?*const game.GetTextFunction = null,
             },
             .t8 => struct {
-                tick: ?*const game.TickFunction(.t8) = null,
+                engineTick: ?*const game.EngineTickFunction = null,
+                gameplayTick: ?*const game.GameplayTickFunction(.t8) = null,
                 processInput: ?*const game.ProcessInputFunction(.t8) = null,
                 processCancelRequirement: ?*const game.ProcessCancelRequirementFunction = null,
                 unrealFree: ?*const game.UnrealFreeFunction = null,
@@ -244,9 +246,14 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     ),
                 },
                 .functions = .{
-                    .tick = functionPointer(
-                        "tick",
-                        game.TickFunction(.t7),
+                    .engineTick = functionPointer(
+                        "engineTick",
+                        game.EngineTickFunction,
+                        relativeOffset(i32, add(-0x5, pattern(cache, "3D ?? ?? ?? ?? 00 74 EB"))),
+                    ),
+                    .gameplayTick = functionPointer(
+                        "gameplayTick",
+                        game.GameplayTickFunction(.t7),
                         pattern(cache, "48 83 EC 58 84 C9"),
                     ),
                     .processInput = functionPointer(
@@ -456,9 +463,14 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     }),
                 },
                 .functions = .{
-                    .tick = functionPointer(
-                        "tick",
-                        game.TickFunction(.t8),
+                    .engineTick = functionPointer(
+                        "engineTick",
+                        game.EngineTickFunction,
+                        relativeOffset(i32, add(-0x5, pattern(cache, "3D ?? ?? ?? ?? 00 74 EB"))),
+                    ),
+                    .gameplayTick = functionPointer(
+                        "gameplayTick",
+                        game.GameplayTickFunction(.t8),
                         pattern(cache, "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 48 81 EC ?? 01 00 00 48 8B 1D"),
                     ),
                     .processInput = functionPointer(

@@ -199,7 +199,19 @@ pub const EventBus = struct {
         self.ui.processFrame(settings, frame, previous_frame, context.catalog);
     }
 
-    pub fn beforeTick(
+    pub fn beforeEngineTick(self: *Self, io: std.Io, game_memory: *game.Memory(build_info.game)) void {
+        _ = self;
+        _ = io;
+        _ = game_memory;
+    }
+
+    pub fn afterEngineTick(self: *Self, io: std.Io, game_memory: *game.Memory(build_info.game)) void {
+        _ = self;
+        _ = io;
+        _ = game_memory;
+    }
+
+    pub fn beforeGameplayTick(
         self: *Self,
         io: std.Io,
         game_memory: *game.Memory(build_info.game),
@@ -208,10 +220,10 @@ pub const EventBus = struct {
     ) void {
         _ = io;
         _ = input_override;
-        self.core.beforeTick(game_memory, simulation_override);
+        self.core.beforeGameplayTick(game_memory, simulation_override);
     }
 
-    pub fn afterTick(
+    pub fn afterGameplayTick(
         self: *Self,
         io: std.Io,
         game_memory: *game.Memory(build_info.game),
@@ -221,7 +233,7 @@ pub const EventBus = struct {
         game_memory.updateAddresses();
         const settings = self.settings_task.peek() orelse return;
         const frame_context = FrameContext{ .event_bus = self, .catalog = &game_memory.catalog };
-        self.core.afterTick(io, settings, game_memory, input_override, did_tick, frame_context, processFrame);
+        self.core.afterGameplayTick(io, settings, game_memory, input_override, did_tick, frame_context, processFrame);
     }
 
     pub fn draw(
