@@ -683,8 +683,8 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             };
         }
 
-        pub fn updateAddresses(self: *Self) void {
-            self.updateGlobalAddresses();
+        pub fn updateEngineAddresses(self: *Self) void {
+            self.updateGameplayAddresses();
             self.updateUnrealClasses();
             self.updateUnrealObjectAddresses(&self.walls, self.unreal_classes.wall);
             self.updateUnrealObjectAddresses(&self.floors, self.unreal_classes.floor);
@@ -692,7 +692,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             self.updateCatalog();
         }
 
-        fn updateGlobalAddresses(self: *Self) void {
+        pub fn updateGameplayAddresses(self: *Self) void {
             switch (game_id) {
                 .t7 => return,
                 .t8 => {},
@@ -1066,7 +1066,7 @@ test "add should error when address space overflows" {
     try testing.expectError(error.Overflow, add(-1, 0));
 }
 
-test "updateAddresses should fill the catalog once the game data is available" {
+test "updateEngineAddresses should fill the catalog once the game data is available" {
     const CharacterList = extern struct {
         header: game.BinaryList,
         entries: [1]game.CharacterListEntry(.t7),
@@ -1100,12 +1100,12 @@ test "updateAddresses should fill the catalog once the game data is available" {
         },
     });
 
-    memory.updateAddresses();
+    memory.updateEngineAddresses();
     try testing.expectEqual(null, memory.catalog.characters);
     try testing.expectEqual(null, memory.catalog.stages);
 
     memory.functions.getText = Mock.getText;
-    memory.updateAddresses();
+    memory.updateEngineAddresses();
     const characters = memory.catalog.characters orelse return error.TestUnexpectedResult;
     try testing.expectEqual(1, characters.len);
     try testing.expectEqualStrings("CHARACTER 1", characters.buffer[0].name.asSlice());
@@ -1114,14 +1114,14 @@ test "updateAddresses should fill the catalog once the game data is available" {
     try testing.expectEqualStrings("STAGE 1", stages.buffer[0].name.asSlice());
 }
 
-test "updateAddresses should keep the catalog lists after they were filled" {
+test "updateEngineAddresses should keep the catalog lists after they were filled" {
     var characters = game.Catalog.Entities.empty;
     try characters.append(.{ .id = 0, .name = .fromSliceTrimmed("CHARACTER 1"), .kind = .regular });
     var memory = Memory(.t7).testingInit(.{
         .catalog = .{ .characters = characters, .stages = null },
     });
 
-    memory.updateAddresses();
+    memory.updateEngineAddresses();
 
     const kept_characters = memory.catalog.characters orelse return error.TestUnexpectedResult;
     try testing.expectEqual(1, kept_characters.len);

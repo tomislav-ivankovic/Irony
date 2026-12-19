@@ -202,7 +202,7 @@ pub const EventBus = struct {
     pub fn beforeEngineTick(self: *Self, io: std.Io, game_memory: *game.Memory(build_info.game)) void {
         _ = self;
         _ = io;
-        _ = game_memory;
+        game_memory.updateEngineAddresses();
     }
 
     pub fn afterEngineTick(self: *Self, io: std.Io, game_memory: *game.Memory(build_info.game)) void {
@@ -220,6 +220,7 @@ pub const EventBus = struct {
     ) void {
         _ = io;
         _ = input_override;
+        game_memory.updateGameplayAddresses();
         self.core.beforeGameplayTick(game_memory, simulation_override);
     }
 
@@ -230,7 +231,7 @@ pub const EventBus = struct {
         input_override: *game.InputOverride,
         did_tick: bool,
     ) void {
-        game_memory.updateAddresses();
+        game_memory.updateGameplayAddresses();
         const settings = self.settings_task.peek() orelse return;
         const frame_context = FrameContext{ .event_bus = self, .catalog = &game_memory.catalog };
         self.core.afterGameplayTick(io, settings, game_memory, input_override, did_tick, frame_context, processFrame);
