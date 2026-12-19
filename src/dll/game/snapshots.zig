@@ -93,7 +93,7 @@ pub fn Snapshots(comptime game_id: build_info.Game, comptime capacity: usize) ty
                         .getB = functions.getCharacterVisualB,
                         .update = functions.updateCharacterVisual,
                     },
-                    .t8 => .{ .tick_owner = game_memory.tick_owner },
+                    .t8 => .{ .tick_owner = game_memory.specific.tick_owner },
                 },
                 .players = .{ game_memory.player_1, game_memory.player_2 },
                 .ring_size = ring_size,
@@ -583,7 +583,7 @@ test "load should mark the tick owner as ticked this frame in T8" {
     MockGame.reset();
     var tick_owner = game.TickOwner{ .has_ticked_this_frame = .false };
     var game_memory = MockGame.memory();
-    game_memory.tick_owner = .fromPointer(&tick_owner);
+    game_memory.specific.tick_owner = .fromPointer(&tick_owner);
     var snapshots = try Snapshots(.t8, 8).init(testing.allocator, &game_memory);
     defer snapshots.deinit();
 

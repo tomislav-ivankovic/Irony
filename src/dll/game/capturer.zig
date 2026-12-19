@@ -63,7 +63,10 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
             };
             const match_player_1 = if (match) |m| &m.players[0] else null;
             const match_player_2 = if (match) |m| &m.players[1] else null;
-            const wall_collider_radii = game_memory.wall_collider_radii.toConstPointer();
+            const wall_collider_radii = switch (game_id) {
+                .t7 => game_memory.specific.wall_collider_radii.toConstPointer(),
+                .t8 => null,
+            };
             const functions = &game_memory.functions;
             const players = [2]model.Player{
                 capturePlayer(
@@ -86,7 +89,10 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 ),
             };
             const camera_manager = game_memory.camera_manager.toConstPointer();
-            const cinematic_controller = game_memory.cinematic_controller.toConstPointer();
+            const cinematic_controller = switch (game_id) {
+                .t7 => null,
+                .t8 => game_memory.specific.cinematic_controller.toConstPointer(),
+            };
             const original_view_info = game_memory.original_view_info.toConstPointer();
             const source = captureSource(player_1, player_2, match, replay_mode, functions);
             const camera = captureCamera(source, camera_manager, cinematic_controller, original_view_info);
@@ -2184,21 +2190,21 @@ test "should capture camera from original view info while a cinematic is active"
     };
 
     const frame_1 = capturer.captureFrame(&gm(.{
-        .cinematic_controller = &.{ .selected_cinematic_id = 0x29, .is_blending_back = .false },
+        .specific = .{ .cinematic_controller = &.{ .selected_cinematic_id = 0x29, .is_blending_back = .false } },
         .camera_manager = &camera_manager,
         .original_view_info = &original_view_info,
     }));
     try testing.expectEqual(view_info_camera, frame_1.camera);
 
     const frame_2 = capturer.captureFrame(&gm(.{
-        .cinematic_controller = &.{ .selected_cinematic_id = 0, .is_blending_back = .true },
+        .specific = .{ .cinematic_controller = &.{ .selected_cinematic_id = 0, .is_blending_back = .true } },
         .camera_manager = &camera_manager,
         .original_view_info = &original_view_info,
     }));
     try testing.expectEqual(view_info_camera, frame_2.camera);
 
     const frame_3 = capturer.captureFrame(&gm(.{
-        .cinematic_controller = &.{ .selected_cinematic_id = 0, .is_blending_back = .false },
+        .specific = .{ .cinematic_controller = &.{ .selected_cinematic_id = 0, .is_blending_back = .false } },
         .camera_manager = &camera_manager,
         .original_view_info = &original_view_info,
     }));
@@ -2231,7 +2237,7 @@ test "should capture camera from the camera manager while replay is loading even
         .player_2 = &.{},
         .match = &.{ .phase = .mid_round },
         .functions = .{ .isReplay = Functions.replayLoading },
-        .cinematic_controller = &.{ .selected_cinematic_id = 0x29, .is_blending_back = .true },
+        .specific = .{ .cinematic_controller = &.{ .selected_cinematic_id = 0x29, .is_blending_back = .true } },
         .camera_manager = &.{ .active_mode_index = 0, .modes = modes },
         .original_view_info = &.{
             .position = .fromConverted(.fromArray(.{ 10, 20, 30 })),
@@ -3955,14 +3961,14 @@ test "should capture wall colliders correctly in T7" {
             },
         },
         .player_2 = null,
-        .wall_collider_radii = &.{
+        .specific = .{ .wall_collider_radii = &.{
             .lower_torso = .fromConverted(19),
             .left_ankle = .fromConverted(20),
             .right_ankle = .fromConverted(21),
             .left_hand = .fromConverted(22),
             .right_hand = .fromConverted(23),
             .neck = .fromConverted(24),
-        },
+        } },
     }));
 
     try testing.expect(frame.getPlayerById(.player_1).wall_colliders != null);

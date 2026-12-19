@@ -26,7 +26,7 @@ pub const Catalog = struct {
         game_memory: *const game.Memory(game_id),
     ) ?Entities {
         return switch (game_id) {
-            .t7 => readT7List(game.CharacterListEntry(.t7), &game_memory.character_list, game_memory, t7CharacterKind),
+            .t7 => readT7List(game.CharacterListEntry(.t7), &game_memory.specific.character_list, game_memory, t7CharacterKind),
             .t8 => readT8Table(game.CharacterListEntry(.t8), .character_list, game_memory, t8CharacterKind),
         };
     }
@@ -36,7 +36,7 @@ pub const Catalog = struct {
         game_memory: *const game.Memory(game_id),
     ) ?Entities {
         return switch (game_id) {
-            .t7 => readT7List(game.StageListEntry(.t7), &game_memory.stage_list, game_memory, t7StageKind),
+            .t7 => readT7List(game.StageListEntry(.t7), &game_memory.specific.stage_list, game_memory, t7StageKind),
             .t8 => readT8Table(game.StageListEntry(.t8), .stage_list, game_memory, t8StageKind),
         };
     }
@@ -68,7 +68,7 @@ fn readT7List(
     comptime getKind: fn (entry: *const Entry) Catalog.Entity.Kind,
 ) ?Catalog.Entities {
     const getText = game_memory.functions.getText orelse return null;
-    const manager_pointer = game_memory.text_manager.toConstPointer() orelse return null;
+    const manager_pointer = game_memory.specific.text_manager.toConstPointer() orelse return null;
     const manager = manager_pointer.* orelse return null;
     const list = list_proxy.toConstPointer() orelse return null;
     if (list.len == 0) {
@@ -111,9 +111,9 @@ fn readT8Table(
 ) ?Catalog.Entities {
     const findDataTable = game_memory.functions.findDataTable orelse return null;
     const findText = game_memory.functions.findText orelse return null;
-    const registry_pointer = game_memory.data_table_registry.toConstPointer() orelse return null;
+    const registry_pointer = game_memory.specific.data_table_registry.toConstPointer() orelse return null;
     const registry = registry_pointer.* orelse return null;
-    const tables_pointer = game_memory.text_tables.toConstPointer() orelse return null;
+    const tables_pointer = game_memory.specific.text_tables.toConstPointer() orelse return null;
     const tables = tables_pointer.* orelse return null;
     const table = findDataTable(registry, key) orelse return null;
     if (table.entries_end <= table.entries_begin) {
@@ -263,9 +263,11 @@ test "charactersFromMemory and stagesFromMemory should read T7 lists with names 
     };
     const manager: ?*const game.TextManager = @ptrFromInt(0x10);
     const game_memory = game.Memory(.t7).testingInit(.{
-        .character_list = &character_list.header,
-        .stage_list = &stage_list.header,
-        .text_manager = &manager,
+        .specific = .{
+            .character_list = &character_list.header,
+            .stage_list = &stage_list.header,
+            .text_manager = &manager,
+        },
         .functions = .{ .getText = Mock.getText },
     });
 
@@ -350,8 +352,10 @@ test "charactersFromMemory and stagesFromMemory should read T8 lists with names 
     const registry: ?*const game.DataTableRegistry = @ptrFromInt(0x10);
     const tables: ?*const game.TextTables = @ptrFromInt(0x20);
     const game_memory = game.Memory(.t8).testingInit(.{
-        .data_table_registry = &registry,
-        .text_tables = &tables,
+        .specific = .{
+            .data_table_registry = &registry,
+            .text_tables = &tables,
+        },
         .functions = .{ .findDataTable = Mock.findDataTable, .findText = Mock.findText },
     });
 
@@ -396,8 +400,10 @@ test "stagesFromMemory should return null when the list is not loaded yet" {
     const stage_list = game.BinaryList{ .len = 0 };
     const manager: ?*const game.TextManager = @ptrFromInt(0x10);
     const game_memory = game.Memory(.t7).testingInit(.{
-        .stage_list = &stage_list,
-        .text_manager = &manager,
+        .specific = .{
+            .stage_list = &stage_list,
+            .text_manager = &manager,
+        },
         .functions = .{ .getText = Mock.getText },
     });
     try testing.expectEqual(null, Catalog.stagesFromMemory(.t7, &game_memory));

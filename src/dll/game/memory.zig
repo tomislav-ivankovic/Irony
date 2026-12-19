@@ -17,20 +17,13 @@ pub fn Memory(comptime game_id: build_info.Game) type {
         cancel_requirements: Pointer(game.CancelRequirements),
         replay_mode: Proxy(game.ReplayMode),
         camera_manager: Proxy(game.CameraManager(game_id)),
-        cinematic_controller: Proxy(game.CinematicController),
-        tick_owner: Proxy(game.TickOwner),
         depth_buffer: Proxy(game.DepthBuffer(game_id)),
         original_view_info: Pointer(game.ViewInfo(game_id)),
         overridden_view_info: Pointer(game.ViewInfo(game_id)),
         battle_generation: Pointer(u64),
-        wall_collider_radii: Pointer(game.WallColliderRadii),
-        character_list: Proxy(game.BinaryList),
-        stage_list: Proxy(game.BinaryList),
-        data_table_registry: Pointer(?*const game.DataTableRegistry),
-        text_tables: Proxy(?*const game.TextTables),
-        text_manager: Pointer(?*const game.TextManager),
         snapshot_ring_size: ?usize,
         snapshot_size: ?usize,
+        specific: Specific,
         walls: Array(max_walls, Pointer(game.Wall(game_id)), .fromPointer(null), false) = .empty,
         floors: Array(max_floors, Pointer(game.Floor(game_id)), .fromPointer(null), false) = .empty,
         player_starts: Array(max_player_starts, Pointer(game.PlayerStart(game_id)), .fromPointer(null), false) = .empty,
@@ -42,6 +35,20 @@ pub fn Memory(comptime game_id: build_info.Game) type {
         const Proxy = sdk.memory.Proxy;
         const Pointer = sdk.memory.Pointer;
         const Array = sdk.misc.BoundedArray;
+        pub const Specific = switch (game_id) {
+            .t7 => struct {
+                wall_collider_radii: Pointer(game.WallColliderRadii),
+                character_list: Proxy(game.BinaryList),
+                stage_list: Proxy(game.BinaryList),
+                text_manager: Pointer(?*const game.TextManager),
+            },
+            .t8 => struct {
+                cinematic_controller: Proxy(game.CinematicController),
+                tick_owner: Proxy(game.TickOwner),
+                data_table_registry: Pointer(?*const game.DataTableRegistry),
+                text_tables: Proxy(?*const game.TextTables),
+            },
+        };
         pub const Functions = switch (game_id) {
             .t7 => struct {
                 tick: ?*const game.TickFunction(.t7) = null,
@@ -182,8 +189,6 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     add(0x238, relativeOffset(i32, add(0x7, pattern(cache, "46 FF FF FF 48 8D 0D")))),
                     0x0,
                 }),
-                .cinematic_controller = .fromPointer(null), // Doesn't exist in T7.
-                .tick_owner = .fromPointer(null), // Doesn't exist in T7.
                 .depth_buffer = proxy("depth_buffer", game.DepthBuffer(.t7), .{
                     relativeOffset(i32, add(0x3, pattern(
                         cache,
@@ -208,34 +213,6 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     u64,
                     @intFromPtr(&game_hooks.battle_generation),
                 ),
-                .wall_collider_radii = pointer(
-                    "wall_collider_radii",
-                    game.WallColliderRadii,
-                    relativeOffset(i32, add(0x3, pattern(cache, "4C 8D 35 ?? ?? ?? ?? 44 89 A9"))),
-                ),
-                .character_list = proxy("character_list", game.BinaryList, .{
-                    relativeOffset(i32, add(-0x19, pattern(cache, "40 41 8B EC"))),
-                    0x28,
-                    0x0,
-                    0x0,
-                    0x48,
-                    0x0,
-                }),
-                .stage_list = proxy("stage_list", game.BinaryList, .{
-                    relativeOffset(i32, add(-0x2B, pattern(cache, "B6 F6 B8 FF"))),
-                    0x28,
-                    0x0,
-                    0x0,
-                    0x48,
-                    0x0,
-                }),
-                .data_table_registry = .fromPointer(null), // Doesn't exist in T7.
-                .text_tables = .fromPointer(null), // Doesn't exist in T7.
-                .text_manager = pointer(
-                    "text_manager",
-                    ?*const game.TextManager,
-                    relativeOffset(i32, add(0x3, pattern(cache, "48 8B 0D ?? ?? ?? ?? 49 8B D0 E8"))),
-                ),
                 .snapshot_ring_size = integer("snapshot_ring_size", deref(u32, add(0xC, pattern(
                     cache,
                     "28 48 83 3D ?? ?? ?? ?? 00 75 ?? B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B C8 E8",
@@ -244,6 +221,34 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     cache,
                     "48 69 FB ?? ?? ?? ?? 48 03 FA 48 85 DB 74 ?? 90 48 81 EF ?? ?? ?? ?? 48 8B CF E8",
                 )))),
+                .specific = .{
+                    .wall_collider_radii = pointer(
+                        "wall_collider_radii",
+                        game.WallColliderRadii,
+                        relativeOffset(i32, add(0x3, pattern(cache, "4C 8D 35 ?? ?? ?? ?? 44 89 A9"))),
+                    ),
+                    .character_list = proxy("character_list", game.BinaryList, .{
+                        relativeOffset(i32, add(-0x19, pattern(cache, "40 41 8B EC"))),
+                        0x28,
+                        0x0,
+                        0x0,
+                        0x48,
+                        0x0,
+                    }),
+                    .stage_list = proxy("stage_list", game.BinaryList, .{
+                        relativeOffset(i32, add(-0x2B, pattern(cache, "B6 F6 B8 FF"))),
+                        0x28,
+                        0x0,
+                        0x0,
+                        0x48,
+                        0x0,
+                    }),
+                    .text_manager = pointer(
+                        "text_manager",
+                        ?*const game.TextManager,
+                        relativeOffset(i32, add(0x3, pattern(cache, "48 8B 0D ?? ?? ?? ?? 49 8B D0 E8"))),
+                    ),
+                },
                 .functions = .{
                     .tick = functionPointer(
                         "tick",
@@ -408,15 +413,6 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     0x0, // Continuously updated address.
                     0x0,
                 }),
-                .cinematic_controller = proxy("cinematic_controller", game.CinematicController, .{
-                    relativeOffset(i32, add(0x1A, pattern(
-                        cache,
-                        "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 48 81 EC ?? 01 00 00 48 8B 1D",
-                    ))),
-                    0x20,
-                    0x0,
-                }),
-                .tick_owner = proxy("tick_owner", game.TickOwner, .{ @intFromPtr(&game_hooks.tick_owner_address), 0x0 }),
                 .depth_buffer = proxy("depth_buffer", game.DepthBuffer(.t8), .{
                     @intFromPtr(&game_hooks.depth_buffer_address),
                     0x0,
@@ -436,21 +432,6 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     u64,
                     @intFromPtr(&game_hooks.battle_generation),
                 ),
-                .wall_collider_radii = .fromPointer(null), // Never set. Use getWallColliderRadius instead.
-                .character_list = .fromPointer(null), // Use findDataTable instead.
-                .stage_list = .fromPointer(null), // Use findDataTable instead.
-                .data_table_registry = pointer(
-                    "data_table_registry",
-                    ?*const game.DataTableRegistry,
-                    relativeOffset(i32, add(0x4, pattern(cache, "28 48 8B 0D ?? ?? ?? ?? BA 02"))),
-                ),
-                .text_tables = proxy("text_tables", ?*const game.TextTables, .{
-                    relativeOffset(i32, add(0x12, pattern(cache, "24 20 48 8B CB 0F 95"))),
-                    0x0,
-                    0x0,
-                    0x0,
-                }),
-                .text_manager = .fromPointer(null), // Doesn't exist in T8.
                 .snapshot_ring_size = integer("snapshot_ring_size", deref(u32, add(0x1, pattern(
                     cache,
                     "B9 ?? ?? ?? ?? 48 8B D8 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B C8 E8",
@@ -459,6 +440,28 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     cache,
                     "E8 ?? ?? ?? ?? BA ?? ?? ?? ?? 48 8B CF E8 ?? ?? ?? ?? C7 43",
                 )))),
+                .specific = .{
+                    .cinematic_controller = proxy("cinematic_controller", game.CinematicController, .{
+                        relativeOffset(i32, add(0x1A, pattern(
+                            cache,
+                            "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 48 81 EC ?? 01 00 00 48 8B 1D",
+                        ))),
+                        0x20,
+                        0x0,
+                    }),
+                    .tick_owner = proxy("tick_owner", game.TickOwner, .{ @intFromPtr(&game_hooks.tick_owner_address), 0x0 }),
+                    .data_table_registry = pointer(
+                        "data_table_registry",
+                        ?*const game.DataTableRegistry,
+                        relativeOffset(i32, add(0x4, pattern(cache, "28 48 8B 0D ?? ?? ?? ?? BA 02"))),
+                    ),
+                    .text_tables = proxy("text_tables", ?*const game.TextTables, .{
+                        relativeOffset(i32, add(0x12, pattern(cache, "24 20 48 8B CB 0F 95"))),
+                        0x0,
+                        0x0,
+                        0x0,
+                    }),
+                },
                 .functions = .{
                     .tick = functionPointer(
                         "tick",
@@ -593,20 +596,26 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             cancel_requirements: ?*const game.CancelRequirements = null,
             replay_mode: ?*const game.ReplayMode = null,
             camera_manager: ?*const game.CameraManager(game_id) = null,
-            cinematic_controller: ?*const game.CinematicController = null,
-            tick_owner: ?*const game.TickOwner = null,
             depth_buffer: ?*const game.DepthBuffer(game_id) = null,
             original_view_info: ?*const game.ViewInfo(game_id) = null,
             overridden_view_info: ?*const game.ViewInfo(game_id) = null,
             battle_generation: ?*const u64 = null,
-            wall_collider_radii: ?*const game.WallColliderRadii = null,
-            character_list: ?*const game.BinaryList = null,
-            stage_list: ?*const game.BinaryList = null,
-            data_table_registry: ?*const ?*const game.DataTableRegistry = null,
-            text_tables: ?*const ?*const game.TextTables = null,
-            text_manager: ?*const ?*const game.TextManager = null,
             snapshot_ring_size: ?usize = null,
             snapshot_size: ?usize = null,
+            specific: switch (game_id) {
+                .t7 => struct {
+                    wall_collider_radii: ?*const game.WallColliderRadii = null,
+                    character_list: ?*const game.BinaryList = null,
+                    stage_list: ?*const game.BinaryList = null,
+                    text_manager: ?*const ?*const game.TextManager = null,
+                },
+                .t8 => struct {
+                    cinematic_controller: ?*const game.CinematicController = null,
+                    tick_owner: ?*const game.TickOwner = null,
+                    data_table_registry: ?*const ?*const game.DataTableRegistry = null,
+                    text_tables: ?*const ?*const game.TextTables = null,
+                },
+            } = .{},
             walls: []const game.Wall(game_id) = &.{},
             floors: []const game.Floor(game_id) = &.{},
             player_starts: []const game.PlayerStart(game_id) = &.{},
@@ -642,20 +651,26 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 .cancel_requirements = .fromPointer(params.cancel_requirements),
                 .replay_mode = .fromPointer(params.replay_mode),
                 .camera_manager = .fromPointer(params.camera_manager),
-                .cinematic_controller = .fromPointer(params.cinematic_controller),
-                .tick_owner = .fromPointer(params.tick_owner),
                 .depth_buffer = .fromPointer(params.depth_buffer),
                 .original_view_info = .fromPointer(params.original_view_info),
                 .overridden_view_info = .fromPointer(params.overridden_view_info),
                 .battle_generation = .fromPointer(params.battle_generation),
-                .wall_collider_radii = .fromPointer(params.wall_collider_radii),
-                .character_list = .fromPointer(params.character_list),
-                .stage_list = .fromPointer(params.stage_list),
-                .data_table_registry = .fromPointer(params.data_table_registry),
-                .text_tables = .fromPointer(params.text_tables),
-                .text_manager = .fromPointer(params.text_manager),
                 .snapshot_ring_size = params.snapshot_ring_size,
                 .snapshot_size = params.snapshot_size,
+                .specific = switch (game_id) {
+                    .t7 => .{
+                        .wall_collider_radii = .fromPointer(params.specific.wall_collider_radii),
+                        .character_list = .fromPointer(params.specific.character_list),
+                        .stage_list = .fromPointer(params.specific.stage_list),
+                        .text_manager = .fromPointer(params.specific.text_manager),
+                    },
+                    .t8 => .{
+                        .cinematic_controller = .fromPointer(params.specific.cinematic_controller),
+                        .tick_owner = .fromPointer(params.specific.tick_owner),
+                        .data_table_registry = .fromPointer(params.specific.data_table_registry),
+                        .text_tables = .fromPointer(params.specific.text_tables),
+                    },
+                },
                 .walls = makePointerArray(game.Wall(game_id), max_walls, params.walls),
                 .floors = makePointerArray(game.Floor(game_id), max_floors, params.floors),
                 .player_starts = makePointerArray(game.PlayerStart(game_id), max_player_starts, params.player_starts),
@@ -1076,9 +1091,11 @@ test "updateAddresses should fill the catalog once the game data is available" {
     };
     const manager: ?*const game.TextManager = @ptrFromInt(0x10);
     var memory = Memory(.t7).testingInit(.{
-        .character_list = &character_list.header,
-        .stage_list = &stage_list.header,
-        .text_manager = &manager,
+        .specific = .{
+            .character_list = &character_list.header,
+            .stage_list = &stage_list.header,
+            .text_manager = &manager,
+        },
     });
 
     memory.updateAddresses();
