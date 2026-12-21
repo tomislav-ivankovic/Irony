@@ -23,6 +23,7 @@ pub fn Hooks(comptime game_id: build_info.Game, comptime config: HooksConfig) ty
         pub var battle_generation: u64 = 0;
         pub var simulation_override: game.SimulationOverride = .{};
         pub var tick_owner_address: usize = 0;
+        pub var allow_all_characters: bool = false;
         var clock_io: std.Io = undefined;
 
         const engine_tick_hook = sdk.memory.Hook(game.EngineTickFunction, onEngineTick);
@@ -47,6 +48,7 @@ pub fn Hooks(comptime game_id: build_info.Game, comptime config: HooksConfig) ty
             .t7 => onT7TearDownBattle,
             .t8 => onT8TearDownBattle,
         });
+        const character_allowed_hook = sdk.memory.Hook(game.IsCharacterAllowedFunction, onIsCharacterAllowed);
 
         pub fn init(io: std.Io, game_functions: *const game.Memory(game_id).Functions) void {
             clock_io = io;
@@ -164,9 +166,35 @@ pub fn Hooks(comptime game_id: build_info.Game, comptime config: HooksConfig) ty
                 sdk.misc.error_context.append("Failed to initialize tear down battle hook.", .{});
                 sdk.misc.error_context.logError(error.NotFound);
             }
+
+            std.log.debug("Initializing character allowed hook...", .{});
+            if (game_functions.isCharacterAllowed) |function| {
+                if (character_allowed_hook.init(function)) {
+                    std.log.info("Character allowed hook initialized.", .{});
+                } else |err| {
+                    if (!builtin.is_test) {
+                        sdk.misc.error_context.append("Failed to initialize character allowed hook.", .{});
+                        sdk.misc.error_context.logError(err);
+                    }
+                }
+            } else if (!builtin.is_test) {
+                sdk.misc.error_context.new("Is character allowed function not found.", .{});
+                sdk.misc.error_context.append("Failed to initialize character allowed hook.", .{});
+                sdk.misc.error_context.logError(error.NotFound);
+            }
         }
 
         pub fn deinit(io: std.Io) void {
+            std.log.debug("De-initializing character allowed hook...", .{});
+            if (!character_allowed_hook.isInitialized()) {
+                std.log.debug("Nothing to de-initialize.", .{});
+            } else if (character_allowed_hook.deinit(io)) {
+                std.log.info("Character allowed hook de-initialized.", .{});
+            } else |err| {
+                sdk.misc.error_context.append("Failed to de-initialize character allowed hook.", .{});
+                sdk.misc.error_context.logError(err);
+            }
+
             std.log.debug("De-initializing tear down battle hook...", .{});
             if (!tear_down_battle_hook.isInitialized()) {
                 std.log.debug("Nothing to de-initialize.", .{});
@@ -442,6 +470,13 @@ pub fn Hooks(comptime game_id: build_info.Game, comptime config: HooksConfig) ty
         fn onT8TearDownBattle(param_1: u64) callconv(.c) void {
             battle_generation +%= 1;
             tear_down_battle_hook.original.?(param_1);
+        }
+
+        fn onIsCharacterAllowed(manager: *anyopaque, index: i32) callconv(.c) bool {
+            if (allow_all_characters) {
+                return true;
+            }
+            return character_allowed_hook.original.?(manager, index);
         }
     };
 }

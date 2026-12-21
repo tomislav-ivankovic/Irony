@@ -20,6 +20,9 @@ pub fn Memory(comptime game_id: build_info.Game) type {
         original_view_info: Pointer(game.ViewInfo(game_id)),
         overridden_view_info: Pointer(game.ViewInfo(game_id)),
         battle_generation: Pointer(u64),
+        allow_all_characters: Pointer(bool),
+        player_selections: Proxy(game.PlayerSelections(game_id)),
+        game_type: Proxy(game.GameType(game_id)),
         snapshot_ring_size: ?usize,
         snapshot_size: ?usize,
         specific: Specific,
@@ -40,12 +43,29 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 character_list: Proxy(game.BinaryList),
                 stage_list: Proxy(game.BinaryList),
                 text_manager: Pointer(?*const game.TextManager),
+                game_sequence: Proxy(game.GameSequence),
+                game_mode: Proxy(game.GameMode),
+                practice_manager: Proxy(game.PracticeManager),
+                battle_manager: Proxy(game.BattleManager),
+                controller_disconnect_handler: Proxy(game.ControllerDisconnectHandler),
+                input_manager: Proxy(game.InputManager),
+                character_grid: Proxy(game.CharacterGrid),
+                main_menu_deleter: ?usize,
+                side_select_deleter: ?usize,
+                character_select_vtable: ?usize,
             },
             .t8 => struct {
                 cinematic_controller: Proxy(game.CinematicController),
                 tick_owner: Proxy(game.TickOwner),
                 data_table_registry: Pointer(?*const game.DataTableRegistry),
                 text_tables: Proxy(?*const game.TextTables),
+                practice_task: Proxy(game.PracticeTask),
+                pause_menu_pages: Proxy(game.PauseMenuPages),
+                mode_manager: Proxy(game.ModeManager),
+                session_manager: Proxy(game.SessionManager),
+                main_menu_controller: Proxy(game.MainMenuController),
+                preferred_selection: Proxy(game.PreferredSelection),
+                quick_select_vtable: ?usize,
             },
         };
         pub const Functions = switch (game_id) {
@@ -69,6 +89,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 getCharacterVisualB: ?*const game.GetCharacterVisualFunction = null,
                 updateCharacterVisual: ?*const game.UpdateCharacterVisualFunction = null,
                 getText: ?*const game.GetTextFunction = null,
+                isCharacterAllowed: ?*const game.IsCharacterAllowedFunction = null,
             },
             .t8 => struct {
                 engineTick: ?*const game.EngineTickFunction = null,
@@ -93,6 +114,7 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 destructSnapshot: ?*const game.DestructSnapshotFunction = null,
                 findDataTable: ?*const game.FindDataTableFunction = null,
                 findText: ?*const game.FindTextFunction = null,
+                isCharacterAllowed: ?*const game.IsCharacterAllowedFunction = null,
             },
         };
         pub const UnrealClasses = struct {
@@ -209,6 +231,22 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     u64,
                     @intFromPtr(&game_hooks.battle_generation),
                 ),
+                .allow_all_characters = pointer(
+                    "allow_all_characters",
+                    bool,
+                    @intFromPtr(&game_hooks.allow_all_characters),
+                ),
+                .game_type = proxy("game_type", game.GameType(.t7), .{
+                    relativeOffset(i32, add(0x1, pattern(cache, "05 ?? ?? ?? ?? 80 78 41"))),
+                    0x3C,
+                }),
+                .player_selections = proxy("player_selections", game.PlayerSelections(game_id), .{
+                    relativeOffset(i32, add(0x9, pattern(
+                        cache,
+                        "40 53 48 83 EC 20 48 8B 1D ?? ?? ?? ?? 48 85 DB 74 ?? 48 83 3D ?? ?? ?? ?? 00",
+                    ))),
+                    0x0,
+                }),
                 .snapshot_ring_size = integer("snapshot_ring_size", deref(u32, add(0xC, pattern(
                     cache,
                     "28 48 83 3D ?? ?? ?? ?? 00 75 ?? B9 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B C8 E8",
@@ -243,6 +281,50 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                         "text_manager",
                         ?*const game.TextManager,
                         relativeOffset(i32, add(0x3, pattern(cache, "48 8B 0D ?? ?? ?? ?? 49 8B D0 E8"))),
+                    ),
+                    .game_sequence = proxy("game_sequence", game.GameSequence, .{
+                        relativeOffset(i32, add(0x10, pattern(cache, "07 33 D2 E8 ?? ?? ?? ?? BA 01"))),
+                        0x0,
+                    }),
+                    .game_mode = proxy("game_mode", game.GameMode, .{
+                        add(0x1, relativeOffset(i32, add(-0x5, pattern(cache, "74 2F 8B 05")))),
+                        0x0,
+                    }),
+                    .practice_manager = proxy("practice_manager", game.PracticeManager, .{
+                        relativeOffset(i32, add(-0x8, pattern(cache, "07 C6 80 A9"))),
+                        0x0,
+                    }),
+                    .battle_manager = proxy("battle_manager", game.BattleManager, .{
+                        relativeOffset(i32, add(-0x8, pattern(cache, "85 60 7A"))),
+                        0x0,
+                    }),
+                    .controller_disconnect_handler = proxy(
+                        "controller_disconnect_handler",
+                        game.ControllerDisconnectHandler,
+                        .{
+                            relativeOffset(i32, add(0x7, pattern(cache, "40 15 88 01"))),
+                            0x0,
+                        },
+                    ),
+                    .input_manager = proxy("input_manager", game.InputManager, .{
+                        relativeOffset(i32, add(-0x7, pattern(cache, "75 30 B9 60"))),
+                        0x0,
+                    }),
+                    .character_grid = proxy("character_grid", game.CharacterGrid, .{
+                        relativeOffset(i32, add(0x8, pattern(cache, "AE B0 01 00 00 48 8B"))),
+                        0x0,
+                    }),
+                    .main_menu_deleter = integer(
+                        "main_menu_deleter",
+                        relativeOffset(i32, add(0xE, pattern(cache, "8C 01 0F 00"))),
+                    ),
+                    .side_select_deleter = integer(
+                        "side_select_deleter",
+                        relativeOffset(i32, add(0xE, pattern(cache, "7C 88 11"))),
+                    ),
+                    .character_select_vtable = integer(
+                        "character_select_vtable",
+                        relativeOffset(i32, add(0x7, pattern(cache, "92 34 03 00"))),
                     ),
                 },
                 .functions = .{
@@ -353,6 +435,11 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                         game.GetTextFunction,
                         relativeOffset(i32, add(0xB, pattern(cache, "48 8B 0D ?? ?? ?? ?? 49 8B D0 E8"))),
                     ),
+                    .isCharacterAllowed = functionPointer(
+                        "isCharacterAllowed",
+                        game.IsCharacterAllowedFunction,
+                        pattern(cache, "40 57 48 83 EC 20 8B FA FF"),
+                    ),
                 },
             };
         }
@@ -432,6 +519,21 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     u64,
                     @intFromPtr(&game_hooks.battle_generation),
                 ),
+                .allow_all_characters = pointer(
+                    "allow_all_characters",
+                    bool,
+                    @intFromPtr(&game_hooks.allow_all_characters),
+                ),
+                .game_type = proxy("game_type", game.GameType(.t8), .{
+                    relativeOffset(i32, add(0xB, pattern(cache, "F9 FF 0F 85 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8"))),
+                }),
+                .player_selections = proxy("player_selections", game.PlayerSelections(game_id), .{
+                    relativeOffset(i32, add(0xF, pattern(
+                        cache,
+                        "88 81 88 00 00 00 88 81 A8 00 00 00 48 8B 0D",
+                    ))),
+                    0x0,
+                }),
                 .snapshot_ring_size = integer("snapshot_ring_size", deref(u32, add(0x1, pattern(
                     cache,
                     "B9 ?? ?? ?? ?? 48 8B D8 E8 ?? ?? ?? ?? 48 85 C0 74 ?? 48 8B C8 E8",
@@ -461,6 +563,37 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                         0x0,
                         0x0,
                     }),
+                    .practice_task = proxy("practice_task", game.PracticeTask, .{
+                        relativeOffset(i32, add(0x7, pattern(cache, "45 0F BE F1"))),
+                        0x0,
+                    }),
+                    .pause_menu_pages = proxy("pause_menu_pages", game.PauseMenuPages, .{
+                        add(-0x10, relativeOffset(i32, add(-0x5, pattern(cache, "CF 89 4D DC")))),
+                    }),
+                    .mode_manager = proxy("mode_manager", game.ModeManager, .{
+                        relativeOffset(i32, add(0x1A, pattern(
+                            cache,
+                            "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 48 81 EC ?? 01 00 00 48 8B 1D",
+                        ))),
+                        0x0,
+                    }),
+                    .session_manager = proxy("session_manager", game.SessionManager, .{
+                        relativeOffset(i32, add(-0x6, pattern(cache, "C9 74 0E BA 05"))),
+                        0x0,
+                    }),
+                    .main_menu_controller = proxy("main_menu_controller", game.MainMenuController, .{
+                        relativeOffset(i32, add(0x7, pattern(cache, "A0 00 00 00 48 89 1D"))),
+                        0x98,
+                        0x0,
+                    }),
+                    .preferred_selection = proxy("preferred_selection", game.PreferredSelection, .{
+                        relativeOffset(i32, add(-0xC, pattern(cache, "68 1B 00 00 E9 ?? ?? ?? ?? C3"))),
+                        0x120328,
+                    }),
+                    .quick_select_vtable = integer(
+                        "quick_select_vtable",
+                        relativeOffset(i32, add(-0x6, pattern(cache, "03 33 C0 48 89 83 28 03"))),
+                    ),
                 },
                 .functions = .{
                     .engineTick = functionPointer(
@@ -585,6 +718,14 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                         game.FindTextFunction,
                         relativeOffset(i32, add(-0x38, pattern(cache, "CE 48 8B 90 08"))),
                     ),
+                    .isCharacterAllowed = functionPointer(
+                        "isCharacterAllowed",
+                        game.IsCharacterAllowedFunction,
+                        pattern(
+                            cache,
+                            "48 89 5C 24 10 48 89 74 24 18 55 57 41 56 48 8D 6C 24 F0 48 81 EC 10 01 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 00 8B FA",
+                        ),
+                    ),
                 },
             };
         }
@@ -604,6 +745,9 @@ pub fn Memory(comptime game_id: build_info.Game) type {
             original_view_info: ?*const game.ViewInfo(game_id) = null,
             overridden_view_info: ?*const game.ViewInfo(game_id) = null,
             battle_generation: ?*const u64 = null,
+            allow_all_characters: ?*const bool = null,
+            player_selections: ?*const game.PlayerSelections(game_id) = null,
+            game_type: ?*const game.GameType(game_id) = null,
             snapshot_ring_size: ?usize = null,
             snapshot_size: ?usize = null,
             specific: switch (game_id) {
@@ -612,12 +756,29 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                     character_list: ?*const game.BinaryList = null,
                     stage_list: ?*const game.BinaryList = null,
                     text_manager: ?*const ?*const game.TextManager = null,
+                    game_sequence: ?*const game.GameSequence = null,
+                    game_mode: ?*const game.GameMode = null,
+                    practice_manager: ?*const game.PracticeManager = null,
+                    battle_manager: ?*const game.BattleManager = null,
+                    controller_disconnect_handler: ?*const game.ControllerDisconnectHandler = null,
+                    input_manager: ?*const game.InputManager = null,
+                    character_grid: ?*const game.CharacterGrid = null,
+                    main_menu_deleter: ?usize = null,
+                    side_select_deleter: ?usize = null,
+                    character_select_vtable: ?usize = null,
                 },
                 .t8 => struct {
                     cinematic_controller: ?*const game.CinematicController = null,
                     tick_owner: ?*const game.TickOwner = null,
                     data_table_registry: ?*const ?*const game.DataTableRegistry = null,
                     text_tables: ?*const ?*const game.TextTables = null,
+                    practice_task: ?*const game.PracticeTask = null,
+                    pause_menu_pages: ?*const game.PauseMenuPages = null,
+                    mode_manager: ?*const game.ModeManager = null,
+                    session_manager: ?*const game.SessionManager = null,
+                    main_menu_controller: ?*const game.MainMenuController = null,
+                    preferred_selection: ?*const game.PreferredSelection = null,
+                    quick_select_vtable: ?usize = null,
                 },
             } = .{},
             walls: []const game.Wall(game_id) = &.{},
@@ -658,6 +819,9 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                 .original_view_info = .fromPointer(params.original_view_info),
                 .overridden_view_info = .fromPointer(params.overridden_view_info),
                 .battle_generation = .fromPointer(params.battle_generation),
+                .allow_all_characters = .fromPointer(params.allow_all_characters),
+                .player_selections = .fromPointer(params.player_selections),
+                .game_type = .fromPointer(params.game_type),
                 .snapshot_ring_size = params.snapshot_ring_size,
                 .snapshot_size = params.snapshot_size,
                 .specific = switch (game_id) {
@@ -666,12 +830,29 @@ pub fn Memory(comptime game_id: build_info.Game) type {
                         .character_list = .fromPointer(params.specific.character_list),
                         .stage_list = .fromPointer(params.specific.stage_list),
                         .text_manager = .fromPointer(params.specific.text_manager),
+                        .game_sequence = .fromPointer(params.specific.game_sequence),
+                        .game_mode = .fromPointer(params.specific.game_mode),
+                        .practice_manager = .fromPointer(params.specific.practice_manager),
+                        .battle_manager = .fromPointer(params.specific.battle_manager),
+                        .controller_disconnect_handler = .fromPointer(params.specific.controller_disconnect_handler),
+                        .input_manager = .fromPointer(params.specific.input_manager),
+                        .character_grid = .fromPointer(params.specific.character_grid),
+                        .main_menu_deleter = params.specific.main_menu_deleter,
+                        .side_select_deleter = params.specific.side_select_deleter,
+                        .character_select_vtable = params.specific.character_select_vtable,
                     },
                     .t8 => .{
                         .cinematic_controller = .fromPointer(params.specific.cinematic_controller),
                         .tick_owner = .fromPointer(params.specific.tick_owner),
                         .data_table_registry = .fromPointer(params.specific.data_table_registry),
                         .text_tables = .fromPointer(params.specific.text_tables),
+                        .practice_task = .fromPointer(params.specific.practice_task),
+                        .pause_menu_pages = .fromPointer(params.specific.pause_menu_pages),
+                        .mode_manager = .fromPointer(params.specific.mode_manager),
+                        .session_manager = .fromPointer(params.specific.session_manager),
+                        .main_menu_controller = .fromPointer(params.specific.main_menu_controller),
+                        .preferred_selection = .fromPointer(params.specific.preferred_selection),
+                        .quick_select_vtable = params.specific.quick_select_vtable,
                     },
                 },
                 .walls = makePointerArray(game.Wall(game_id), max_walls, params.walls),

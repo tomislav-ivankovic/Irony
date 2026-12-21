@@ -40,6 +40,8 @@ test {
     _ = @import("sdk/memory/bitfield.zig");
     _ = @import("sdk/memory/boolean.zig");
     _ = @import("sdk/memory/converted_value.zig");
+    _ = @import("sdk/memory/cpp_list.zig");
+    _ = @import("sdk/memory/cpp_vector.zig");
     _ = @import("sdk/memory/hooking.zig");
     _ = @import("sdk/memory/misc.zig");
     _ = @import("sdk/memory/memory_usage_allocator.zig");
@@ -109,6 +111,7 @@ test {
     _ = @import("dll/game/hooks.zig");
     _ = @import("dll/game/input_override.zig");
     _ = @import("dll/game/memory.zig");
+    _ = @import("dll/game/practice_setup.zig");
     _ = @import("dll/game/simulation_override.zig");
     _ = @import("dll/game/snapshots.zig");
     _ = @import("dll/game/types.zig");

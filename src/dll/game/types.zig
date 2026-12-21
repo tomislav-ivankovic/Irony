@@ -1459,6 +1459,290 @@ pub const Snapshot = opaque {};
 // T7
 pub const CharacterVisual = opaque {};
 
+pub const OwnedObjects = sdk.memory.CppVector(OwnedObject);
+
+pub const OwnedObject = extern struct {
+    deleter: usize,
+    object: usize,
+};
+
+// T7: CGameSequence
+pub const GameSequence = sdk.memory.StructWithOffsets(null, &.{
+    field(0x80, "request", GameSequenceRequest, &@fromBackingInt(0)),
+});
+
+// T7
+pub const GameSequenceRequest = enum(u32) {
+    main_menu = 1,
+    _,
+};
+
+// T7
+pub const GameMode = sdk.memory.StructWithOffsets(null, &.{
+    field(0x10, "owned_objects", OwnedObjects, &.empty),
+});
+
+// T7
+pub const MainMenu = sdk.memory.StructWithOffsets(null, &.{
+    field(0x4B4, "cursor_column", u32, &0),
+    field(0x4B8, "cursor_row", u32, &0),
+    field(0x4EC, "selection", MainMenuSelection(.t7), &@fromBackingInt(0)),
+    field(0x4F0, "is_decided", Bool, &.false),
+});
+
+pub fn MainMenuSelection(comptime game_id: build_info.Game) type {
+    return switch (game_id) {
+        .t7 => enum(u32) {
+            practice = 6,
+            _,
+        },
+        .t8 => enum(u32) {
+            practice = 7,
+            _,
+        },
+    };
+}
+
+// T7
+pub const CharacterSelect = sdk.memory.StructWithOffsets(null, &.{
+    field(0x10, "owned_objects", OwnedObjects, &.empty),
+    field(0x80, "character_screen", Pointer(CharacterScreen), &.fromPointer(null)),
+    field(0x88, "stage_screen", Pointer(StageScreen), &.fromPointer(null)),
+});
+
+// T7
+pub const SideSelect = sdk.memory.StructWithOffsets(null, &.{
+    field(0x28, "side", u32, &0),
+    field(0x2C, "is_decided", Bool, &.false),
+});
+
+// T7
+pub const CharacterScreen = sdk.memory.StructWithOffsets(null, &.{
+    field(0x48, "is_loaded", Bool, &.false),
+    field(0x74, "is_decided", Bool, &.false),
+    field(0x4B0, "sides", [2]CharacterScreenSide, &.{ .{}, .{} }),
+});
+
+// T7
+pub const CharacterScreenSide = sdk.memory.StructWithOffsets(0x440, &.{
+    field(0x00, "cursor_column", u32, &0),
+    field(0x04, "cursor_row", u32, &0),
+    field(0x58, "character_id", u32, &0),
+});
+
+// T7
+pub const StageScreen = sdk.memory.StructWithOffsets(null, &.{
+    field(0x188, "stage_id", u32, &0),
+    field(0x218, "is_decided", Bool, &.false),
+    field(0x21D, "is_random", Bool, &.false),
+});
+
+// T7
+pub const CharacterGrid = sdk.memory.StructWithOffsets(null, &.{
+    field(0x40, "rows", sdk.memory.CppVector(sdk.memory.CppVector(u32)), &.empty),
+});
+
+// T7
+pub const PracticeManager = sdk.memory.StructWithOffsets(null, &.{
+    field(0x28, "pause_menu", Pointer(PauseMenu(.t7)), &.fromPointer(null)),
+    field(0xA7, "is_in_match", Bool, &.false),
+});
+
+// T7: CBattleManagerConsole
+pub const BattleManager = sdk.memory.StructWithOffsets(null, &.{
+    field(0x94, "is_battle_ready", Bool, &.false),
+    field(0xB8, "quick_select", Pointer(QuickSelect(.t7)), &.fromPointer(null)),
+});
+
+// T7
+pub const ControllerDisconnectHandler = sdk.memory.StructWithOffsets(null, &.{
+    field(0x0D, "is_pause_requested", Bool, &.false),
+});
+
+// T7
+pub const InputManager = sdk.memory.StructWithOffsets(null, &.{
+    field(0x29C, "menu_extra_held_buttons", MenuButtons, &.{}),
+});
+
+// T7
+pub const MenuButtons = sdk.memory.Bitfield(u32, &.{
+    .{ .name = "start", .backing_value = 0x10 },
+    .{ .name = "decide", .backing_value = 0x1000 },
+    .{ .name = "cancel", .backing_value = 0x2000 },
+});
+
+pub fn PauseMenu(comptime game_id: build_info.Game) type {
+    return switch (game_id) {
+        .t7 => sdk.memory.StructWithOffsets(null, &.{
+            field(0x48, "page", u32, &0),
+            field(0x4C, "item", u32, &0),
+            field(0x71, "is_open", Bool, &.false),
+        }),
+        .t8 => sdk.memory.StructWithOffsets(null, &.{
+            field(0x10, "owned_objects", OwnedObjects, &.empty),
+            field(0x124, "page_to_click", i32, &-1),
+            field(0x128, "page_to_hover", i32, &-1),
+        }),
+    };
+}
+
+// T8
+pub const PauseMenuPage = sdk.memory.StructWithOffsets(0x18, &.{
+    field(0x10, "action", PauseMenuAction, &.end),
+});
+
+// T8
+pub const PauseMenuAction = enum(i16) {
+    end = 0, // Ends the list of pages.
+    quick_select = 0x49,
+    _,
+};
+
+// T8
+pub const PauseMenuPages = [21]PauseMenuPage;
+
+// T8
+pub const PracticeTask = sdk.memory.StructWithOffsets(null, &.{
+    field(0xA8, "pause_menu", Pointer(PauseMenu(.t8)), &.fromPointer(null)),
+    field(0x123, "is_in_match", Bool, &.false),
+    field(0x128, "is_pause_requested", Bool, &.false),
+});
+
+pub fn QuickSelect(comptime game_id: build_info.Game) type {
+    return switch (game_id) {
+        .t7 => sdk.memory.StructWithOffsets(null, &.{
+            field(0x5B8, "is_ready", Bool, &.false),
+            field(0x8DE, "is_player_decided", Bool, &.false),
+            field(0xC56, "is_opponent_decided", Bool, &.false),
+        }),
+        .t8 => sdk.memory.StructWithOffsets(null, &.{
+            field(0x2C, "is_done", Bool, &.false),
+            field(0x150, "sides", [2]QuickSelectSide, &.{ .{}, .{} }),
+            field(0x2D8, "character_roster", sdk.memory.CppVector(i32), &.empty),
+        }),
+    };
+}
+
+// T8
+pub const QuickSelectSide = sdk.memory.StructWithOffsets(0xC0, &.{
+    field(0x38, "player_id", u32, &0),
+    field(0x40, "roster_index", i32, &0),
+    field(0x54, "costume", i32, &0),
+    field(0x58, "preset", i32, &-1),
+    field(0x68, "is_active", Bool, &.false),
+    field(0x6D, "is_decided", Bool, &.false),
+    field(0x74, "character_id", u32, &0),
+    field(0x78, "previous_character_id", u32, &0),
+    field(0x7C, "stage_id", u32, &0),
+});
+
+// T8
+pub const SessionManager = sdk.memory.StructWithOffsets(null, &.{
+    field(0xFC, "return_request", SessionReturnRequest, &@fromBackingInt(0)),
+});
+
+// T8
+pub const SessionReturnRequest = enum(u32) {
+    main_menu = 2,
+    _,
+};
+
+// T8
+pub const MainMenuController = sdk.memory.StructWithOffsets(null, &.{
+    field(0x30, "selection", MainMenuSelection(.t8), &@fromBackingInt(0)),
+    field(0x34, "sub_selection", u32, &0),
+    field(0x38, "is_done", Bool, &.false),
+    field(0x39, "is_decided", Bool, &.false),
+});
+
+pub fn GameType(comptime game_id: build_info.Game) type {
+    return switch (game_id) {
+        .t7 => enum(i32) {
+            offline = -1,
+            _,
+        },
+        .t8 => enum(u32) {
+            offline = 0,
+            _,
+        },
+    };
+}
+
+// T8
+pub const ModeManager = sdk.memory.StructWithOffsets(null, &.{
+    field(0x50, "modes", Modes, &.empty),
+});
+
+// T8
+pub const Modes = sdk.memory.CppList(ModeEntry);
+
+// T8
+pub const ModeEntry = extern struct {
+    mode_id: ModeId,
+    context: Pointer(ModeContext),
+};
+
+// T8
+pub const ModeId = enum(u32) {
+    practice = 0x13D315F5,
+    _,
+};
+
+// T8
+pub const ModeContext = sdk.memory.StructWithOffsets(null, &.{
+    field(0x08, "battle_settings", Pointer(BattleSettings), &.fromPointer(null)),
+});
+
+// T8
+pub const BattleSettings = sdk.memory.StructWithOffsets(null, &.{
+    field(0x10, "players", [2]BattleSettingsPlayer, &.{ .{}, .{} }),
+});
+
+// T8
+pub const BattleSettingsPlayer = sdk.memory.StructWithOffsets(0x84, &.{
+    field(0x00, "character_id", u32, &0),
+});
+
+// T8
+pub const PreferredSelection = extern struct {
+    is_enabled: Bool,
+    use_values: Bool,
+    player_character: u8,
+    player_costume: u8,
+    player_preset: u8,
+    opponent_character: u8,
+    opponent_costume: u8,
+    opponent_preset: u8,
+    stage: u8,
+    player_side: u8,
+    is_side_random: Bool,
+};
+
+pub fn PlayerSelection(comptime game_id: build_info.Game) type {
+    return switch (game_id) {
+        .t7 => sdk.memory.StructWithOffsets(null, &.{
+            field(0x08, "is_human", Bool, &.false),
+            field(0x10, "character_id", u32, &0),
+            field(0x14, "previous_character_id", u32, &0),
+            field(0x18, "stage_id", u32, &0),
+            field(0x68, "player_id", PlayerId, &.player_1),
+            field(0xC0A4, "customization_character_id", u32, &0),
+            field(0xC0A8, "outfit", u32, &0),
+        }),
+        .t8 => sdk.memory.StructWithOffsets(null, &.{
+            field(0x08, "is_human", Bool, &.false),
+            field(0x10, "character_id", u32, &0),
+            field(0x14, "stage_id", u32, &0),
+            field(0x18, "player_id", PlayerId, &.player_1),
+            field(0x19, "is_side_random", Bool, &.false),
+        }),
+    };
+}
+
+pub fn PlayerSelections(comptime game_id: build_info.Game) type {
+    return sdk.memory.CppVector(Pointer(PlayerSelection(game_id)));
+}
+
 // UE: FEngineLoop
 pub const EngineLoop = opaque {};
 
@@ -1539,6 +1823,9 @@ pub fn TearDownBattleFunction(comptime game_id: build_info.Game) type {
 
 // UE5: FD3D12DescriptorCache::SetRenderTargets
 pub const SetRenderTargetsFunction = fn (this: usize, param_1: usize, param_2: u32, param_3: usize) callconv(.c) void;
+
+// Whether a DLC character can be used. T7: The index is the DLC ID (500 and up). T8: The index is the character ID minus 32.
+pub const IsCharacterAllowedFunction = fn (manager: *anyopaque, index: i32) callconv(.c) bool;
 
 // T8
 pub const GetGlobalsMapFunction = fn () callconv(.c) *GlobalsMap;

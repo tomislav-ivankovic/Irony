@@ -223,7 +223,6 @@ test "textKey should ignore letter case" {
     try testing.expectEqual(textKey("TEXT_000_UI_STAGE_015"), textKey("text_000_ui_stage_015"));
 }
 
-
 test "charactersFromMemory and stagesFromMemory should read T7 lists with names and kinds" {
     const CharacterList = extern struct {
         header: game.BinaryList,
