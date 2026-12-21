@@ -16,6 +16,7 @@ pub const Core = struct {
     camera_director: core.CameraDirector,
     save_states: core.SaveStates(.{}),
     simulation: core.Simulation,
+    practice_setup: core.PracticeSetup,
 
     const Self = @This();
 
@@ -31,13 +32,19 @@ pub const Core = struct {
             .camera_director = .{},
             .save_states = core.SaveStates(.{}).init(allocator),
             .simulation = .{},
+            .practice_setup = .{},
         };
     }
 
-    pub fn deinit(self: *Self) void {
+    pub fn deinit(self: *Self, game_memory_maybe: ?*const game.Memory(build_info.game)) void {
+        self.practice_setup.abort(game_memory_maybe);
         self.save_states.deinit();
         self.controller.deinit();
         self.tool_assisted_input.deinit();
+    }
+
+    pub fn afterEngineTick(self: *Self, game_memory: *const game.Memory(build_info.game)) void {
+        self.practice_setup.afterEngineTick(game_memory, captureSource(game_memory));
     }
 
     pub fn beforeGameplayTick(
@@ -113,6 +120,7 @@ pub const Core = struct {
         const source = if (game_memory_maybe) |game_memory| captureSource(game_memory) else null;
         self.save_states.update(game_memory_maybe, source);
         self.simulation.update(source);
+        self.practice_setup.update(game_memory_maybe, source);
         self.camera_director.update(source, camera_override, self.controller.getCurrentFrame());
     }
 

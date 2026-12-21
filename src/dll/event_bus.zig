@@ -143,6 +143,7 @@ pub const EventBus = struct {
         self: *Self,
         io: std.Io,
         host_dx_context: *const dx.HostContext,
+        game_memory_maybe: ?*game.Memory(build_info.game),
     ) void {
         _ = io;
         const dx_context = if (self.managed_dx_context) |*mdxc| block: {
@@ -166,7 +167,7 @@ pub const EventBus = struct {
         std.log.info("Settings loading task joined.", .{});
 
         std.log.debug("De-initializing core...", .{});
-        self.core.deinit();
+        self.core.deinit(game_memory_maybe);
         std.log.info("Core de-initialized.", .{});
 
         std.log.debug("De-initializing UI context...", .{});
@@ -206,9 +207,8 @@ pub const EventBus = struct {
     }
 
     pub fn afterEngineTick(self: *Self, io: std.Io, game_memory: *game.Memory(build_info.game)) void {
-        _ = self;
         _ = io;
-        _ = game_memory;
+        self.core.afterEngineTick(game_memory);
     }
 
     pub fn beforeGameplayTick(

@@ -408,7 +408,8 @@ pub fn main() void {
                 .shutting_down => {
                     std.log.info("De-initializing event bus...", .{});
                     if (event_bus) |*bus| {
-                        bus.deinit(io, host_context);
+                        const game_memory = memory_search_task.peek();
+                        bus.deinit(io, host_context, game_memory);
                         event_bus = null;
                         std.log.info("Event bus de-initialized.", .{});
                     } else {

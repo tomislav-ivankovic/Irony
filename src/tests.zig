@@ -98,6 +98,7 @@ test {
     _ = @import("dll/core/hit_detector.zig");
     _ = @import("dll/core/move_detector.zig");
     _ = @import("dll/core/move_measurer.zig");
+    _ = @import("dll/core/practice_setup.zig");
     _ = @import("dll/core/save_states.zig");
     _ = @import("dll/core/simulation.zig");
     _ = @import("dll/core/tai_recording_coordinator.zig");
