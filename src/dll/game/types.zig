@@ -1512,7 +1512,7 @@ pub const CharacterSelect = sdk.memory.StructWithOffsets(null, &.{
 
 // T7
 pub const SideSelect = sdk.memory.StructWithOffsets(null, &.{
-    field(0x28, "side", u32, &0),
+    field(0x28, "side", SelectionSide(.t7), &.player_1),
     field(0x2C, "is_decided", Bool, &.false),
 });
 
@@ -1608,6 +1608,18 @@ pub const PracticeTask = sdk.memory.StructWithOffsets(null, &.{
     field(0x128, "is_pause_requested", Bool, &.false),
 });
 
+pub fn SelectionSide(comptime game_id: build_info.Game) type {
+    const Int = switch (game_id) {
+        .t7 => u32,
+        .t8 => u8,
+    };
+    return enum(Int) {
+        player_1 = 0,
+        player_2 = 1,
+        _,
+    };
+}
+
 pub fn QuickSelect(comptime game_id: build_info.Game) type {
     return switch (game_id) {
         .t7 => sdk.memory.StructWithOffsets(null, &.{
@@ -1625,7 +1637,8 @@ pub fn QuickSelect(comptime game_id: build_info.Game) type {
 
 // T8
 pub const QuickSelectSide = sdk.memory.StructWithOffsets(0xC0, &.{
-    field(0x38, "player_id", u32, &0),
+    field(0x38, "player_id", SelectionSide(.t8), &.player_1),
+    field(0x39, "previous_player_id", SelectionSide(.t8), &.player_1),
     field(0x40, "roster_index", i32, &0),
     field(0x54, "costume", i32, &0),
     field(0x58, "preset", i32, &-1),
@@ -1714,7 +1727,7 @@ pub const PreferredSelection = extern struct {
     opponent_costume: u8,
     opponent_preset: u8,
     stage: u8,
-    player_side: u8,
+    player_side: SelectionSide(.t8),
     is_side_random: Bool,
 };
 
@@ -1725,7 +1738,7 @@ pub fn PlayerSelection(comptime game_id: build_info.Game) type {
             field(0x10, "character_id", u32, &0),
             field(0x14, "previous_character_id", u32, &0),
             field(0x18, "stage_id", u32, &0),
-            field(0x68, "player_id", PlayerId, &.player_1),
+            field(0x68, "player_id", SelectionSide(.t7), &.player_1),
             field(0xC0A4, "customization_character_id", u32, &0),
             field(0xC0A8, "outfit", u32, &0),
         }),
@@ -1733,7 +1746,7 @@ pub fn PlayerSelection(comptime game_id: build_info.Game) type {
             field(0x08, "is_human", Bool, &.false),
             field(0x10, "character_id", u32, &0),
             field(0x14, "stage_id", u32, &0),
-            field(0x18, "player_id", PlayerId, &.player_1),
+            field(0x18, "player_id", SelectionSide(.t8), &.player_1),
             field(0x19, "is_side_random", Bool, &.false),
         }),
     };

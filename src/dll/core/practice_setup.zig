@@ -189,7 +189,7 @@ test "should start the setup only when not in an online mode" {
     try testing.expectEqual(true, setup.is_allowed);
     const running = setup.running orelse return error.TestUnexpectedResult;
     try testing.expectEqual(.request_main_menu, std.meta.activeTag(running.step));
-    try testing.expectEqual(game.PlayerId.player_2, running.target.side);
+    try testing.expectEqual(.player_2, running.target.side);
     try testing.expectEqual(1, running.target.character_id);
     try testing.expectEqual(2, running.target.opponent_character_id);
     try testing.expectEqual(3, running.target.stage_id);

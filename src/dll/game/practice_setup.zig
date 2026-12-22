@@ -12,10 +12,36 @@ const quick_select_menu_page = 0;
 const quick_select_menu_item = 9;
 
 pub const PracticeSetupTarget = struct {
-    side: game.PlayerId,
+    side: Side,
     character_id: u32,
     opponent_character_id: u32,
     stage_id: u32,
+
+    pub const Side = enum {
+        player_1,
+        player_2,
+
+        pub fn getOther(self: @This()) @This() {
+            return switch (self) {
+                .player_1 => .player_2,
+                .player_2 => .player_1,
+            };
+        }
+
+        pub fn getIndex(self: @This()) usize {
+            return switch (self) {
+                .player_1 => 0,
+                .player_2 => 1,
+            };
+        }
+
+        pub fn toGame(self: @This(), comptime game_id: build_info.Game) game.SelectionSide(game_id) {
+            return switch (self) {
+                .player_1 => .player_1,
+                .player_2 => .player_2,
+            };
+        }
+    };
 };
 
 pub const PracticeSetupLocation = enum {
@@ -275,7 +301,7 @@ pub const PracticeSetup = struct {
                 const character_select = findT7CharacterSelect(game_memory) orelse return null;
                 const address = findOwnedObject(&character_select.owned_objects, specific.side_select_deleter, null);
                 const side_select = objectAt(game.SideSelect, address orelse return null) orelse return null;
-                side_select.side = @backingInt(self.target.side);
+                side_select.side = self.target.side.toGame(.t7);
                 side_select.is_decided = .true;
                 return .select_characters;
             },
@@ -293,7 +319,7 @@ pub const PracticeSetup = struct {
                     );
                     return error.NotFound;
                 };
-                const player_index = @backingInt(self.target.side);
+                const player_index = self.target.side.getIndex();
                 const player_side = &screen.sides[player_index];
                 if (player_side.character_id != placeholder_character_id) {
                     player_side.cursor_column = cell.column;
@@ -313,7 +339,7 @@ pub const PracticeSetup = struct {
                 const player = findPlayerSelection(.t7, game_memory, .human) orelse return null;
                 const opponent = findPlayerSelection(.t7, game_memory, .cpu) orelse return null;
                 setT7PlayerSelection(player, self.target.side, self.target.character_id);
-                setT7PlayerSelection(opponent, getOtherSide(self.target.side), self.target.opponent_character_id);
+                setT7PlayerSelection(opponent, self.target.side.getOther(), self.target.opponent_character_id);
                 if (game_memory.allow_all_characters.toMutablePointer()) |allow| {
                     allow.* = true;
                 }
@@ -360,7 +386,7 @@ pub const PracticeSetup = struct {
                 const player = findPlayerSelection(.t7, game_memory, .human) orelse return null;
                 const opponent = findPlayerSelection(.t7, game_memory, .cpu) orelse return null;
                 setT7PlayerSelection(player, self.target.side, self.target.character_id);
-                setT7PlayerSelection(opponent, getOtherSide(self.target.side), self.target.opponent_character_id);
+                setT7PlayerSelection(opponent, self.target.side.getOther(), self.target.opponent_character_id);
                 if (game_memory.allow_all_characters.toMutablePointer()) |allow| {
                     allow.* = true;
                 }
@@ -397,10 +423,7 @@ pub const PracticeSetup = struct {
                 }
                 const preferred = specific.preferred_selection.toMutablePointer() orelse return null;
                 const saved = preferred.*;
-                const opponent_placeholder = switch (self.target.character_id == self.target.opponent_character_id) {
-                    true => placeholder_character_id,
-                    false => placeholder_opponent_character_id,
-                };
+                const opponent_placeholder = self.getOpponentPlaceholder(game_memory);
                 preferred.* = .{
                     .is_enabled = .true,
                     .use_values = .true,
@@ -411,7 +434,7 @@ pub const PracticeSetup = struct {
                     .opponent_costume = 0,
                     .opponent_preset = 0xFF,
                     .stage = @truncate(self.target.stage_id),
-                    .player_side = @backingInt(self.target.side),
+                    .player_side = self.target.side.toGame(.t8),
                     .is_side_random = .false,
                 };
                 controller.selection = .practice;
@@ -463,7 +486,7 @@ pub const PracticeSetup = struct {
                 side.costume = 0;
                 side.preset = -1;
                 side.stage_id = self.target.stage_id;
-                side.player_id = @backingInt(self.target.side);
+                side.player_id = self.target.side.toGame(.t8);
                 if (findPlayerSelection(.t8, game_memory, .human)) |player| {
                     player.is_side_random = .false;
                 }
@@ -474,7 +497,7 @@ pub const PracticeSetup = struct {
                 const screen = findT8QuickSelect(game_memory) orelse return null;
                 const side = &screen.sides[1];
                 side.is_active = .true;
-                const is_followed = followRosterIndex(screen, side, placeholder_character_id) catch |err| {
+                const is_followed = followRosterIndex(screen, side, self.getOpponentPlaceholder(game_memory)) catch |err| {
                     sdk.misc.error_context.append("Failed to select the opponent's placeholder character.", .{});
                     return err;
                 };
@@ -508,12 +531,10 @@ pub const PracticeSetup = struct {
                 return .{ .wait_for_practice = .{ .saved_preferred_selection = null } };
             },
             .wait_for_practice => |*payload| {
-                if (payload.saved_preferred_selection != null) {
-                    if (findT8PracticeBattleSettings(game_memory)) |settings| {
-                        const player_index = @backingInt(self.target.side);
-                        settings.players[player_index].character_id = self.target.character_id;
-                        settings.players[1 - player_index].character_id = self.target.opponent_character_id;
-                    }
+                if (findT8PracticeBattleSettings(game_memory)) |settings| {
+                    const player_index = self.target.side.getIndex();
+                    settings.players[player_index].character_id = self.target.character_id;
+                    settings.players[1 - player_index].character_id = self.target.opponent_character_id;
                 }
                 if (!isInMatch(.t8, game_memory)) {
                     payload.has_left_match = true;
@@ -557,6 +578,19 @@ pub const PracticeSetup = struct {
         return (self.step_ticks - 1) % retry_ticks == 0;
     }
 
+    fn getOpponentPlaceholder(self: *const Self, game_memory: *const game.Memory(.t8)) u32 {
+        if (self.target.character_id != self.target.opponent_character_id) {
+            return placeholder_opponent_character_id;
+        }
+        const character = game_memory.catalog.findCharacter(self.target.character_id) orelse {
+            return placeholder_opponent_character_id;
+        };
+        return switch (character.kind) {
+            .regular => placeholder_character_id,
+            .special => placeholder_opponent_character_id,
+        };
+    }
+
     const PlayerKind = enum { human, cpu };
 
     fn findPlayerSelection(
@@ -581,10 +615,10 @@ pub const PracticeSetup = struct {
 
     fn setT7PlayerSelection(
         selection: *game.PlayerSelection(.t7),
-        player_id: game.PlayerId,
+        side: PracticeSetupTarget.Side,
         character_id: u32,
     ) void {
-        selection.player_id = player_id;
+        selection.player_id = side.toGame(.t7);
         selection.character_id = character_id;
         selection.previous_character_id = character_id;
         selection.customization_character_id = character_id;
@@ -646,13 +680,6 @@ pub const PracticeSetup = struct {
         return objectAt(game.QuickSelect(.t8), address);
     }
 };
-
-fn getOtherSide(side: game.PlayerId) game.PlayerId {
-    return switch (side) {
-        .player_1 => .player_2,
-        else => .player_1,
-    };
-}
 
 fn objectAt(comptime Type: type, address: usize) ?*Type {
     const pointer = sdk.memory.Pointer(Type){ .address = address };
@@ -1059,10 +1086,10 @@ test "T7 stage step should replace the placeholder characters after the characte
     character_select.character_screen = .fromPointer(null);
     try testing.expectEqual(.in_progress, try setup.update(.t7, &memory));
     try testing.expectEqual(5, player.character_id);
-    try testing.expectEqual(game.PlayerId.player_2, player.player_id);
+    try testing.expectEqual(.player_2, player.player_id);
     try testing.expectEqual(5, player.customization_character_id);
     try testing.expectEqual(7, opponent.character_id);
-    try testing.expectEqual(game.PlayerId.player_1, opponent.player_id);
+    try testing.expectEqual(.player_1, opponent.player_id);
     try testing.expectEqual(7, opponent.customization_character_id);
     try testing.expectEqual(.false, stage_screen.is_random);
     try testing.expectEqual(3, stage_screen.stage_id);
@@ -1090,18 +1117,18 @@ test "T7 quick select should write the characters and sides into the player sele
     };
 
     try testing.expectEqual(.in_progress, try setup.update(.t7, &memory));
-    try testing.expectEqual(game.PlayerId.player_1, player.player_id);
+    try testing.expectEqual(.player_1, player.player_id);
     try testing.expectEqual(5, player.character_id);
     try testing.expectEqual(5, player.customization_character_id);
     try testing.expectEqual(0, player.outfit);
-    try testing.expectEqual(game.PlayerId.player_2, opponent.player_id);
+    try testing.expectEqual(.player_2, opponent.player_id);
     try testing.expectEqual(7, opponent.character_id);
     try testing.expectEqual(.true, screen.is_player_decided);
     try testing.expectEqual(.true, screen.is_opponent_decided);
 }
 
-test "T8 quick select should decide the placeholder on both sides only after it followed the roster index" {
-    const roster = [_]i32{ 12, 0, 21 };
+test "T8 quick select should decide the placeholders on both sides only after they followed the roster index" {
+    const roster = [_]i32{ 12, 0, 21, 1 };
     var screen = game.QuickSelect(.t8){};
     screen.character_roster = .fromSlice(&roster);
     screen.sides[0].is_active = .true;
@@ -1126,19 +1153,102 @@ test "T8 quick select should decide the placeholder on both sides only after it 
     screen.sides[0].character_id = 0;
     try testing.expectEqual(.in_progress, try setup.update(.t8, &memory));
     try testing.expectEqual(3, screen.sides[0].stage_id);
-    try testing.expectEqual(1, screen.sides[0].player_id);
+    try testing.expectEqual(.player_2, screen.sides[0].player_id);
     try testing.expectEqual(.true, screen.sides[0].is_decided);
     try testing.expectEqual(.select_opponent, std.meta.activeTag(setup.step));
 
-    // The character of the opponent side reads as the placeholder before it follows the roster index.
     try testing.expectEqual(.in_progress, try setup.update(.t8, &memory));
     try testing.expectEqual(.true, screen.sides[1].is_active);
-    try testing.expectEqual(1, screen.sides[1].roster_index);
+    try testing.expectEqual(3, screen.sides[1].roster_index);
     try testing.expectEqual(.false, screen.sides[1].is_decided);
 
+    screen.sides[1].character_id = 1;
     try testing.expectEqual(.in_progress, try setup.update(.t8, &memory));
     try testing.expectEqual(.true, screen.sides[1].is_decided);
     try testing.expectEqual(.replace_characters, std.meta.activeTag(setup.step));
+}
+
+test "T8 quick select should keep the previous side so the screen notices the side change" {
+    const roster = [_]i32{ 12, 0, 21, 1 };
+    var screen = game.QuickSelect(.t8){};
+    screen.character_roster = .fromSlice(&roster);
+    screen.sides[0].is_active = .true;
+    screen.sides[0].roster_index = 1;
+    screen.sides[0].character_id = 0;
+    screen.sides[0].player_id = .player_2;
+    screen.sides[0].previous_player_id = .player_2;
+    const vtable: *usize = @ptrCast(@alignCast(&screen));
+    vtable.* = 0x40;
+    const entries = [_]game.OwnedObject{.{ .deleter = 0x10, .object = @intFromPtr(&screen) }};
+    const pause_menu = game.PauseMenu(.t8){ .owned_objects = .fromSlice(&entries) };
+    const task = game.PracticeTask{ .pause_menu = .fromPointer(&pause_menu) };
+    const memory = game.Memory(.t8).testingInit(.{
+        .specific = .{ .practice_task = &task, .quick_select_vtable = 0x40 },
+    });
+    var setup = PracticeSetup{
+        .target = .{ .side = .player_1, .character_id = 30, .opponent_character_id = 31, .stage_id = 3 },
+        .step = .select_player,
+    };
+
+    try testing.expectEqual(.in_progress, try setup.update(.t8, &memory));
+    try testing.expectEqual(.player_1, screen.sides[0].player_id);
+    try testing.expectEqual(.player_2, screen.sides[0].previous_player_id);
+}
+
+test "T8 quick select should use the same placeholder on both sides for a mirror match of a regular character" {
+    const roster = [_]i32{ 12, 0, 21, 1 };
+    var screen = game.QuickSelect(.t8){};
+    screen.character_roster = .fromSlice(&roster);
+    const vtable: *usize = @ptrCast(@alignCast(&screen));
+    vtable.* = 0x40;
+    const entries = [_]game.OwnedObject{.{ .deleter = 0x10, .object = @intFromPtr(&screen) }};
+    const pause_menu = game.PauseMenu(.t8){ .owned_objects = .fromSlice(&entries) };
+    const task = game.PracticeTask{ .pause_menu = .fromPointer(&pause_menu) };
+    var characters = game.Catalog.Entities.empty;
+    try characters.append(.{ .id = 30, .name = .fromSliceTrimmed("CHARACTER 1"), .kind = .regular });
+    const memory = game.Memory(.t8).testingInit(.{
+        .specific = .{ .practice_task = &task, .quick_select_vtable = 0x40 },
+        .catalog = .{ .characters = characters },
+    });
+    var setup = PracticeSetup{
+        .target = .{ .side = .player_1, .character_id = 30, .opponent_character_id = 30, .stage_id = 3 },
+        .step = .select_opponent,
+    };
+
+    try testing.expectEqual(.in_progress, try setup.update(.t8, &memory));
+    try testing.expectEqual(1, screen.sides[1].roster_index);
+}
+
+test "T8 quick select should use different placeholders for a mirror match of a special or unknown character" {
+    const roster = [_]i32{ 12, 0, 21, 1 };
+    var screen = game.QuickSelect(.t8){};
+    screen.character_roster = .fromSlice(&roster);
+    const vtable: *usize = @ptrCast(@alignCast(&screen));
+    vtable.* = 0x40;
+    const entries = [_]game.OwnedObject{.{ .deleter = 0x10, .object = @intFromPtr(&screen) }};
+    const pause_menu = game.PauseMenu(.t8){ .owned_objects = .fromSlice(&entries) };
+    const task = game.PracticeTask{ .pause_menu = .fromPointer(&pause_menu) };
+    var characters = game.Catalog.Entities.empty;
+    try characters.append(.{ .id = 30, .name = .fromSliceTrimmed("CHARACTER 1"), .kind = .special });
+    const memory = game.Memory(.t8).testingInit(.{
+        .specific = .{ .practice_task = &task, .quick_select_vtable = 0x40 },
+        .catalog = .{ .characters = characters },
+    });
+    var special_setup = PracticeSetup{
+        .target = .{ .side = .player_1, .character_id = 30, .opponent_character_id = 30, .stage_id = 3 },
+        .step = .select_opponent,
+    };
+    var unknown_setup = PracticeSetup{
+        .target = .{ .side = .player_1, .character_id = 31, .opponent_character_id = 31, .stage_id = 3 },
+        .step = .select_opponent,
+    };
+
+    try testing.expectEqual(.in_progress, try special_setup.update(.t8, &memory));
+    try testing.expectEqual(3, screen.sides[1].roster_index);
+
+    screen.sides[1].roster_index = 0;
+    try testing.expectEqual(.in_progress, try unknown_setup.update(.t8, &memory));
+    try testing.expectEqual(3, screen.sides[1].roster_index);
 }
 
 test "T8 quick select should fail when the placeholder is not on the roster" {
@@ -1270,7 +1380,7 @@ test "T8 quick select should fail when the screen closed before the placeholders
     try testing.expectError(error.MissedWindow, setup.update(.t8, &memory));
 }
 
-test "T8 main menu route should write the real characters into the practice battle settings while waiting" {
+test "T8 setup should write the real characters into the practice battle settings while waiting" {
     var settings = game.BattleSettings{};
     settings.players[0].character_id = 6;
     settings.players[1].character_id = 7;
@@ -1301,29 +1411,6 @@ test "T8 main menu route should write the real characters into the practice batt
     try testing.expectEqual(40, settings.players[1].character_id);
 }
 
-test "T8 quick select route should not write the battle settings while waiting" {
-    var settings = game.BattleSettings{};
-    var context = game.ModeContext{ .battle_settings = .fromPointer(&settings) };
-    var head = game.Modes.Node{ .next = 0, .previous = 0, .value = .{ .mode_id = @fromBackingInt(0), .context = .fromPointer(null) } };
-    var practice = game.Modes.Node{
-        .next = 0,
-        .previous = 0,
-        .value = .{ .mode_id = .practice, .context = .fromPointer(&context) },
-    };
-    head.next = @intFromPtr(&practice);
-    practice.next = @intFromPtr(&head);
-    const manager = game.ModeManager{ .modes = .{ .head = @intFromPtr(&head), .len = 1 } };
-    const memory = game.Memory(.t8).testingInit(.{ .specific = .{ .mode_manager = &manager } });
-    var setup = PracticeSetup{
-        .target = .{ .side = .player_2, .character_id = 40, .opponent_character_id = 41, .stage_id = 3 },
-        .step = .{ .wait_for_practice = .{ .saved_preferred_selection = null } },
-    };
-
-    try testing.expectEqual(.in_progress, try setup.update(.t8, &memory));
-    try testing.expectEqual(0, settings.players[0].character_id);
-    try testing.expectEqual(0, settings.players[1].character_id);
-}
-
 test "T8 main menu route should allow all characters from choosing practice until finish" {
     var controller = game.MainMenuController{};
     var preferred = std.mem.zeroes(game.PreferredSelection);
@@ -1344,11 +1431,14 @@ test "T8 main menu route should allow all characters from choosing practice unti
     try testing.expectEqual(false, allow_all_characters);
 }
 
-test "T8 main menu route should use the same placeholder on both sides for a mirror match" {
+test "T8 main menu route should use the same placeholder on both sides for a mirror match of a regular character" {
     var controller = game.MainMenuController{};
     var preferred = std.mem.zeroes(game.PreferredSelection);
+    var characters = game.Catalog.Entities.empty;
+    try characters.append(.{ .id = 40, .name = .fromSliceTrimmed("CHARACTER 1"), .kind = .regular });
     const memory = game.Memory(.t8).testingInit(.{
         .specific = .{ .main_menu_controller = &controller, .preferred_selection = &preferred },
+        .catalog = .{ .characters = characters },
     });
     var setup = PracticeSetup{
         .target = .{ .side = .player_1, .character_id = 40, .opponent_character_id = 40, .stage_id = 3 },
@@ -1358,6 +1448,25 @@ test "T8 main menu route should use the same placeholder on both sides for a mir
     try testing.expectEqual(.in_progress, try setup.update(.t8, &memory));
     try testing.expectEqual(0, preferred.player_character);
     try testing.expectEqual(0, preferred.opponent_character);
+}
+
+test "T8 main menu route should use different placeholders for a mirror match of a special character" {
+    var controller = game.MainMenuController{};
+    var preferred = std.mem.zeroes(game.PreferredSelection);
+    var characters = game.Catalog.Entities.empty;
+    try characters.append(.{ .id = 40, .name = .fromSliceTrimmed("CHARACTER 1"), .kind = .special });
+    const memory = game.Memory(.t8).testingInit(.{
+        .specific = .{ .main_menu_controller = &controller, .preferred_selection = &preferred },
+        .catalog = .{ .characters = characters },
+    });
+    var setup = PracticeSetup{
+        .target = .{ .side = .player_1, .character_id = 40, .opponent_character_id = 40, .stage_id = 3 },
+        .step = .{ .choose_practice = .{ .previous_game_mode = 0 } },
+    };
+
+    try testing.expectEqual(.in_progress, try setup.update(.t8, &memory));
+    try testing.expectEqual(0, preferred.player_character);
+    try testing.expectEqual(1, preferred.opponent_character);
 }
 
 test "T8 setup should restore the preferred selection after entering practice from the main menu" {
@@ -1372,7 +1481,7 @@ test "T8 setup should restore the preferred selection after entering practice fr
         .opponent_costume = 3,
         .opponent_preset = 4,
         .stage = 13,
-        .player_side = 1,
+        .player_side = .player_2,
         .is_side_random = .true,
     };
     var session_manager = game.SessionManager{};
@@ -1402,7 +1511,7 @@ test "T8 setup should restore the preferred selection after entering practice fr
         .opponent_costume = 0,
         .opponent_preset = 0xFF,
         .stage = 3,
-        .player_side = 1,
+        .player_side = .player_2,
         .is_side_random = .false,
     }, preferred);
 
@@ -1421,7 +1530,7 @@ test "T8 setup should restore the preferred selection after entering practice fr
         .opponent_costume = 3,
         .opponent_preset = 4,
         .stage = 13,
-        .player_side = 1,
+        .player_side = .player_2,
         .is_side_random = .true,
     }, preferred);
 }
