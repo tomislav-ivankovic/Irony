@@ -16,6 +16,7 @@ pub const Windows = struct {
         tai,
         save_states,
         simulation,
+        practice_setup,
         match_bar,
         views,
         details,
@@ -31,6 +32,7 @@ pub const Windows = struct {
                 .tai => "Tool Assisted Input",
                 .save_states => "Save States",
                 .simulation => "Simulation",
+                .practice_setup => "Practice Setup",
                 .details => "Details",
                 .match_bar => "Match Bar",
                 .views => "Views",
@@ -51,6 +53,10 @@ pub const Windows = struct {
                 .tai => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_T, .label = "Ctrl + T" },
                 .save_states => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_B, .label = "Ctrl + B" },
                 .simulation => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_G, .label = "Ctrl + G" },
+                .practice_setup => .{
+                    .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_P,
+                    .label = "Ctrl + Alt + P",
+                },
                 .match_bar => .{ .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_M, .label = "Ctrl + M" },
                 .views => .{
                     .key_chord = imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Alt | imgui.ImGuiKey_V,
@@ -114,6 +120,7 @@ pub const Windows = struct {
         self.drawMenuItem(.tai);
         self.drawMenuItem(.save_states);
         self.drawMenuItem(.simulation);
+        self.drawMenuItem(.practice_setup);
         imgui.igSeparator();
         self.drawMenuItem(.match_bar);
         self.drawMenuItem(.views);
@@ -175,6 +182,7 @@ pub const Windows = struct {
         ui_settings: *ui.Settings,
         ui_tai: *ui.Tai,
         simulation_controls: *ui.SimulationControls,
+        ui_practice_setup: *ui.PracticeSetup,
         logs: *ui.Logs,
         settings: *model.Settings,
         controller: *core.Controller,
@@ -182,6 +190,7 @@ pub const Windows = struct {
         tai_coordinator: *core.TaiRecordingCoordinator,
         save_states: *core.SaveStates(.{}),
         simulation: *core.Simulation,
+        practice_setup: *core.PracticeSetup,
         game_memory: *const game.Memory(build_info.game),
     ) void {
         self.drawWindow(
@@ -207,6 +216,12 @@ pub const Windows = struct {
             .{ .min_size = .{ .x = 0, .y = 0 }, .flags = imgui.ImGuiWindowFlags_AlwaysAutoResize },
             ui.SimulationControls.draw,
             .{ simulation_controls, simulation },
+        );
+        self.drawWindow(
+            .practice_setup,
+            .{ .min_size = .{ .x = 0, .y = 0 }, .flags = imgui.ImGuiWindowFlags_AlwaysAutoResize },
+            ui.PracticeSetup.draw,
+            .{ ui_practice_setup, practice_setup, &game_memory.catalog, controller.getCurrentFrame() },
         );
         self.drawWindow(
             .details,
@@ -338,6 +353,7 @@ test "should draw only the windows that are open" {
         var ui_settings: ui.Settings = undefined;
         var ui_tai: ui.Tai = undefined;
         var simulation_controls: ui.SimulationControls = .{};
+        var ui_practice_setup: ui.PracticeSetup = .{};
         var logs: ui.Logs = .{};
         var settings: model.Settings = .{};
         var controller: core.Controller = undefined;
@@ -345,6 +361,7 @@ test "should draw only the windows that are open" {
         var tai_coordinator: core.TaiRecordingCoordinator = .{};
         var save_states: core.SaveStates(.{}) = undefined;
         var simulation: core.Simulation = .{};
+        var practice_setup: core.PracticeSetup = .{};
         const game_memory = std.mem.zeroes(game.Memory(build_info.game));
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -358,6 +375,7 @@ test "should draw only the windows that are open" {
                 &ui_settings,
                 &ui_tai,
                 &simulation_controls,
+                &ui_practice_setup,
                 &logs,
                 &settings,
                 &controller,
@@ -365,6 +383,7 @@ test "should draw only the windows that are open" {
                 &tai_coordinator,
                 &save_states,
                 &simulation,
+                &practice_setup,
                 &game_memory,
             );
         }
@@ -422,6 +441,7 @@ test "should close the window when its close button is clicked" {
         var ui_settings: ui.Settings = undefined;
         var ui_tai: ui.Tai = undefined;
         var simulation_controls: ui.SimulationControls = .{};
+        var ui_practice_setup: ui.PracticeSetup = .{};
         var logs: ui.Logs = .{};
         var settings: model.Settings = .{};
         var controller: core.Controller = undefined;
@@ -429,6 +449,7 @@ test "should close the window when its close button is clicked" {
         var tai_coordinator: core.TaiRecordingCoordinator = .{};
         var save_states: core.SaveStates(.{}) = undefined;
         var simulation: core.Simulation = .{};
+        var practice_setup: core.PracticeSetup = .{};
         const game_memory = std.mem.zeroes(game.Memory(build_info.game));
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -442,6 +463,7 @@ test "should close the window when its close button is clicked" {
                 &ui_settings,
                 &ui_tai,
                 &simulation_controls,
+                &ui_practice_setup,
                 &logs,
                 &settings,
                 &controller,
@@ -449,6 +471,7 @@ test "should close the window when its close button is clicked" {
                 &tai_coordinator,
                 &save_states,
                 &simulation,
+                &practice_setup,
                 &game_memory,
             );
         }
@@ -491,6 +514,7 @@ test "should keep match bar and playback window heights fixed to their content w
         var ui_settings: ui.Settings = undefined;
         var ui_tai: ui.Tai = undefined;
         var simulation_controls: ui.SimulationControls = .{};
+        var ui_practice_setup: ui.PracticeSetup = .{};
         var logs: ui.Logs = .{};
         var settings: model.Settings = .{};
         var controller: core.Controller = undefined;
@@ -498,6 +522,7 @@ test "should keep match bar and playback window heights fixed to their content w
         var tai_coordinator: core.TaiRecordingCoordinator = .{};
         var save_states: core.SaveStates(.{}) = undefined;
         var simulation: core.Simulation = .{};
+        var practice_setup: core.PracticeSetup = .{};
         const game_memory = std.mem.zeroes(game.Memory(build_info.game));
         var match_bar_size: imgui.ImVec2 = .{};
         var playback_size: imgui.ImVec2 = .{};
@@ -515,6 +540,7 @@ test "should keep match bar and playback window heights fixed to their content w
                 &ui_settings,
                 &ui_tai,
                 &simulation_controls,
+                &ui_practice_setup,
                 &logs,
                 &settings,
                 &controller,
@@ -522,6 +548,7 @@ test "should keep match bar and playback window heights fixed to their content w
                 &tai_coordinator,
                 &save_states,
                 &simulation,
+                &practice_setup,
                 &game_memory,
             );
             _ = imgui.igBegin("Match Bar", null, 0);

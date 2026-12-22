@@ -33,6 +33,7 @@ pub const drawMessageWindow = @import("message_window.zig").drawMessageWindow;
 pub const NavigationLayout = @import("navigation_layout.zig").NavigationLayout;
 pub const PlaybackControlsConfig = @import("playback_controls.zig").PlaybackControlsConfig;
 pub const PlaybackControls = @import("playback_controls.zig").PlaybackControls;
+pub const PracticeSetup = @import("practice_setup.zig").PracticeSetup;
 pub const QuadrantLayout = @import("quadrant_layout.zig").QuadrantLayout;
 pub const drawStage = @import("stage.zig").drawStage;
 pub const Tai = @import("tai.zig").Tai;

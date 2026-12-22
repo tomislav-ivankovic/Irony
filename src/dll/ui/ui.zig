@@ -22,6 +22,7 @@ pub const Ui = struct {
     settings: ui.Settings,
     tai: ui.Tai,
     simulation_controls: ui.SimulationControls,
+    practice_setup: ui.PracticeSetup,
     logs: ui.Logs,
     free_look_camera: ui.FreeLookCamera,
 
@@ -41,6 +42,7 @@ pub const Ui = struct {
             .settings = .init(allocator),
             .tai = .init(allocator),
             .simulation_controls = .{},
+            .practice_setup = .{},
             .logs = .{},
             .free_look_camera = .{},
         };
@@ -84,6 +86,7 @@ pub const Ui = struct {
         tai_coordinator: *core.TaiRecordingCoordinator,
         save_states: *core.SaveStates(.{}),
         simulation: *core.Simulation,
+        practice_setup: *core.PracticeSetup,
         latest_version: ui.LatestVersion,
         memory_usage: usize,
     ) void {
@@ -173,6 +176,7 @@ pub const Ui = struct {
             &self.settings,
             &self.tai,
             &self.simulation_controls,
+            &self.practice_setup,
             &self.logs,
             settings,
             controller,
@@ -180,6 +184,7 @@ pub const Ui = struct {
             tai_coordinator,
             save_states,
             simulation,
+            practice_setup,
             game_memory,
         );
         self.playback_controls.drawDialogs(controller);

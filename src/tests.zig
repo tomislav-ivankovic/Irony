@@ -164,6 +164,7 @@ test {
     _ = @import("dll/ui/message_window.zig");
     _ = @import("dll/ui/navigation_layout.zig");
     _ = @import("dll/ui/playback_controls.zig");
+    _ = @import("dll/ui/practice_setup.zig");
     _ = @import("dll/ui/projectiles.zig");
     _ = @import("dll/ui/quadrant_layout.zig");
     _ = @import("dll/ui/save_states.zig");
