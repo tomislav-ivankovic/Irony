@@ -14,6 +14,7 @@ pub const PracticeSetup = struct {
     const Self = @This();
     const string_buffer_size = 128;
     const error_string = "error";
+    const special_entity_color = imgui.ImVec4{ .x = 1, .y = 1, .z = 0, .w = 1 };
 
     pub fn draw(
         self: *Self,
@@ -40,7 +41,14 @@ pub const PracticeSetup = struct {
             imgui.igTextUnformatted("Setting up practice...", null);
             return;
         }
-        const request = self.getRequest();
+        const request: ?core.PracticeSetupRequest = block: {
+            break :block .{
+                .side = self.side orelse break :block null,
+                .character_id = self.character_id orelse break :block null,
+                .opponent_character_id = self.opponent_character_id orelse break :block null,
+                .stage_id = self.stage_id orelse break :block null,
+            };
+        };
         const disabled = request == null or !practice_setup.is_allowed;
         {
             imgui.igBeginDisabled(disabled);
@@ -71,18 +79,9 @@ pub const PracticeSetup = struct {
         }
     }
 
-    fn getRequest(self: *const Self) ?core.PracticeSetupRequest {
-        return .{
-            .side = self.side orelse return null,
-            .character_id = self.character_id orelse return null,
-            .opponent_character_id = self.opponent_character_id orelse return null,
-            .stage_id = self.stage_id orelse return null,
-        };
-    }
-
     fn drawSideSelection(self: *Self) void {
         const label = "Side";
-        imgui.igPushID_Str(label);
+        imgui.igPushID_Str(label); 
         defer imgui.igPopID();
         const spacing = imgui.igGetStyle().*.ItemInnerSpacing.x;
         const sides = model.PlayerId.all;
@@ -141,9 +140,16 @@ pub const PracticeSetup = struct {
         const preview = if (id.*) |selected_id| block: {
             break :block formatEntityName(&preview_buffer, entities_maybe, selected_id);
         } else "";
-        if (imgui.igBeginCombo("##dropdown", preview, imgui.ImGuiComboFlags_HeightLarge)) {
+        const is_special = if (id.*) |selected_id| getEntityKind(entities_maybe, selected_id) == .special else false;
+        if (imgui.igBeginCombo("##dropdown", null, imgui.ImGuiComboFlags_HeightLarge)) {
             defer imgui.igEndCombo();
             drawEntityItems(id, entities_maybe);
+        }
+        if (imgui.igBeginComboPreview()) {
+            defer imgui.igEndComboPreview();
+            if (is_special) imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_Text, special_entity_color);
+            defer if (is_special) imgui.igPopStyleColor(1);
+            imgui.igTextUnformatted(preview, null);
         }
         imgui.igSameLine(0, spacing);
         imgui.igTextUnformatted(label, null);
@@ -155,13 +161,33 @@ pub const PracticeSetup = struct {
             if (entity.kind != .regular) {
                 continue;
             }
-            var buffer: [string_buffer_size]u8 = undefined;
-            const name = formatEntityName(&buffer, entities, entity.id);
-            var label_buffer: [string_buffer_size]u8 = undefined;
-            const item_label = std.mem.printSentinel(&label_buffer, "{s}###{}", .{ name, entity.id }, 0) catch error_string;
-            if (imgui.igSelectable_Bool(item_label, id.* == entity.id, 0, .{})) {
-                id.* = entity.id;
+            drawEntityItem(id, entities, entity);
+        }
+        var is_separator_drawn = false;
+        for (entities.asSlice()) |*entity| {
+            if (entity.kind != .special) {
+                continue;
             }
+            if (!is_separator_drawn) {
+                imgui.igSeparator();
+                is_separator_drawn = true;
+            }
+            drawEntityItem(id, entities, entity);
+        }
+    }
+
+    fn drawEntityItem(id: *?u32, entities: game.Catalog.Entities, entity: *const game.Catalog.Entity) void {
+        var buffer: [string_buffer_size]u8 = undefined;
+        const name = formatEntityName(&buffer, entities, entity.id);
+        var label_buffer: [string_buffer_size]u8 = undefined;
+        const item_label = std.mem.printSentinel(&label_buffer, "{s}###{}", .{ name, entity.id }, 0) catch error_string;
+        const is_special = entity.kind == .special;
+        if (is_special) {
+            imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_Text, special_entity_color);
+        }
+        defer if (is_special) imgui.igPopStyleColor(1);
+        if (imgui.igSelectable_Bool(item_label, id.* == entity.id, 0, .{})) {
+            id.* = entity.id;
         }
     }
 
@@ -176,21 +202,23 @@ pub const PracticeSetup = struct {
         var before: ?u32 = null;
         var after: ?u32 = null;
         var is_found = false;
-        for (entities.asSlice()) |*entity| {
-            if (entity.kind != .regular) {
-                continue;
-            }
-            if (first == null) {
-                first = entity.id;
-            }
-            if (is_found) {
-                if (after == null) {
-                    after = entity.id;
+        for ([_]game.Catalog.Entity.Kind{ .regular, .special }) |kind| {
+            for (entities.asSlice()) |*entity| {
+                if (entity.kind != kind) {
+                    continue;
                 }
-            } else if (entity.id == id) {
-                is_found = true;
-            } else {
-                before = entity.id;
+                if (first == null) {
+                    first = entity.id;
+                }
+                if (is_found) {
+                    if (after == null) {
+                        after = entity.id;
+                    }
+                } else if (entity.id == id) {
+                    is_found = true;
+                } else {
+                    before = entity.id;
+                }
             }
         }
         if (!is_found) {
@@ -199,19 +227,31 @@ pub const PracticeSetup = struct {
         return .{ .previous = before, .next = after };
     }
 
-    fn formatEntityName(buffer: []u8, entities_maybe: ?game.Catalog.Entities, id: u32) [:0]const u8 {
-        const name = block: {
-            const entities = entities_maybe orelse break :block "";
-            for (entities.asSlice()) |*entity| {
-                if (entity.id == id) {
-                    break :block entity.name.asSlice();
-                }
+    fn findEntity(entities_maybe: ?game.Catalog.Entities, id: u32) ?game.Catalog.Entity {
+        const entities = entities_maybe orelse return null;
+        for (entities.asSlice()) |*entity| {
+            if (entity.id == id) {
+                return entity.*;
             }
-            break :block "";
-        };
-        return switch (name.len) {
-            0 => std.mem.printSentinel(buffer, "ID: {}", .{id}, 0),
-            else => std.mem.printSentinel(buffer, "{s}", .{name}, 0),
+        }
+        return null;
+    }
+
+    fn getEntityKind(entities_maybe: ?game.Catalog.Entities, id: u32) game.Catalog.Entity.Kind {
+        const entity = findEntity(entities_maybe, id) orelse return .special;
+        return entity.kind;
+    }
+
+    fn formatEntityName(buffer: []u8, entities_maybe: ?game.Catalog.Entities, id: u32) [:0]const u8 {
+        const entity = findEntity(entities_maybe, id);
+        const name = if (entity) |*e| e.name.asSlice() else "";
+        const kind = if (entity) |*e| e.kind else .special;
+        if (name.len == 0) {
+            return std.mem.printSentinel(buffer, "ID: {}", .{id}, 0) catch error_string;
+        }
+        return switch (kind) {
+            .regular => std.mem.printSentinel(buffer, "{s}", .{name}, 0),
+            .special => std.mem.printSentinel(buffer, "{s} (ID: {})", .{ name, id }, 0),
         } catch error_string;
     }
 };
@@ -341,7 +381,7 @@ test "side buttons should select the side" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
-test "character arrows should select the previous and next selectable character" {
+test "character arrows should select the previous and next character with regular characters before special ones" {
     const Test = struct {
         var ui_setup = PracticeSetup{ .character_id = 1 };
         var practice_setup = core.PracticeSetup{ .is_allowed = true };
@@ -361,10 +401,14 @@ test "character arrows should select the previous and next selectable character"
 
             ctx.itemClick("Character/next", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(3, ui_setup.character_id);
+            ctx.itemClick("Character/next", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(2, ui_setup.character_id);
             ctx.yield(1);
             try testing.expect(ctx.itemInfo("Character/previous", 0).ItemFlags & disabled == 0);
             try testing.expect(ctx.itemInfo("Character/next", 0).ItemFlags & disabled != 0);
 
+            ctx.itemClick("Character/previous", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(3, ui_setup.character_id);
             ctx.itemClick("Character/previous", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(1, ui_setup.character_id);
         }
@@ -428,7 +472,7 @@ test "only next arrow should be enabled and select the first character when the 
             ctx.itemClick("Character/next", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(1, ui_setup.character_id);
 
-            ui_setup.character_id = 2;
+            ui_setup.character_id = 4;
             ctx.yield(1);
             try testing.expect(ctx.itemInfo("Character/previous", 0).ItemFlags & disabled != 0);
             ctx.itemClick("Character/next", imgui.ImGuiMouseButton_Left, 0);
