@@ -159,11 +159,6 @@ pub const PracticeSetup = struct {
         }
     }
 
-    pub fn isOnline(comptime game_id: build_info.Game, game_memory: *const game.Memory(game_id)) bool {
-        const game_type = game_memory.game_type.toConstPointer() orelse return true;
-        return game_type.* != .offline;
-    }
-
     pub fn isAtMainMenu(comptime game_id: build_info.Game, game_memory: *const game.Memory(game_id)) bool {
         const specific = &game_memory.specific;
         switch (game_id) {
@@ -767,24 +762,6 @@ test "start should use quick select only in a running practice match" {
     try testing.expectEqual(.choose_practice, std.meta.activeTag(from_main_menu.step));
     const from_practice = try PracticeSetup.start(.t8, &memory, &target, .practice);
     try testing.expectEqual(.open_pause_menu, std.meta.activeTag(from_practice.step));
-}
-
-test "isOnline should detect the online modes and count unknown as online" {
-    var t7_game_type = game.GameType(.t7).offline;
-    var t7_memory = game.Memory(.t7).testingInit(.{});
-    try testing.expectEqual(true, PracticeSetup.isOnline(.t7, &t7_memory));
-    t7_memory.game_type = .fromPointer(&t7_game_type);
-    try testing.expectEqual(false, PracticeSetup.isOnline(.t7, &t7_memory));
-    t7_game_type = @fromBackingInt(0);
-    try testing.expectEqual(true, PracticeSetup.isOnline(.t7, &t7_memory));
-
-    var game_type = game.GameType(.t8).offline;
-    var t8_memory = game.Memory(.t8).testingInit(.{});
-    try testing.expectEqual(true, PracticeSetup.isOnline(.t8, &t8_memory));
-    t8_memory.game_type = .fromPointer(&game_type);
-    try testing.expectEqual(false, PracticeSetup.isOnline(.t8, &t8_memory));
-    game_type = @fromBackingInt(2);
-    try testing.expectEqual(true, PracticeSetup.isOnline(.t8, &t8_memory));
 }
 
 test "start should go through the main menu when paused in practice" {

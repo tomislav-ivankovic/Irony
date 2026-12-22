@@ -141,7 +141,7 @@ pub const Rendering = struct {
         ) orelse return false;
         return switch (source) {
             .practice, .replay_loading, .replay_playback => true,
-            .live_game => false,
+            .live_game => game.isOnline(game_id, game_memory) == false,
         };
     }
 };

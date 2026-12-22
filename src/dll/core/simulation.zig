@@ -52,17 +52,18 @@ pub const Simulation = struct {
         self.advance = .{ .total_frames = frames, .frames_left = frames, .owner = owner };
     }
 
-    pub fn update(self: *Self, source: ?model.Source) void {
-        self.updateIsAllowed(source);
+    pub fn update(self: *Self, source: ?model.Source, is_online: ?bool) void {
+        self.updateIsAllowed(source, is_online);
     }
 
     pub fn beforeTick(
         self: *Self,
         source: ?model.Source,
+        is_online: ?bool,
         is_tool_assisted_input_playing: bool,
         simulation_override: *game.SimulationOverride,
     ) void {
-        self.updateIsAllowed(source);
+        self.updateIsAllowed(source, is_online);
         if (self.advance) |advance| {
             if (advance.owner == .tool_assisted_input and !is_tool_assisted_input_playing) {
                 std.log.info("Cancelled advancing the simulation because tool assisted input stopped playing.", .{});
@@ -95,8 +96,8 @@ pub const Simulation = struct {
         };
     }
 
-    fn updateIsAllowed(self: *Self, source: ?model.Source) void {
-        self.is_allowed = isAllowed(source);
+    fn updateIsAllowed(self: *Self, source: ?model.Source, is_online: ?bool) void {
+        self.is_allowed = isAllowed(source, is_online);
         if (self.is_allowed) {
             return;
         }
@@ -107,11 +108,12 @@ pub const Simulation = struct {
         self.advance = null;
     }
 
-    fn isAllowed(source_maybe: ?model.Source) bool {
+    fn isAllowed(source_maybe: ?model.Source, is_online: ?bool) bool {
         const source = source_maybe orelse return false;
         return switch (source) {
             .practice, .replay_playback => true,
-            .live_game, .replay_loading => false,
+            .live_game => is_online == false,
+            .replay_loading => false,
         };
     }
 };
@@ -123,16 +125,16 @@ test "should set override mode to the selected mode" {
     var override = game.SimulationOverride{};
 
     simulation.setMode(.paused);
-    simulation.beforeTick(.practice, false, &override);
+    simulation.beforeTick(.practice, false, false, &override);
     try testing.expectEqual(game.SimulationOverride.Mode.paused, override.mode);
 
     simulation.speed = 2;
     simulation.setMode(.speed);
-    simulation.beforeTick(.practice, false, &override);
+    simulation.beforeTick(.practice, false, false, &override);
     try testing.expectEqual(game.SimulationOverride.Mode{ .speed = 2 }, override.mode);
 
     simulation.setMode(.realtime);
-    simulation.beforeTick(.replay_playback, false, &override);
+    simulation.beforeTick(.replay_playback, false, false, &override);
     try testing.expectEqual(game.SimulationOverride.Mode.realtime, override.mode);
 }
 
@@ -142,16 +144,16 @@ test "should simulate fast the requested number of frames and then return to the
 
     simulation.setMode(.paused);
     simulation.requestAdvance(3, .user);
-    simulation.beforeTick(.practice, false, &override);
+    simulation.beforeTick(.practice, false, false, &override);
     try testing.expectEqual(game.SimulationOverride.Mode{ .fast = .{ .max_ticks = 3 } }, override.mode);
     simulation.processFrame();
-    simulation.beforeTick(.practice, false, &override);
+    simulation.beforeTick(.practice, false, false, &override);
     try testing.expectEqual(game.SimulationOverride.Mode{ .fast = .{ .max_ticks = 2 } }, override.mode);
     simulation.processFrame();
-    simulation.beforeTick(.practice, false, &override);
+    simulation.beforeTick(.practice, false, false, &override);
     try testing.expectEqual(game.SimulationOverride.Mode{ .fast = .{ .max_ticks = 1 } }, override.mode);
     simulation.processFrame();
-    simulation.beforeTick(.practice, false, &override);
+    simulation.beforeTick(.practice, false, false, &override);
     try testing.expectEqual(game.SimulationOverride.Mode.paused, override.mode);
     try testing.expectEqual(null, simulation.advance);
     try testing.expectEqual(.paused, simulation.mode);
@@ -169,7 +171,7 @@ test "should cancel advancing when the mode changes" {
 
     simulation.requestAdvance(10, .user);
     simulation.setMode(.speed);
-    simulation.beforeTick(.practice, false, &override);
+    simulation.beforeTick(.practice, false, false, &override);
     try testing.expectEqual(null, simulation.advance);
     try testing.expectEqual(game.SimulationOverride.Mode{ .speed = simulation.speed }, override.mode);
 }
@@ -179,7 +181,7 @@ test "should cancel advancing owned by tool assisted input only when it stops pl
     var override = game.SimulationOverride{};
 
     simulation.requestAdvance(10, .tool_assisted_input);
-    simulation.beforeTick(.practice, true, &override);
+    simulation.beforeTick(.practice, false, true, &override);
     try testing.expectEqual(
         Simulation.Advance{
             .total_frames = 10,
@@ -188,12 +190,12 @@ test "should cancel advancing owned by tool assisted input only when it stops pl
         },
         simulation.advance,
     );
-    simulation.beforeTick(.practice, false, &override);
+    simulation.beforeTick(.practice, false, false, &override);
     try testing.expectEqual(null, simulation.advance);
     try testing.expectEqual(game.SimulationOverride.Mode.realtime, override.mode);
 
     simulation.requestAdvance(10, .user);
-    simulation.beforeTick(.practice, false, &override);
+    simulation.beforeTick(.practice, false, false, &override);
     try testing.expectEqual(
         Simulation.Advance{ .total_frames = 10, .frames_left = 10, .owner = .user },
         simulation.advance,
@@ -212,17 +214,32 @@ test "should reset to realtime and simulate in realtime when not allowed" {
 
     simulation.setMode(.paused);
     simulation.requestAdvance(10, .user);
-    simulation.beforeTick(.live_game, false, &override);
+    simulation.beforeTick(.live_game, true, false, &override);
     try testing.expectEqual(false, simulation.is_allowed);
     try testing.expectEqual(.realtime, simulation.mode);
     try testing.expectEqual(null, simulation.advance);
     try testing.expectEqual(game.SimulationOverride.Mode.realtime, override.mode);
 
     simulation.setMode(.paused);
-    simulation.update(null);
+    simulation.beforeTick(.live_game, null, false, &override);
     try testing.expectEqual(false, simulation.is_allowed);
     try testing.expectEqual(.realtime, simulation.mode);
 
-    simulation.update(.practice);
+    simulation.setMode(.paused);
+    simulation.update(null, false);
+    try testing.expectEqual(false, simulation.is_allowed);
+    try testing.expectEqual(.realtime, simulation.mode);
+
+    simulation.update(.practice, false);
     try testing.expectEqual(true, simulation.is_allowed);
+}
+
+test "should allow simulation control in an offline live game" {
+    var simulation = Simulation{};
+    var override = game.SimulationOverride{};
+
+    simulation.setMode(.paused);
+    simulation.beforeTick(.live_game, false, false, &override);
+    try testing.expectEqual(true, simulation.is_allowed);
+    try testing.expectEqual(game.SimulationOverride.Mode.paused, override.mode);
 }

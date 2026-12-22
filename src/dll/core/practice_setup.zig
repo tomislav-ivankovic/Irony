@@ -143,7 +143,7 @@ pub const PracticeSetup = struct {
         if (game.PracticeSetup.isAtMainMenu(build_info.game, game_memory)) {
             return .main_menu;
         }
-        if (game.PracticeSetup.isOnline(build_info.game, game_memory)) {
+        if (game.isOnline(build_info.game, game_memory) != false) {
             return null;
         }
         const source = source_maybe orelse return .elsewhere;

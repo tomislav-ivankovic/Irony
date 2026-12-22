@@ -16,10 +16,11 @@ pub const CameraDirector = struct {
     pub fn update(
         self: *Self,
         source_maybe: ?model.Source,
+        is_online: ?bool,
         camera_override: *?model.Camera,
         frame_maybe: ?*const model.Frame,
     ) void {
-        self.is_allowed = isAllowed(source_maybe);
+        self.is_allowed = isAllowed(source_maybe, is_online);
         if (!self.is_allowed) {
             camera_override.* = null;
             return;
@@ -35,11 +36,11 @@ pub const CameraDirector = struct {
         };
     }
 
-    fn isAllowed(source_maybe: ?model.Source) bool {
+    fn isAllowed(source_maybe: ?model.Source, is_online: ?bool) bool {
         const source = source_maybe orelse return false;
         return switch (source) {
             .practice, .replay_loading, .replay_playback => true,
-            .live_game => false,
+            .live_game => is_online == false,
         };
     }
 };
@@ -58,19 +59,19 @@ test "should set camera override to frame camera when mode is recording and sour
     var camera_override: ?model.Camera = null;
     const frame = model.Frame{ .camera = camera };
 
-    camera_director.update(.practice, &camera_override, &frame);
+    camera_director.update(.practice, false, &camera_override, &frame);
     try testing.expectEqual(camera, camera_override);
 
     camera_override = null;
-    camera_director.update(.replay_loading, &camera_override, &frame);
+    camera_director.update(.replay_loading, false, &camera_override, &frame);
     try testing.expectEqual(camera, camera_override);
 
     camera_override = null;
-    camera_director.update(.replay_playback, &camera_override, &frame);
+    camera_director.update(.replay_playback, false, &camera_override, &frame);
     try testing.expectEqual(camera, camera_override);
 }
 
-test "should clear camera override and keep mode and free look camera when source is live game or unknown" {
+test "should clear camera override and keep mode and free look camera when source is online live game or unknown" {
     const camera = model.Camera{
         .position = .fromArray(.{ 1, 2, 3 }),
         .pitch = 4,
@@ -88,31 +89,35 @@ test "should clear camera override and keep mode and free look camera when sourc
     var camera_director = CameraDirector{ .mode = .free_look, .free_look_camera = camera };
     var camera_override: ?model.Camera = camera;
 
-    camera_director.update(.live_game, &camera_override, &.{ .camera = frame_camera });
+    camera_director.update(.live_game, true, &camera_override, &.{ .camera = frame_camera });
     try testing.expectEqual(null, camera_override);
     try testing.expectEqual(CameraDirector.Mode.free_look, camera_director.mode);
     try testing.expectEqual(camera, camera_director.free_look_camera);
 
     camera_override = camera;
-    camera_director.update(null, &camera_override, &.{ .camera = frame_camera });
+    camera_director.update(null, false, &camera_override, &.{ .camera = frame_camera });
     try testing.expectEqual(null, camera_override);
     try testing.expectEqual(CameraDirector.Mode.free_look, camera_director.mode);
     try testing.expectEqual(camera, camera_director.free_look_camera);
 }
 
-test "should set is allowed only when source is practice or replay" {
+test "should set is allowed only when source is practice, offline live game or replay" {
     var camera_director = CameraDirector{};
     var camera_override: ?model.Camera = null;
 
-    camera_director.update(.practice, &camera_override, null);
+    camera_director.update(.practice, false, &camera_override, null);
     try testing.expectEqual(true, camera_director.is_allowed);
-    camera_director.update(.live_game, &camera_override, null);
+    camera_director.update(.live_game, true, &camera_override, null);
     try testing.expectEqual(false, camera_director.is_allowed);
-    camera_director.update(.replay_loading, &camera_override, null);
+    camera_director.update(.live_game, false, &camera_override, null);
     try testing.expectEqual(true, camera_director.is_allowed);
-    camera_director.update(null, &camera_override, null);
+    camera_director.update(.live_game, null, &camera_override, null);
     try testing.expectEqual(false, camera_director.is_allowed);
-    camera_director.update(.replay_playback, &camera_override, null);
+    camera_director.update(.replay_loading, false, &camera_override, null);
+    try testing.expectEqual(true, camera_director.is_allowed);
+    camera_director.update(null, false, &camera_override, null);
+    try testing.expectEqual(false, camera_director.is_allowed);
+    camera_director.update(.replay_playback, false, &camera_override, null);
     try testing.expectEqual(true, camera_director.is_allowed);
 }
 
@@ -126,7 +131,7 @@ test "should clear camera override when mode is live" {
     };
     var camera_director = CameraDirector{ .mode = .live };
     var camera_override: ?model.Camera = camera;
-    camera_director.update(.practice, &camera_override, &.{ .camera = camera });
+    camera_director.update(.practice, false, &camera_override, &.{ .camera = camera });
     try testing.expectEqual(null, camera_override);
 }
 
@@ -140,11 +145,11 @@ test "should clear camera override when mode is recording but there is no frame 
     };
     var camera_director = CameraDirector{ .mode = .recording };
     var camera_override: ?model.Camera = camera;
-    camera_director.update(.practice, &camera_override, null);
+    camera_director.update(.practice, false, &camera_override, null);
     try testing.expectEqual(null, camera_override);
 
     camera_override = camera;
-    camera_director.update(.practice, &camera_override, &.{ .camera = null });
+    camera_director.update(.practice, false, &camera_override, &.{ .camera = null });
     try testing.expectEqual(null, camera_override);
 }
 
@@ -166,14 +171,14 @@ test "should keep setting free look camera to frame camera while mode is not fre
     var camera_director = CameraDirector{ .mode = .live };
     var camera_override: ?model.Camera = null;
 
-    camera_director.update(.practice, &camera_override, &.{ .camera = camera_1 });
+    camera_director.update(.practice, false, &camera_override, &.{ .camera = camera_1 });
     try testing.expectEqual(camera_1, camera_director.free_look_camera);
 
     camera_director.mode = .recording;
-    camera_director.update(.practice, &camera_override, &.{ .camera = camera_2 });
+    camera_director.update(.practice, false, &camera_override, &.{ .camera = camera_2 });
     try testing.expectEqual(camera_2, camera_director.free_look_camera);
 
-    camera_director.update(.practice, &camera_override, &.{ .camera = null });
+    camera_director.update(.practice, false, &camera_override, &.{ .camera = null });
     try testing.expectEqual(null, camera_director.free_look_camera);
 }
 
@@ -196,16 +201,16 @@ test "should set camera override to free look camera and not reset it when mode 
     var camera_override: ?model.Camera = null;
     const frame = model.Frame{ .camera = frame_camera };
 
-    camera_director.update(.practice, &camera_override, &frame);
+    camera_director.update(.practice, false, &camera_override, &frame);
     try testing.expectEqual(camera, camera_override);
     try testing.expectEqual(camera, camera_director.free_look_camera);
 
     camera_override = null;
-    camera_director.update(.replay_loading, &camera_override, &frame);
+    camera_director.update(.replay_loading, false, &camera_override, &frame);
     try testing.expectEqual(camera, camera_override);
 
     camera_override = null;
-    camera_director.update(.replay_playback, &camera_override, &frame);
+    camera_director.update(.replay_playback, false, &camera_override, &frame);
     try testing.expectEqual(camera, camera_override);
 }
 
@@ -220,11 +225,11 @@ test "should set free look camera to frame camera when mode is free look but the
     var camera_director = CameraDirector{ .mode = .free_look, .free_look_camera = null };
     var camera_override: ?model.Camera = null;
 
-    camera_director.update(.practice, &camera_override, &.{ .camera = null });
+    camera_director.update(.practice, false, &camera_override, &.{ .camera = null });
     try testing.expectEqual(null, camera_director.free_look_camera);
     try testing.expectEqual(null, camera_override);
 
-    camera_director.update(.practice, &camera_override, &.{ .camera = camera });
+    camera_director.update(.practice, false, &camera_override, &.{ .camera = camera });
     try testing.expectEqual(camera, camera_director.free_look_camera);
     try testing.expectEqual(camera, camera_override);
 }

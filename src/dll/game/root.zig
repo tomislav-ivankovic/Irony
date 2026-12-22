@@ -31,6 +31,7 @@ pub const encryptHealth = @import("conversions.zig").encryptHealth;
 pub const composeConversions = @import("conversions.zig").composeConversions;
 pub const convertEachVectorElement = @import("conversions.zig").convertEachVectorElement;
 pub const FrameDetector = @import("frame_detector.zig").FrameDetector;
+pub const isOnline = @import("online.zig").isOnline;
 pub const Hooks = @import("hooks.zig").Hooks;
 pub const HooksConfig = @import("hooks.zig").HooksConfig;
 pub const SnapshotId = @import("snapshots.zig").SnapshotId;

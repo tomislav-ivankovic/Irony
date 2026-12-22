@@ -54,9 +54,10 @@ pub const ToolAssistedInput = struct {
         self: *Self,
         input_override: *game.InputOverride,
         source_maybe: ?model.Source,
+        is_online: ?bool,
         save_states: *core.SaveStates(.{}),
     ) void {
-        if (!isAllowed(source_maybe)) {
+        if (!isAllowed(source_maybe, is_online)) {
             if (self.mode == .play) {
                 std.log.info("Stopped playing tool assisted inputs because they are not allowed here.", .{});
             }
@@ -167,11 +168,12 @@ pub const ToolAssistedInput = struct {
         return @min(self.play_config.start_index +| self.play_config.length, self.sequence.items.len);
     }
 
-    fn isAllowed(source_maybe: ?model.Source) bool {
+    fn isAllowed(source_maybe: ?model.Source, is_online: ?bool) bool {
         const source = source_maybe orelse return false;
         return switch (source) {
             .practice, .replay_playback => true,
-            .live_game, .replay_loading => false,
+            .live_game => is_online == false,
+            .replay_loading => false,
         };
     }
 };
@@ -185,7 +187,7 @@ test "should not override inputs when idle" {
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -208,7 +210,7 @@ test "should override inputs with input sequence when put in play mode" {
 
     input.play();
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
@@ -216,7 +218,7 @@ test "should override inputs with input sequence when put in play mode" {
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
@@ -224,7 +226,7 @@ test "should override inputs with input sequence when put in play mode" {
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -246,19 +248,42 @@ test "should not override inputs when frame is captured from a disallowed source
     });
 
     input.play();
-    input.processFrame(&input_override, null, &save_states);
+    input.processFrame(&input_override, null, false, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
     input.play();
-    input.processFrame(&input_override, .live_game, &save_states);
+    input.processFrame(&input_override, .live_game, true, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
     input.play();
-    input.processFrame(&input_override, .replay_loading, &save_states);
+    input.processFrame(&input_override, .live_game, null, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
+
+    input.play();
+    input.processFrame(&input_override, .replay_loading, false, &save_states);
+    try testing.expectEqual(null, input_override.player_1);
+    try testing.expectEqual(null, input_override.player_2);
+}
+
+test "should override inputs in an offline live game" {
+    var input_override = game.InputOverride{};
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
+
+    try input.sequence.append(input.allocator, .{
+        .player_1 = .{ .button_1 = true },
+        .player_2 = .{ .button_2 = true },
+    });
+
+    input.play();
+    input.processFrame(&input_override, .live_game, false, &save_states);
+    try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
+    try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
 }
 
 test "should stop overriding inputs when play mode is stopped" {
@@ -279,7 +304,7 @@ test "should stop overriding inputs when play mode is stopped" {
 
     input.play();
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
@@ -289,7 +314,7 @@ test "should stop overriding inputs when play mode is stopped" {
 
     input.stop();
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -322,7 +347,7 @@ test "should override inputs with part of sequence when start index and length a
     input.play_config.length = 2;
     input.play();
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
@@ -330,7 +355,7 @@ test "should override inputs with part of sequence when start index and length a
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.previous_input);
@@ -338,7 +363,7 @@ test "should override inputs with part of sequence when start index and length a
     try testing.expectEqual(model.Input{ .up = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .down = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -359,7 +384,7 @@ test "should override inputs only for enabled players when enable player values 
         .player_2 = .{ .button_4 = true },
     });
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
@@ -367,19 +392,19 @@ test "should override inputs only for enabled players when enable player values 
     input.play_config.enable_player_2 = false;
     input.play();
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expectEqual(null, input_override.player_2);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expectEqual(null, input_override.player_2);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
@@ -387,19 +412,19 @@ test "should override inputs only for enabled players when enable player values 
     input.play_config.enable_player_2 = true;
     input.play();
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_2.?.previous_input);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.previous_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -423,7 +448,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     input.play_config.repeat = true;
     input.play();
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
@@ -431,7 +456,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
@@ -439,7 +464,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
     try testing.expectEqual(model.Input{}, input_override.player_2.?.previous_input);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
@@ -447,7 +472,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
 
     input.stop();
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -467,7 +492,7 @@ test "should request restoring the restore slot together with the first input wh
     input.play();
     try testing.expectEqual(null, save_states.pending_request);
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(
         core.SaveStateRequest{ .slot = .slot_3, .action = .restore },
@@ -475,7 +500,7 @@ test "should request restoring the restore slot together with the first input wh
     );
 
     save_states.cancelRequest();
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(null, save_states.pending_request);
 }
@@ -494,14 +519,14 @@ test "should request restoring the restore slot only once when repeating" {
     input.play_config.repeat = true;
     input.play();
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(
         core.SaveStateRequest{ .slot = .slot_1, .action = .restore },
         save_states.pending_request,
     );
 
     save_states.cancelRequest();
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(null, save_states.pending_request);
 }
@@ -518,7 +543,7 @@ test "should not request restoring the restore slot when it is empty" {
     input.play_config.restore_slot = .slot_7;
     input.play();
 
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(null, save_states.pending_request);
 }
@@ -551,6 +576,6 @@ test "should request fast simulation until the frame after the last input only o
     input.stop();
 
     input.play();
-    input.processFrame(&input_override, .practice, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(2, input.takeFastSimulationRequest());
 }

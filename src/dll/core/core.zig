@@ -53,9 +53,11 @@ pub const Core = struct {
         simulation_override: *game.SimulationOverride,
     ) void {
         const source = captureSource(game_memory);
+        const is_online = game.isOnline(build_info.game, game_memory);
         const restored_snapshot = self.save_states.beforeTick(
             game_memory,
             source,
+            is_online,
             &self.frame_pipeline,
             &self.previous_frame_pipeline,
         );
@@ -68,7 +70,7 @@ pub const Core = struct {
             self.simulation.requestAdvance(frames, .tool_assisted_input);
         }
         const is_tai_playing = self.tool_assisted_input.mode == .play;
-        self.simulation.beforeTick(source, is_tai_playing, simulation_override);
+        self.simulation.beforeTick(source, is_online, is_tai_playing, simulation_override);
     }
 
     pub fn afterGameplayTick(
@@ -97,7 +99,8 @@ pub const Core = struct {
         self.automation.processFrame(io, &settings.automation, &self.controller, &frame);
         if (did_tick) { // Don't progress TAI when a save state is restored while simulation is paused.
             self.simulation.processFrame();
-            self.tool_assisted_input.processFrame(input_override, frame.source, &self.save_states);
+            const is_online = game.isOnline(build_info.game, game_memory);
+            self.tool_assisted_input.processFrame(input_override, frame.source, is_online, &self.save_states);
         }
         self.controller.processFrame(&frame, context, processFrame);
         self.tai_recording_coordinator.processFrame(&self.tool_assisted_input, &self.controller);
@@ -118,10 +121,11 @@ pub const Core = struct {
         self.automation.update(&self.controller);
         self.controller.update(delta_time, context, processFrame);
         const source = if (game_memory_maybe) |game_memory| captureSource(game_memory) else null;
-        self.save_states.update(game_memory_maybe, source);
-        self.simulation.update(source);
+        const is_online = if (game_memory_maybe) |game_memory| game.isOnline(build_info.game, game_memory) else null;
+        self.save_states.update(game_memory_maybe, source, is_online);
+        self.simulation.update(source, is_online);
         self.practice_setup.update(game_memory_maybe, source);
-        self.camera_director.update(source, camera_override, self.controller.getCurrentFrame());
+        self.camera_director.update(source, is_online, camera_override, self.controller.getCurrentFrame());
     }
 
     fn captureSource(game_memory: *const game.Memory(build_info.game)) ?model.Source {

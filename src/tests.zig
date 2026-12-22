@@ -112,6 +112,7 @@ test {
     _ = @import("dll/game/hooks.zig");
     _ = @import("dll/game/input_override.zig");
     _ = @import("dll/game/memory.zig");
+    _ = @import("dll/game/online.zig");
     _ = @import("dll/game/practice_setup.zig");
     _ = @import("dll/game/simulation_override.zig");
     _ = @import("dll/game/snapshots.zig");
