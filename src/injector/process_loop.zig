@@ -105,7 +105,6 @@ fn runProcessLogic(
 
 const testing = std.testing;
 const w32 = @import("win32").everything;
-const WinIo = @import("win_io");
 const w = std.unicode.utf8ToUtf16LeStringLiteral;
 
 test "should do nothing when no process is found" {
@@ -144,12 +143,8 @@ test "should do nothing when no process is found" {
 }
 
 test "should open process when process exists and onProcessOpen returns true" {
-    var win_io = WinIo.init(testing.allocator, .{});
-    defer win_io.deinit();
-    const io = win_io.ioWithFeatures(.{ .process_spawn = true, .fs = true });
-
-    var wait_process = try std.process.spawn(io, .{ .argv = &.{"wait.exe"} });
-    defer wait_process.kill(io);
+    var wait_process = try std.process.spawn(testing.io, .{ .argv = &.{"wait.exe"} });
+    defer wait_process.kill(testing.io);
     const pid = w32.GetProcessId(wait_process.id);
 
     const OnProcessOpen = struct {
@@ -200,12 +195,8 @@ test "should open process when process exists and onProcessOpen returns true" {
 }
 
 test "should open and close process when process exists and onProcessOpen returns false" {
-    var win_io = WinIo.init(testing.allocator, .{});
-    defer win_io.deinit();
-    const io = win_io.ioWithFeatures(.{ .process_spawn = true, .fs = true });
-
-    var wait_process = try std.process.spawn(io, .{ .argv = &.{"wait.exe"} });
-    defer wait_process.kill(io);
+    var wait_process = try std.process.spawn(testing.io, .{ .argv = &.{"wait.exe"} });
+    defer wait_process.kill(testing.io);
     const pid = w32.GetProcessId(wait_process.id);
 
     const OnProcessOpen = struct {
@@ -252,11 +243,7 @@ test "should open and close process when process exists and onProcessOpen return
 }
 
 test "should close process when process stops running" {
-    var win_io = WinIo.init(testing.allocator, .{});
-    defer win_io.deinit();
-    const io = win_io.ioWithFeatures(.{ .process_spawn = true, .fs = true });
-
-    var wait_process = try std.process.spawn(io, .{ .argv = &.{"wait.exe"} });
+    var wait_process = try std.process.spawn(testing.io, .{ .argv = &.{"wait.exe"} });
     const pid = w32.GetProcessId(wait_process.id);
 
     const OnProcessOpen = struct {
@@ -294,7 +281,7 @@ test "should close process when process stops running" {
             OnProcessClose.call,
         );
     }
-    wait_process.kill(io);
+    wait_process.kill(testing.io);
     for (0..3) |_| {
         runLoopLogic(
             &open_processes,

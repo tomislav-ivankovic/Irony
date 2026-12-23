@@ -1,3 +1,6 @@
+const std = @import("std");
+const sdk = @import("sdk/root.zig");
+
 test {
     _ = @import("sdk/dx11/context.zig");
     _ = @import("sdk/dx11/error.zig");
@@ -76,8 +79,8 @@ test {
 
     _ = @import("sdk/ui/allocator.zig");
     _ = @import("sdk/ui/backend.zig");
-    _ = @import("sdk/ui/context.zig"); // Make sure this test gets executed before UI testing context is initialized.
-    _ = @import("sdk/ui/testing_context.zig"); // First test using UI testing context.
+    _ = @import("sdk/ui/context.zig");
+    _ = @import("sdk/ui/testing_context.zig");
     _ = @import("sdk/ui/data.zig");
     _ = @import("sdk/ui/keyboard.zig");
     _ = @import("sdk/ui/test_context.zig");
@@ -184,10 +187,24 @@ test {
     _ = @import("dll/ui/view_camera.zig");
     _ = @import("dll/ui/views.zig");
     _ = @import("dll/ui/windows.zig");
-
-    _ = struct {
-        test "should have no memory leaks after de-initializing UI testing context" {
-            @import("sdk/ui/root.zig").deinitTestingContextAndDetectLeaks();
-        }
-    };
 }
+
+/// Called by the custom test runner (src/test_runner.zig).
+pub const test_runner_hooks = struct {
+    pub fn beforeTest() void {
+        sdk.misc.error_context.clear();
+    }
+
+    /// Returns null when the error context is empty.
+    pub fn formatErrorContext(allocator: std.mem.Allocator) ?[]const u8 {
+        if (sdk.misc.error_context.items.len == 0) {
+            return null;
+        }
+        return std.fmt.allocPrint(allocator, "{f}", .{sdk.misc.error_context}) catch @panic("Out of memory.");
+    }
+
+    /// Returns the number of memory leaks detected by the UI testing context.
+    pub fn afterAllTests() usize {
+        return sdk.ui.deinitTestingContextAndDetectLeaks();
+    }
+};

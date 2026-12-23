@@ -25,12 +25,28 @@ pub fn build(b: *std.Build) void {
     // optimize.
     const optimize = b.standardOptimizeOption(.{});
 
+    // Tools for patching dependency source files:
+    const find_replace_patcher = b.addExecutable(.{
+        .name = "find_replace_patcher",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("dep/file_patchers/find_replace.zig"),
+            .target = b.graph.host,
+        }),
+    });
+    const function_patcher = b.addExecutable(.{
+        .name = "function_patcher",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("dep/file_patchers/function.zig"),
+            .target = b.graph.host,
+        }),
+    });
+
     // Dependencies:
     const win32 = zigwin32Dependency(b);
     const win_io = winIoDependency(b);
     const minhook = minhookDependency(b, target, optimize);
-    const imgui = imguiDependency(b, target, optimize, false);
-    const imgui_te = imguiDependency(b, target, optimize, true);
+    const imgui = imguiDependency(b, target, optimize, false, find_replace_patcher, function_patcher);
+    const imgui_te = imguiDependency(b, target, optimize, true, find_replace_patcher, function_patcher);
     const zstd = zstdDependency(b, target, optimize);
 
     const build_info_t7 = b.createModule(.{ .root_source_file = b.path("build_info_t7.zig") });
@@ -119,13 +135,17 @@ pub fn build(b: *std.Build) void {
     run_step.dependOn(&run_command.step);
 
     // Creates a step for testing. This only builds the test executable but does not run it.
+    const tests_module = b.createModule(.{
+        .root_source_file = b.path("src/tests.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    tests_module.addImport("irony_tests", tests_module);
     const tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/tests.zig"),
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-        }),
+        .root_module = tests_module,
+        .test_runner = .{ .path = b.path("src/test_runner.zig"), .mode = .simple },
+        .zig_lib_dir = testingZigLib(b, find_replace_patcher),
         .filters = b.option(
             []const []const u8,
             "test_filter",
@@ -168,6 +188,19 @@ pub fn build(b: *std.Build) void {
     // The next line below will establish such a dependency.
     const test_command = b.addRunArtifact(tests);
 
+    // Print the output of the test runner live. With inherited stdio, a non-zero exit code fails the step.
+    test_command.stdio = .inherit;
+
+    // The test runner skips running the tests if the same test executable already passed them.
+    const always_run_tests = b.option(
+        bool,
+        "always_run_tests",
+        "Whether to run the tests even when the same test executable already passed them.",
+    ) orelse false;
+    if (always_run_tests) {
+        test_command.addArg("--always-run");
+    }
+
     // Make sure that the working directory when the tests are ran is test_assets.
     test_command.setCwd(b.path("./test_assets"));
 
@@ -183,6 +216,26 @@ pub fn build(b: *std.Build) void {
     // way for the user to request running the tests.
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&test_command.step);
+}
+
+// Copy of Zig's lib directory with std/testing.zig patched so that the test runner can back `std.testing.io` with
+// the `TestingIo` it declares.
+fn testingZigLib(b: *std.Build, find_replace_patcher: *std.Build.Step.Compile) std.Build.LazyPath {
+    const patch_testing = b.addRunArtifact(find_replace_patcher);
+    patch_testing.addFileArg(std.Build.LazyPath.zig_lib.path(b, "std/testing.zig"));
+    patch_testing.addArg("pub var io_instance: Io.Threaded = undefined;");
+    patch_testing.addArg(
+        "pub var io_instance: if (@hasDecl(@import(\"root\"), \"TestingIo\")) " ++
+            "@import(\"root\").TestingIo else Io.Threaded = undefined;",
+    );
+    const testing_patched = patch_testing.captureStdOut(.{});
+
+    const files = b.addWriteFiles();
+    const zig_lib = files.addCopyDirectory(std.Build.LazyPath.zig_lib, "lib", .{
+        .exclude_extensions = &.{"std/testing.zig"},
+    });
+    _ = files.addCopyFile(testing_patched, "lib/std/testing.zig");
+    return zig_lib;
 }
 
 const ModuleAndLibrary = struct {
@@ -235,22 +288,9 @@ fn imguiDependency(
     target: std.Build.ResolvedTarget,
     optimize: std.lang.Optimize,
     use_test_engine: bool,
+    find_replace_patcher: *std.Build.Step.Compile,
+    function_patcher: *std.Build.Step.Compile,
 ) ModuleAndLibrary {
-    const find_replace_patcher = b.addExecutable(.{
-        .name = "find_replace_patcher",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("dep/file_patchers/find_replace.zig"),
-            .target = b.graph.host,
-        }),
-    });
-    const function_patcher = b.addExecutable(.{
-        .name = "function_patcher",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("dep/file_patchers/function.zig"),
-            .target = b.graph.host,
-        }),
-    });
-
     const original = b.dependency("imgui_file_dialog", .{}).path("ImGuiFileDialog.cpp");
 
     const patch_round_number = b.addRunArtifact(function_patcher);

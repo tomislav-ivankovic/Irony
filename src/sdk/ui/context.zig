@@ -36,11 +36,14 @@ pub fn Context(comptime rendering_api: build_info.RenderingApi) type {
             ui.setAllocator(allocator);
             errdefer ui.setAllocator(old_allocator);
 
+            const old_imgui_context = imgui.igGetCurrentContext();
             const imgui_context = imgui.igCreateContext(null) orelse {
                 misc.error_context.new("igCreateContext returned null.", .{});
                 return error.ImguiError;
             };
             errdefer imgui.igDestroyContext(imgui_context);
+            imgui.igSetCurrentContext(imgui_context);
+            errdefer imgui.igSetCurrentContext(old_imgui_context);
 
             const ini_file_path = if (io_maybe) |io| block: {
                 var buffer: [os.max_file_path_length]u8 = undefined;

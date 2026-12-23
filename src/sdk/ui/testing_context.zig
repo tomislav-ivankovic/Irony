@@ -40,7 +40,7 @@ pub fn getTestingContext() !(*const TestingContext) {
     return &instance.?;
 }
 
-pub fn deinitTestingContextAndDetectLeaks() void {
+pub fn deinitTestingContextAndDetectLeaks() usize {
     if (!builtin.is_test) {
         @compileError("TestingContext is only allowed to be used in tests.");
     }
@@ -48,14 +48,11 @@ pub fn deinitTestingContextAndDetectLeaks() void {
         context.deinit();
         instance = null;
     }
-    if (allocator_instance) |safe_allocator| {
-        const number_of_leaks = safe_allocator.deinit();
-        std.heap.page_allocator.destroy(safe_allocator);
-        allocator_instance = null;
-        if (number_of_leaks > 0) {
-            std.log.err("UI testing context detected {} memory leaks.", .{number_of_leaks});
-        }
-    }
+    const safe_allocator = allocator_instance orelse return 0;
+    const number_of_leaks = safe_allocator.deinit();
+    std.heap.page_allocator.destroy(safe_allocator);
+    allocator_instance = null;
+    return number_of_leaks;
 }
 
 pub const TestingContext = struct {
