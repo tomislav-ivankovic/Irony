@@ -1,6 +1,7 @@
 const std = @import("std");
 const imgui = @import("imgui");
 const misc = @import("../misc/root.zig");
+const io = @import("../io/root.zig");
 const math = @import("root.zig");
 
 pub const matrix_tag = opaque {};
@@ -778,6 +779,26 @@ pub fn Matrix(comptime size: usize, comptime Element: type) type {
                 }
             }
         }
+
+        pub fn writeJson(self: *const Self, writer: *std.Io.Writer, whitespace: *const io.JsonWhitespace) !void {
+            io.writeNestedJsonValue(Flat, self.asFlat(), writer, &whitespace.singleLine()) catch |err| {
+                misc.error_context.append("Failed to write matrix's flat array.", .{});
+                return err;
+            };
+        }
+
+        pub fn readJson(
+            self: *Self,
+            reader: *std.json.Reader,
+            allocator: std.mem.Allocator,
+            default: ?*const Self,
+        ) !void {
+            const default_flat = if (default) |default_matrix| default_matrix.asFlat() else null;
+            io.readNestedJsonValue(Flat, reader, allocator, self.asFlat(), default_flat) catch |err| {
+                misc.error_context.append("Failed to read matrix's flat array.", .{});
+                return err;
+            };
+        }
     };
 }
 
@@ -1346,5 +1367,26 @@ test "should format correctly" {
             "|9, 10, 11, 12|\n" ++
             "|13, 14, 15, 16|",
         string,
+    );
+}
+
+test "writeJson should write matrix as a flat array on a single line" {
+    const Value = struct { matrix: Matrix(2, f32) };
+    const value = Value{ .matrix = .fromArray(.{ .{ 1, 2 }, .{ 3, 4 } }) };
+    var buffer: [64]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try io.writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} });
+    try testing.expectEqualStrings(
+        \\{
+        \\  "matrix": [ 1, 2, 3, 4 ]
+        \\}
+    , buffer[0..writer.end]);
+}
+
+test "readJson should read matrix from a flat array" {
+    var reader = std.Io.Reader.fixed("[1, 2, 3, 4]");
+    try testing.expectEqual(
+        Matrix(2, f32).fromArray(.{ .{ 1, 2 }, .{ 3, 4 } }),
+        try io.readJsonValue(Matrix(2, f32), &reader, null),
     );
 }

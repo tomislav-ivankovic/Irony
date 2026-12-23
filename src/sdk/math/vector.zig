@@ -1,6 +1,7 @@
 const std = @import("std");
 const imgui = @import("imgui");
 const misc = @import("../misc/root.zig");
+const io = @import("../io/root.zig");
 const math = @import("root.zig");
 
 pub const vector_tag = opaque {};
@@ -514,6 +515,26 @@ pub fn Vector(comptime size: usize, comptime Element: type) type {
             }
             try writer.writeByte('}');
         }
+
+        pub fn writeJson(self: *const Self, writer: *std.Io.Writer, whitespace: *const io.JsonWhitespace) !void {
+            io.writeNestedJsonValue(Array, &self.array, writer, &whitespace.singleLine()) catch |err| {
+                misc.error_context.append("Failed to write vector's array.", .{});
+                return err;
+            };
+        }
+
+        pub fn readJson(
+            self: *Self,
+            reader: *std.json.Reader,
+            allocator: std.mem.Allocator,
+            default: ?*const Self,
+        ) !void {
+            const default_array = if (default) |default_vector| &default_vector.array else null;
+            io.readNestedJsonValue(Array, reader, allocator, &self.array, default_array) catch |err| {
+                misc.error_context.append("Failed to read vector's array.", .{});
+                return err;
+            };
+        }
     };
 }
 
@@ -901,4 +922,22 @@ test "should format correctly" {
     const string = try testing.allocator.print("{f}", .{vec});
     defer testing.allocator.free(string);
     try testing.expectEqualStrings("{1, 2, 3, 4}", string);
+}
+
+test "writeJson should write vector as an array on a single line" {
+    const Value = struct { vector: Vector(2, f32) };
+    const value = Value{ .vector = .fromArray(.{ 1, 2 }) };
+    var buffer: [64]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try io.writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} });
+    try testing.expectEqualStrings(
+        \\{
+        \\  "vector": [ 1, 2 ]
+        \\}
+    , buffer[0..writer.end]);
+}
+
+test "readJson should read vector from an array" {
+    var reader = std.Io.Reader.fixed("[1, 2]");
+    try testing.expectEqual(Vector(2, f32).fromArray(.{ 1, 2 }), try io.readJsonValue(Vector(2, f32), &reader, null));
 }

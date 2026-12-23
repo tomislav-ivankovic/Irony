@@ -1,7 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const misc = @import("../misc/root.zig");
-const math = @import("../math/root.zig");
 
 const buffer_size = 1024;
 const max_object_fields = 256;
@@ -27,6 +26,13 @@ pub const JsonWhitespace = union(enum) {
                 return .{ .new_line = new_line };
             },
         }
+    }
+
+    pub fn singleLine(self: *const Self) Self {
+        return switch (self.*) {
+            .none => .none,
+            .space, .new_line => .space,
+        };
     }
 
     pub fn write(self: *const Self, writer: *std.Io.Writer) !void {
@@ -89,6 +95,31 @@ pub fn readJsonValue(comptime Type: type, reader: *std.Io.Reader, default: ?*con
         return err;
     };
     return value;
+}
+
+pub fn writeNestedJsonValue(
+    comptime Type: type,
+    value: *const Type,
+    writer: *std.Io.Writer,
+    whitespace: *const JsonWhitespace,
+) !void {
+    return writeValue(writer, TypeInfo.fromType(Type), value, whitespace) catch |err| {
+        misc.error_context.append("Failed to write nested value.", .{});
+        return err;
+    };
+}
+
+pub fn readNestedJsonValue(
+    comptime Type: type,
+    reader: *std.json.Reader,
+    allocator: std.mem.Allocator,
+    value: *Type,
+    default: ?*const Type,
+) !void {
+    readValue(reader, allocator, TypeInfo.fromType(Type), value, default) catch |err| {
+        misc.error_context.append("Failed to read nested value.", .{});
+        return err;
+    };
 }
 
 pub fn writeLargeJsonArray(
@@ -459,17 +490,9 @@ fn writeValue(
                 return err;
             };
         },
-        .single_line => |*single_line| {
-            const inner_whitespace: JsonWhitespace = switch (whitespace.*) {
-                .none => .none,
-                .space => .space,
-                .new_line => .space,
-            };
-            const inner_pointer = offsetConstPointer(value_pointer, single_line.offset);
-            writeValue(writer, single_line.info, inner_pointer, &inner_whitespace) catch |err| {
-                misc.error_context.append("Failed to write {s}'s array.", .{single_line.name});
-                return err;
-            };
+        .custom => |ops| ops.write(writer, value_pointer, whitespace) catch |err| {
+            misc.error_context.append("Failed to write custom value.", .{});
+            return err;
         },
     }
 }
@@ -926,15 +949,9 @@ fn readValueInner(
                 }
             }
         },
-        .single_line => |*single_line| {
-            const default_inner_pointer = if (default_pointer) |pointer| block: {
-                break :block offsetConstPointer(pointer, single_line.offset);
-            } else null;
-            const inner_pointer = offsetPointer(value_pointer, single_line.offset);
-            readValue(reader, allocator, single_line.info, inner_pointer, default_inner_pointer) catch |err| {
-                misc.error_context.append("Failed to read {s}'s array.", .{single_line.name});
-                return err;
-            };
+        .custom => |ops| ops.read(reader, allocator, value_pointer, default_pointer) catch |err| {
+            misc.error_context.append("Failed to read custom value.", .{});
+            return err;
         },
     }
 }
@@ -1112,6 +1129,21 @@ fn freeIfAllocated(allocator: std.mem.Allocator, token: std.json.Token) void {
     }
 }
 
+inline fn hasCustomJson(Type: type) bool {
+    comptime {
+        switch (@typeInfo(Type)) {
+            .@"struct", .@"enum", .@"union" => {},
+            else => return false,
+        }
+        const has_write = @hasDecl(Type, "writeJson");
+        const has_read = @hasDecl(Type, "readJson");
+        if (has_write != has_read) {
+            @compileError(@typeName(Type) ++ " must declare both writeJson and readJson or neither of them.");
+        }
+        return has_write;
+    }
+}
+
 inline fn isBoundedArray(Type: type) bool {
     comptime return hasTag(Type, misc.bounded_array_tag);
 }
@@ -1126,14 +1158,6 @@ inline fn isEnumArray(Type: type) bool {
         if (!@hasDecl(Type, "len")) return false;
         return true;
     }
-}
-
-inline fn isVector(Type: type) bool {
-    comptime return hasTag(Type, math.vector_tag);
-}
-
-inline fn isMatrix(Type: type) bool {
-    comptime return hasTag(Type, math.matrix_tag);
 }
 
 inline fn hasTag(Type: type, comptime tag: type) bool {
@@ -1163,7 +1187,7 @@ const TypeInfo = struct {
         @"packed": *const PackedOps,
         bounded_array: BoundedArray,
         enum_array: EnumArray,
-        single_line: SingleLine,
+        custom: *const CustomOps,
     };
     pub const Enum = struct {
         names: []const [:0]const u8,
@@ -1218,11 +1242,6 @@ const TypeInfo = struct {
         aliases: []const [:0]const u8,
         offset: usize,
     };
-    pub const SingleLine = struct {
-        name: [:0]const u8,
-        offset: usize,
-        info: *const TypeInfo,
-    };
 
     pub inline fn fromType(Type: type) *const TypeInfo {
         return comptime &Of(Type, Type).info;
@@ -1239,6 +1258,13 @@ const TypeInfo = struct {
     }
 
     fn build(Type: type, AliasSource: type) TypeInfo {
+        if (hasCustomJson(Type)) {
+            return .{
+                .size = @sizeOf(Type),
+                .sanitize = misc.getTypeErasedSanitize(Type),
+                .kind = .{ .custom = CustomOps.fromType(Type) },
+            };
+        }
         if (isBoundedArray(Type)) {
             return .{
                 .size = @sizeOf(Type),
@@ -1273,28 +1299,6 @@ const TypeInfo = struct {
                 .kind = .{ .enum_array = .{
                     .entries = &final_entries,
                     .value = fromType(Type.Value),
-                } },
-            };
-        }
-        if (isVector(Type)) {
-            return .{
-                .size = @sizeOf(Type),
-                .sanitize = misc.getTypeErasedSanitize(Type),
-                .kind = .{ .single_line = .{
-                    .name = "vector",
-                    .offset = @offsetOf(Type, "array"),
-                    .info = fromType(Type.Array),
-                } },
-            };
-        }
-        if (isMatrix(Type)) {
-            return .{
-                .size = @sizeOf(Type),
-                .sanitize = misc.getTypeErasedSanitize(Type),
-                .kind = .{ .single_line = .{
-                    .name = "matrix",
-                    .offset = @offsetOf(Type, "array"),
-                    .info = fromType(Type.Flat),
                 } },
             };
         }
@@ -1650,9 +1654,71 @@ const PackedOps = struct {
     }
 };
 
+const CustomOps = struct {
+    write: *const fn (
+        writer: *std.Io.Writer,
+        value_pointer: *const anyopaque,
+        whitespace: *const JsonWhitespace,
+    ) anyerror!void,
+    read: *const fn (
+        reader: *std.json.Reader,
+        allocator: std.mem.Allocator,
+        value_pointer: *anyopaque,
+        default_pointer: ?*const anyopaque,
+    ) anyerror!void,
+
+    pub fn fromType(Type: type) *const CustomOps {
+        const Impl = struct {
+            fn write(
+                writer: *std.Io.Writer,
+                value_pointer: *const anyopaque,
+                whitespace: *const JsonWhitespace,
+            ) anyerror!void {
+                const typed_value_pointer: *const Type = @ptrCast(@alignCast(value_pointer));
+                typed_value_pointer.writeJson(writer, whitespace) catch |err| {
+                    misc.error_context.append("Failed to write {s} using writeJson.", .{@typeName(Type)});
+                    return err;
+                };
+            }
+            fn read(
+                reader: *std.json.Reader,
+                allocator: std.mem.Allocator,
+                value_pointer: *anyopaque,
+                default_pointer: ?*const anyopaque,
+            ) anyerror!void {
+                const typed_value_pointer: *Type = @ptrCast(@alignCast(value_pointer));
+                const typed_default_pointer: ?*const Type = @ptrCast(@alignCast(default_pointer));
+                typed_value_pointer.readJson(reader, allocator, typed_default_pointer) catch |err| {
+                    misc.error_context.append("Failed to read {s} using readJson.", .{@typeName(Type)});
+                    return err;
+                };
+            }
+        };
+        return &.{ .write = Impl.write, .read = Impl.read };
+    }
+};
+
 const testing = std.testing;
+const math = @import("../math/root.zig");
 
 test "readJsonValue should read the same value that writeJsonValue saved" {
+    const Custom = enum(i32) {
+        a = 1,
+        b = 2,
+        pub fn writeJson(self: *const @This(), writer: *std.Io.Writer, whitespace: *const JsonWhitespace) !void {
+            const value = @backingInt(self.*);
+            try writeNestedJsonValue(i32, &value, writer, whitespace);
+        }
+        pub fn readJson(self: *@This(), reader: *std.json.Reader, allocator: std.mem.Allocator, _: ?*const @This()) !void {
+            var value: i32 = undefined;
+            try readNestedJsonValue(i32, reader, allocator, &value, null);
+            self.* = switch (value) {
+                1 => .a,
+                2 => .b,
+                else => return error.InvalidValue,
+            };
+        }
+    };
     const Value = struct {
         void: void = {},
         bool: bool = false,
@@ -1682,6 +1748,7 @@ test "readJsonValue should read the same value that writeJsonValue saved" {
         vector: math.Vec2 = .zero,
         matrix: math.Mat2 = .zero,
         @"\"escape\"": enum { @"\"", @"\"\"" } = .@"\"",
+        custom: Custom = .a,
     };
     const write_value = Value{
         .void = {},
@@ -1712,6 +1779,7 @@ test "readJsonValue should read the same value that writeJsonValue saved" {
         .vector = .fromArray(.{ 22, 23 }),
         .matrix = .fromArray(.{ .{ 24, 25 }, .{ 26, 27 } }),
         .@"\"escape\"" = .@"\"\"",
+        .custom = .b,
     };
     var buffer: [1024]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
@@ -2011,39 +2079,6 @@ test "readJsonValue should fail when enum array entry is missing and default doe
     try testing.expectError(error.EntryNotFound, readJsonValue(std.EnumArray(enum { a, b }, f32), &reader, null));
 }
 
-test "writeJsonValue should write vector as an array" {
-    const vector = math.Vec2.fromArray(.{ 1, 2 });
-    var buffer: [64]u8 = undefined;
-    var writer = std.Io.Writer.fixed(&buffer);
-    try writeJsonValue(math.Vec2, &vector, &writer, &.none);
-    try testing.expectEqualStrings("[1,2]", buffer[0..writer.end]);
-}
-
-test "writeJsonValue should write matrix as a flat array" {
-    const matrix = math.Mat2.fromArray(.{ .{ 1, 2 }, .{ 3, 4 } });
-    var buffer: [64]u8 = undefined;
-    var writer = std.Io.Writer.fixed(&buffer);
-    try writeJsonValue(math.Mat2, &matrix, &writer, &.none);
-    try testing.expectEqualStrings("[1,2,3,4]", buffer[0..writer.end]);
-}
-
-test "writeJsonValue should write vector and matrix on a single line when whitespace is new line" {
-    const Value = struct { vector: math.Vec2, matrix: math.Mat2 };
-    const value = Value{
-        .vector = .fromArray(.{ 1, 2 }),
-        .matrix = .fromArray(.{ .{ 3, 4 }, .{ 5, 6 } }),
-    };
-    var buffer: [256]u8 = undefined;
-    var writer = std.Io.Writer.fixed(&buffer);
-    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} });
-    try testing.expectEqualStrings(
-        \\{
-        \\  "vector": [ 1, 2 ],
-        \\  "matrix": [ 3, 4, 5, 6 ]
-        \\}
-    , buffer[0..writer.end]);
-}
-
 test "readJsonValue should sanitize values of types that have a sanitize function" {
     const Sanitized = struct {
         value: u8,
@@ -2209,4 +2244,46 @@ test "writeJsonValue should write field names and not aliases" {
     try testing.expectEqualStrings(
         \\{"a":"x","b":{ "x":1 },"c":{"x":2}}
     , buffer[0..writer.end]);
+}
+
+test "writeJsonValue should use writeJson when the type declares it" {
+    const Custom = enum(i32) {
+        a = 1,
+        b = 2,
+        pub fn writeJson(self: *const @This(), writer: *std.Io.Writer, whitespace: *const JsonWhitespace) !void {
+            const value = @backingInt(self.*);
+            try writeNestedJsonValue(i32, &value, writer, whitespace);
+        }
+        pub fn readJson(_: *@This(), _: *std.json.Reader, _: std.mem.Allocator, _: ?*const @This()) !void {
+            unreachable;
+        }
+    };
+    const Value = struct { first: Custom, second: Custom };
+    const value = Value{ .first = .a, .second = .b };
+    var buffer: [64]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.none);
+    try testing.expectEqualStrings("{\"first\":1,\"second\":2}", buffer[0..writer.end]);
+}
+
+test "readJsonValue should use readJson when the type declares it" {
+    const Custom = enum(i32) {
+        a = 1,
+        b = 2,
+        pub fn writeJson(_: *const @This(), _: *std.Io.Writer, _: *const JsonWhitespace) !void {
+            unreachable;
+        }
+        pub fn readJson(self: *@This(), reader: *std.json.Reader, allocator: std.mem.Allocator, _: ?*const @This()) !void {
+            var value: i32 = undefined;
+            try readNestedJsonValue(i32, reader, allocator, &value, null);
+            self.* = switch (value) {
+                1 => .a,
+                2 => .b,
+                else => return error.InvalidValue,
+            };
+        }
+    };
+    const Value = struct { first: Custom, second: Custom };
+    var reader = std.Io.Reader.fixed("{ \"first\": 1, \"second\": 2 }");
+    try testing.expectEqual(Value{ .first = .a, .second = .b }, try readJsonValue(Value, &reader, null));
 }
