@@ -416,8 +416,12 @@ fn writeValue(
         .@"union" => |*@"union"| {
             const field_index = @"union".ops.getActiveFieldIndex(value_pointer);
             const tag_name = @"union".names[field_index];
-            writer.writeAll("{ ") catch |err| {
+            writer.writeByte('{') catch |err| {
                 misc.error_context.new("Failed to write union begin token.", .{});
+                return err;
+            };
+            whitespace.writeSpace(writer) catch |err| {
+                misc.error_context.append("Failed to write union's tag whitespace.", .{});
                 return err;
             };
             std.json.Stringify.encodeJsonString(tag_name, .{}, writer) catch |err| {
@@ -437,7 +441,11 @@ fn writeValue(
                 misc.error_context.append("Failed to write union's payload: {s}", .{tag_name});
                 return err;
             };
-            writer.writeAll(" }") catch |err| {
+            whitespace.writeSpace(writer) catch |err| {
+                misc.error_context.append("Failed to write union end token whitespace.", .{});
+                return err;
+            };
+            writer.writeByte('}') catch |err| {
                 misc.error_context.new("Failed to write union end token.", .{});
                 return err;
             };
@@ -2615,6 +2623,26 @@ test "readJsonValue should read values saved under the field name when the field
     );
 }
 
+test "writeJsonValue should not write new lines around union tag when whitespace is new line" {
+    const Value = struct {
+        a: union(enum) { x: u8, y: u8 },
+        b: union(enum) { x: struct { c: u8, d: u8 }, y: u8 },
+    };
+    const value = Value{ .a = .{ .x = 1 }, .b = .{ .x = .{ .c = 2, .d = 3 } } };
+    var buffer: [128]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} });
+    try testing.expectEqualStrings(
+        \\{
+        \\  "a": { "x": 1 },
+        \\  "b": { "x": {
+        \\    "c": 2,
+        \\    "d": 3
+        \\  } }
+        \\}
+    , buffer[0..writer.end]);
+}
+
 test "writeJsonValue should write field names and not aliases" {
     const Enum = enum {
         x,
@@ -2643,7 +2671,7 @@ test "writeJsonValue should write field names and not aliases" {
     var writer = std.Io.Writer.fixed(&buffer);
     try writeJsonValue(Value, &value, &writer, &.none);
     try testing.expectEqualStrings(
-        \\{"a":"x","b":{ "x":1 },"c":{"x":2}}
+        \\{"a":"x","b":{"x":1},"c":{"x":2}}
     , buffer[0..writer.end]);
 }
 
