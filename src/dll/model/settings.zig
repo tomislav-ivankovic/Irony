@@ -47,7 +47,7 @@ pub const Settings = struct {
         defer file.close(io);
         var buffer: [1024]u8 = undefined;
         var reader = file.reader(io, &buffer);
-        return sdk.io.readJsonValue(Self, &reader.interface, &.{}) catch |err| {
+        return sdk.io.readJsonValue(Self, &reader.interface, &.{}, &.stored) catch |err| {
             sdk.misc.error_context.append("Failed to parse JSON file content.", .{});
             return err;
         };

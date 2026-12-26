@@ -792,9 +792,10 @@ pub fn Matrix(comptime size: usize, comptime Element: type) type {
             reader: *std.json.Reader,
             allocator: std.mem.Allocator,
             default: ?*const Self,
+            options: *const io.JsonReadOptions,
         ) !void {
             const default_flat = if (default) |default_matrix| default_matrix.asFlat() else null;
-            io.readNestedJsonValue(Flat, reader, allocator, self.asFlat(), default_flat) catch |err| {
+            io.readNestedJsonValue(Flat, reader, allocator, self.asFlat(), default_flat, options) catch |err| {
                 misc.error_context.append("Failed to read matrix's flat array.", .{});
                 return err;
             };
@@ -1387,6 +1388,6 @@ test "readJson should read matrix from a flat array" {
     var reader = std.Io.Reader.fixed("[1, 2, 3, 4]");
     try testing.expectEqual(
         Matrix(2, f32).fromArray(.{ .{ 1, 2 }, .{ 3, 4 } }),
-        try io.readJsonValue(Matrix(2, f32), &reader, null),
+        try io.readJsonValue(Matrix(2, f32), &reader, null, &.stored),
     );
 }

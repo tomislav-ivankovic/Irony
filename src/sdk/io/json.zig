@@ -72,6 +72,28 @@ pub const JsonWhitespace = union(enum) {
     }
 };
 
+pub const JsonReadOptions = struct {
+    invalid_value: enum { use_default, fail },
+    too_short: enum { use_default, fail },
+    too_long: enum { truncate, fail },
+    warn_on_missing_fields: bool,
+
+    const Self = @This();
+
+    pub const stored = Self{
+        .invalid_value = .use_default,
+        .too_short = .use_default,
+        .too_long = .truncate,
+        .warn_on_missing_fields = true,
+    };
+    pub const received = Self{
+        .invalid_value = .fail,
+        .too_short = .fail,
+        .too_long = .fail,
+        .warn_on_missing_fields = false,
+    };
+};
+
 pub fn writeJsonValue(
     comptime Type: type,
     value: *const Type,
@@ -84,13 +106,18 @@ pub fn writeJsonValue(
     };
 }
 
-pub fn readJsonValue(comptime Type: type, reader: *std.Io.Reader, default: ?*const Type) !Type {
+pub fn readJsonValue(
+    comptime Type: type,
+    reader: *std.Io.Reader,
+    default: ?*const Type,
+    options: *const JsonReadOptions,
+) !Type {
     var buffer: [buffer_size]u8 = undefined;
     var allocator = std.heap.FixedBufferAllocator.init(&buffer);
     var json_reader = std.json.Reader.init(allocator.allocator(), reader);
     defer json_reader.deinit();
     var value: Type = undefined;
-    readValue(&json_reader, allocator.allocator(), TypeInfo.fromType(Type), &value, default) catch |err| {
+    readValue(&json_reader, allocator.allocator(), TypeInfo.fromType(Type), &value, default, options) catch |err| {
         misc.error_context.append("Failed to read root value.", .{});
         return err;
     };
@@ -115,8 +142,9 @@ pub fn readNestedJsonValue(
     allocator: std.mem.Allocator,
     value: *Type,
     default: ?*const Type,
+    options: *const JsonReadOptions,
 ) !void {
-    readValue(reader, allocator, TypeInfo.fromType(Type), value, default) catch |err| {
+    readValue(reader, allocator, TypeInfo.fromType(Type), value, default, options) catch |err| {
         misc.error_context.append("Failed to read nested value.", .{});
         return err;
     };
@@ -155,6 +183,7 @@ pub fn readLargeJsonArray(
     allocator: std.mem.Allocator,
     reader: *std.Io.Reader,
     default_element: ?*const Element,
+    options: *const JsonReadOptions,
 ) !std.ArrayList(Element) {
     var buffer: [buffer_size]u8 = undefined;
     var buffer_allocator = std.heap.FixedBufferAllocator.init(&buffer);
@@ -184,7 +213,7 @@ pub fn readLargeJsonArray(
         }
         var element: Element = undefined;
         const element_info = TypeInfo.fromType(Element);
-        readValue(&json_reader, buffer_allocator.allocator(), element_info, &element, default_element) catch |err| {
+        readValue(&json_reader, buffer_allocator.allocator(), element_info, &element, default_element, options) catch |err| {
             misc.error_context.append("Failed to read element value.", .{});
             return err;
         };
@@ -503,10 +532,11 @@ fn readValue(
     info: *const TypeInfo,
     value_pointer: *anyopaque,
     default_pointer: ?*const anyopaque,
+    options: *const JsonReadOptions,
 ) anyerror!void {
     const start_height = reader.stackHeight();
-    readValueInner(reader, allocator, info, value_pointer, default_pointer) catch |err| {
-        recoverFromReadError(reader, err, start_height, default_pointer != null) catch |recover_err| {
+    readValueInner(reader, allocator, info, value_pointer, default_pointer, options) catch |err| {
+        recoverFromReadError(reader, err, start_height, default_pointer != null, options) catch |recover_err| {
             misc.error_context.append("Failed to recover from read error.", .{});
             return recover_err;
         };
@@ -517,7 +547,17 @@ fn readValue(
     }
 }
 
-fn recoverFromReadError(reader: *std.json.Reader, err: anyerror, start_height: usize, has_default: bool) !void {
+fn recoverFromReadError(
+    reader: *std.json.Reader,
+    err: anyerror,
+    start_height: usize,
+    has_default: bool,
+    options: *const JsonReadOptions,
+) !void {
+    switch (options.invalid_value) {
+        .use_default => {},
+        .fail => return err,
+    }
     if (reader.stackHeight() != start_height) {
         reader.skipUntilStackHeight(start_height) catch |skip_err| {
             misc.error_context.new("Failed to skip the invalid value.", .{});
@@ -541,6 +581,7 @@ fn readValueInner(
     info: *const TypeInfo,
     value_pointer: *anyopaque,
     default_pointer: ?*const anyopaque,
+    options: *const JsonReadOptions,
 ) anyerror!void {
     switch (info.kind) {
         .void => readVoid(reader) catch |err| {
@@ -580,7 +621,7 @@ fn readValueInner(
             } else null;
             ops.setSome(value_pointer);
             const payload_pointer = ops.getPayload(value_pointer);
-            readValue(reader, allocator, optional.payload, payload_pointer, default_payload_pointer) catch |err| {
+            readValue(reader, allocator, optional.payload, payload_pointer, default_payload_pointer, options) catch |err| {
                 misc.error_context.append("Failed to read optional's payload.", .{});
                 return err;
             };
@@ -613,11 +654,18 @@ fn readValueInner(
                         break :block offsetConstPointer(pointer, offset);
                     } else null;
                     const element_pointer = offsetPointer(value_pointer, offset);
-                    readValue(reader, allocator, array.element, element_pointer, default_element_pointer) catch |err| {
+                    readValue(reader, allocator, array.element, element_pointer, default_element_pointer, options) catch |err| {
                         misc.error_context.append("Failed to read element value.", .{});
                         return err;
                     };
                 } else {
+                    switch (options.too_long) {
+                        .truncate => {},
+                        .fail => {
+                            misc.error_context.new("JSON array is longer than the expected length: {}", .{array.len});
+                            return error.TooLong;
+                        },
+                    }
                     reader.skipValue() catch |err| {
                         misc.error_context.new("Failed to skip element value.", .{});
                         return err;
@@ -629,7 +677,7 @@ fn readValueInner(
                 misc.error_context.new("Failed to read array end token.", .{});
                 return err;
             };
-            if (default_pointer == null and index < array.len) {
+            if (index < array.len and (default_pointer == null or options.too_short == .fail)) {
                 misc.error_context.new("JSON array ended early with length: {}", .{index});
                 return error.EarlyEnd;
             }
@@ -660,7 +708,7 @@ fn readValueInner(
                     break :block offsetConstPointer(pointer, field.offset);
                 } else null;
                 const field_pointer = offsetPointer(value_pointer, field.offset);
-                readValue(reader, allocator, field.info, field_pointer, default_field_pointer) catch |err| {
+                readValue(reader, allocator, field.info, field_pointer, default_field_pointer, options) catch |err| {
                     misc.error_context.append("Failed to read field value.", .{});
                     return err;
                 };
@@ -675,6 +723,13 @@ fn readValueInner(
                 if (token_type == .array_end) {
                     break;
                 }
+                switch (options.too_long) {
+                    .truncate => {},
+                    .fail => {
+                        misc.error_context.new("JSON array is longer than the expected length: {}", .{tuple.fields.len});
+                        return error.TooLong;
+                    },
+                }
                 reader.skipValue() catch |err| {
                     misc.error_context.new("Failed to skip field value.", .{});
                     return err;
@@ -685,7 +740,7 @@ fn readValueInner(
                 misc.error_context.new("Failed to read tuple end token.", .{});
                 return err;
             };
-            if (default_pointer == null and index < tuple.fields.len) {
+            if (index < tuple.fields.len and (default_pointer == null or options.too_short == .fail)) {
                 misc.error_context.new("JSON array ended early with length: {}", .{index});
                 return error.EarlyEnd;
             }
@@ -734,7 +789,7 @@ fn readValueInner(
                             break :block offsetConstPointer(pointer, field.offset);
                         } else field.default_value;
                         const field_pointer = offsetPointer(value_pointer, field.offset);
-                        readValue(reader, allocator, field.info, field_pointer, default_field_pointer) catch |err| {
+                        readValue(reader, allocator, field.info, field_pointer, default_field_pointer, options) catch |err| {
                             misc.error_context.append("Failed to read field value: {s}", .{field.name});
                             return err;
                         };
@@ -759,7 +814,7 @@ fn readValueInner(
                     } else field.default_value;
                     if (default_field_pointer) |pointer| {
                         misc.error_context.append("Falling back to default value.", .{});
-                        if (!builtin.is_test) {
+                        if (options.warn_on_missing_fields and !builtin.is_test) {
                             misc.error_context.logWarning(err);
                         }
                         const field_pointer = offsetPointer(value_pointer, field.offset);
@@ -786,7 +841,7 @@ fn readValueInner(
             const default_field_index = if (default_pointer) |pointer| ops.getActiveFieldIndex(pointer) else null;
             const tag_start_height = reader.stackHeight();
             const field_index = readEnumIndex(reader, allocator, @"union".names, @"union".aliases) catch |err| block: {
-                recoverFromReadError(reader, err, tag_start_height, default_field_index != null) catch |e| {
+                recoverFromReadError(reader, err, tag_start_height, default_field_index != null, options) catch |e| {
                     misc.error_context.append("Failed to read union's tag. ({s})", .{@"union".tag_type_name});
                     return e;
                 };
@@ -798,7 +853,7 @@ fn readValueInner(
             } else null;
             const payload_pointer = ops.getFieldPointer(value_pointer, field_index);
             const variant = @"union".variants[field_index];
-            readValue(reader, allocator, variant, payload_pointer, default_payload_pointer) catch |err| {
+            readValue(reader, allocator, variant, payload_pointer, default_payload_pointer, options) catch |err| {
                 misc.error_context.append("Failed to read union's payload.", .{});
                 return err;
             };
@@ -811,7 +866,7 @@ fn readValueInner(
                 return error.UnexpectedToken;
             }
         },
-        .@"packed" => |ops| ops.read(reader, allocator, value_pointer, default_pointer) catch |err| {
+        .@"packed" => |ops| ops.read(reader, allocator, value_pointer, default_pointer, options) catch |err| {
             misc.error_context.append("Failed to read packed value.", .{});
             return err;
         },
@@ -830,6 +885,15 @@ fn readValueInner(
                         return error.UnexpectedToken;
                     },
                 };
+                if (string.len > array.max_len) {
+                    switch (options.too_long) {
+                        .truncate => {},
+                        .fail => {
+                            misc.error_context.new("JSON string is longer than the maximum length: {}", .{array.max_len});
+                            return error.TooLong;
+                        },
+                    }
+                }
                 ops.setStringTrimmed(value_pointer, string);
                 return;
             }
@@ -862,13 +926,20 @@ fn readValueInner(
                         break :block offsetConstPointer(default_buffer_pointer, index * array.element.size);
                     } else null;
                     const element_pointer = offsetPointer(buffer_pointer, offset);
-                    readValue(reader, allocator, array.element, element_pointer, default_element_pointer) catch |err| {
+                    readValue(reader, allocator, array.element, element_pointer, default_element_pointer, options) catch |err| {
                         misc.error_context.append("Failed to read element value.", .{});
                         return err;
                     };
                     len += 1;
                     ops.setLen(value_pointer, len);
                 } else {
+                    switch (options.too_long) {
+                        .truncate => {},
+                        .fail => {
+                            misc.error_context.new("JSON array is longer than the maximum length: {}", .{array.max_len});
+                            return error.TooLong;
+                        },
+                    }
                     reader.skipValue() catch |err| {
                         misc.error_context.new("Failed to skip element value.", .{});
                         return err;
@@ -926,7 +997,7 @@ fn readValueInner(
                             break :block offsetConstPointer(pointer, entry.offset);
                         } else null;
                         const entry_pointer = offsetPointer(value_pointer, entry.offset);
-                        readValue(reader, allocator, array.value, entry_pointer, default_entry_pointer) catch |err| {
+                        readValue(reader, allocator, array.value, entry_pointer, default_entry_pointer, options) catch |err| {
                             misc.error_context.append("Failed to read entry value.", .{});
                             return err;
                         };
@@ -949,7 +1020,7 @@ fn readValueInner(
                 }
             }
         },
-        .custom => |ops| ops.read(reader, allocator, value_pointer, default_pointer) catch |err| {
+        .custom => |ops| ops.read(reader, allocator, value_pointer, default_pointer, options) catch |err| {
             misc.error_context.append("Failed to read custom value.", .{});
             return err;
         },
@@ -1601,6 +1672,7 @@ const PackedOps = struct {
         allocator: std.mem.Allocator,
         value_pointer: *anyopaque,
         default_pointer: ?*const anyopaque,
+        options: *const JsonReadOptions,
     ) anyerror!void,
 
     pub fn fromType(Packed: type) *const PackedOps {
@@ -1637,12 +1709,13 @@ const PackedOps = struct {
                 allocator: std.mem.Allocator,
                 value_pointer: *anyopaque,
                 default_pointer: ?*const anyopaque,
+                options: *const JsonReadOptions,
             ) anyerror!void {
                 var unpacked: Unpacked = undefined;
                 const default_unpacked = if (default_pointer) |pointer| unpack(@ptrCast(@alignCast(pointer))) else null;
                 const default_unpacked_pointer = if (default_unpacked) |*value| value else null;
                 const unpacked_info = TypeInfo.fromTypeWithAliases(Unpacked, Packed);
-                readValue(reader, allocator, unpacked_info, &unpacked, default_unpacked_pointer) catch |err| {
+                readValue(reader, allocator, unpacked_info, &unpacked, default_unpacked_pointer, options) catch |err| {
                     misc.error_context.append("Failed to read unpacked value.", .{});
                     return err;
                 };
@@ -1665,6 +1738,7 @@ const CustomOps = struct {
         allocator: std.mem.Allocator,
         value_pointer: *anyopaque,
         default_pointer: ?*const anyopaque,
+        options: *const JsonReadOptions,
     ) anyerror!void,
 
     pub fn fromType(Type: type) *const CustomOps {
@@ -1685,10 +1759,11 @@ const CustomOps = struct {
                 allocator: std.mem.Allocator,
                 value_pointer: *anyopaque,
                 default_pointer: ?*const anyopaque,
+                options: *const JsonReadOptions,
             ) anyerror!void {
                 const typed_value_pointer: *Type = @ptrCast(@alignCast(value_pointer));
                 const typed_default_pointer: ?*const Type = @ptrCast(@alignCast(default_pointer));
-                typed_value_pointer.readJson(reader, allocator, typed_default_pointer) catch |err| {
+                typed_value_pointer.readJson(reader, allocator, typed_default_pointer, options) catch |err| {
                     misc.error_context.append("Failed to read {s} using readJson.", .{@typeName(Type)});
                     return err;
                 };
@@ -1701,7 +1776,7 @@ const CustomOps = struct {
 const testing = std.testing;
 const math = @import("../math/root.zig");
 
-test "readJsonValue should read the same value that writeJsonValue saved" {
+test "readJsonValue should read the same value that writeJsonValue wrote" {
     const Custom = enum(i32) {
         a = 1,
         b = 2,
@@ -1709,9 +1784,15 @@ test "readJsonValue should read the same value that writeJsonValue saved" {
             const value = @backingInt(self.*);
             try writeNestedJsonValue(i32, &value, writer, whitespace);
         }
-        pub fn readJson(self: *@This(), reader: *std.json.Reader, allocator: std.mem.Allocator, _: ?*const @This()) !void {
+        pub fn readJson(
+            self: *@This(),
+            reader: *std.json.Reader,
+            allocator: std.mem.Allocator,
+            _: ?*const @This(),
+            options: *const JsonReadOptions,
+        ) !void {
             var value: i32 = undefined;
-            try readNestedJsonValue(i32, reader, allocator, &value, null);
+            try readNestedJsonValue(i32, reader, allocator, &value, null, options);
             self.* = switch (value) {
                 1 => .a,
                 2 => .b,
@@ -1785,11 +1866,11 @@ test "readJsonValue should read the same value that writeJsonValue saved" {
     var writer = std.Io.Writer.fixed(&buffer);
     try writeJsonValue(Value, &write_value, &writer, &.none);
     var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
-    const read_value = try readJsonValue(Value, &reader, &.{});
+    const read_value = try readJsonValue(Value, &reader, &.{}, &.stored);
     try testing.expectEqual(write_value, read_value);
 }
 
-test "readLargeJsonArray should read the same value that writeLargeJsonArray saved" {
+test "readLargeJsonArray should read the same value that writeLargeJsonArray wrote" {
     const Element = struct {
         void: void = {},
         bool: bool = false,
@@ -1883,20 +1964,16 @@ test "readLargeJsonArray should read the same value that writeLargeJsonArray sav
     var writer = std.Io.Writer.fixed(&buffer);
     try writeLargeJsonArray(Element, &array, &writer);
     var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
-    var list = try readLargeJsonArray(Element, testing.allocator, &reader, &.{});
+    var list = try readLargeJsonArray(Element, testing.allocator, &reader, &.{}, &.stored);
     defer list.deinit(testing.allocator);
     try testing.expectEqualSlices(Element, &array, list.items);
 }
 
-test "readJsonValue should succeed when json has more values than expected" {
+test "readJsonValue should ignore JSON object fields and entries that are not expected" {
     const Value = struct {
         a: f32,
         d: struct { d1: f32 },
-        e: [2]f32,
-        f: [2]f32,
-        g: misc.BoundedArray(2, f32, 0, false),
-        h: misc.BoundedArray(2, u8, 0, true),
-        i: std.EnumArray(enum { i1, i2 }, f32),
+        e: std.EnumArray(enum { e1, e2 }, f32),
     };
     var reader = std.Io.Reader.fixed(
         \\{
@@ -1904,63 +1981,128 @@ test "readJsonValue should succeed when json has more values than expected" {
         \\  "b": 2,
         \\  "c": { "c1": 3 },
         \\  "d": { "d1": 4, "d2": 5 },
-        \\  "e": [6, 7, 8],
-        \\  "f": [9, 10, 11],
-        \\  "g": [12, 13, 14],
-        \\  "h": "abc",
-        \\  "i": { "i1": 15, "i2": 16, "i3": 17 }
+        \\  "e": { "e1": 6, "e2": 7, "e3": 8 }
         \\}
     );
-    const value = try readJsonValue(Value, &reader, null);
+    const value = try readJsonValue(Value, &reader, null, &.received);
     try testing.expectEqual(Value{
         .a = 1,
         .d = .{ .d1 = 4 },
-        .e = .{ 6, 7 },
-        .f = .{ 9, 10 },
-        .g = .fromArray(.{ 12, 13 }),
-        .h = .fromArray("ab".*),
-        .i = .init(.{ .i1 = 15, .i2 = 16 }),
+        .e = .init(.{ .e1 = 6, .e2 = 7 }),
     }, value);
 }
 
-test "readJsonValue should use default value when encountering missing value and default exists" {
+test "readJsonValue should truncate JSON array or string that is longer than expected when too_long is truncate" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .fail,
+        .too_long = .truncate,
+        .warn_on_missing_fields = true,
+    };
+    const Value = struct {
+        a: [2]f32,
+        b: struct { f32, f32 },
+        c: misc.BoundedArray(2, f32, 0, false),
+        d: misc.BoundedArray(2, u8, 0, true),
+    };
+    var reader = std.Io.Reader.fixed(
+        \\{
+        \\  "a": [1, 2, 3],
+        \\  "b": [4, 5, 6],
+        \\  "c": [7, 8, 9],
+        \\  "d": "abc"
+        \\}
+    );
+    const value = try readJsonValue(Value, &reader, null, &options);
+    try testing.expectEqual(Value{
+        .a = .{ 1, 2 },
+        .b = .{ 4, 5 },
+        .c = .fromArray(.{ 7, 8 }),
+        .d = .fromArray("ab".*),
+    }, value);
+}
+
+test "readJsonValue should error on JSON array or string that is longer than expected when too_long is fail" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .fail,
+        .too_long = .fail,
+        .warn_on_missing_fields = false,
+    };
+    var reader_1 = std.Io.Reader.fixed("[1, 2, 3]");
+    try testing.expectError(error.TooLong, readJsonValue([2]f32, &reader_1, null, &options));
+    var reader_2 = std.Io.Reader.fixed("[1, 2, 3]");
+    try testing.expectError(error.TooLong, readJsonValue(struct { f32, f32 }, &reader_2, null, &options));
+    var reader_3 = std.Io.Reader.fixed("[1, 2, 3]");
+    const Array = misc.BoundedArray(2, f32, 0, false);
+    try testing.expectError(error.TooLong, readJsonValue(Array, &reader_3, null, &options));
+    var reader_4 = std.Io.Reader.fixed("\"abc\"");
+    const String = misc.BoundedArray(2, u8, 0, true);
+    try testing.expectError(error.TooLong, readJsonValue(String, &reader_4, null, &options));
+}
+
+test "readJsonValue should succeed on JSON array or string that fits exactly when too_long is fail" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .fail,
+        .too_long = .fail,
+        .warn_on_missing_fields = false,
+    };
+    const Value = struct {
+        a: [2]f32,
+        b: struct { f32, f32 },
+        c: misc.BoundedArray(2, f32, 0, false),
+        d: misc.BoundedArray(2, u8, 0, true),
+    };
+    var reader = std.Io.Reader.fixed(
+        \\{ "a": [1, 2], "b": [3, 4], "c": [5, 6], "d": "ab" }
+    );
+    try testing.expectEqual(Value{
+        .a = .{ 1, 2 },
+        .b = .{ 3, 4 },
+        .c = .fromArray(.{ 5, 6 }),
+        .d = .fromArray("ab".*),
+    }, try readJsonValue(Value, &reader, null, &options));
+}
+
+test "readJsonValue should use default value for missing value when default exists" {
     const Value = struct {
         a: f32 = -1,
         b: f32 = -2,
         c: struct { c1: f32 = -3, c2: f32 = -4 } = .{ .c1 = -5, .c2 = -6 },
         d: struct { d1: f32 = -7, d2: f32 = -8 } = .{ .d1 = -9, .d2 = -10 },
-        e: [3]f32 = .{ -11, -12, -13 },
-        f: struct { f32, f32, f32 } = .{ -14, -15, -16 },
-        g: ?struct { g1: f32 = -17, g2: f32 = -18 } = .{ .g1 = -19, .g2 = -20 },
-        h: ?struct { h1: f32 = -21, h2: f32 = -22 } = null,
-        i: std.EnumArray(enum { i1, i2 }, f32) = .init(.{ .i1 = -23, .i2 = -24 }),
+        e: ?struct { e1: f32 = -11, e2: f32 = -12 } = .{ .e1 = -13, .e2 = -14 },
+        f: ?struct { f1: f32 = -15, f2: f32 = -16 } = null,
+        g: std.EnumArray(enum { g1, g2 }, f32) = .init(.{ .g1 = -17, .g2 = -18 }),
     };
     var reader = std.Io.Reader.fixed(
         \\{
         \\  "a": 1,
         \\  "d": { "d1": 2 },
-        \\  "e": [3, 4],
-        \\  "f": [5, 6],
-        \\  "g": { "g1": 7 },
-        \\  "h": { "h1": 8 },
-        \\  "i": { "i1": 9 }
+        \\  "e": { "e1": 3 },
+        \\  "f": { "f1": 4 },
+        \\  "g": { "g1": 5 }
         \\}
     );
-    const value = try readJsonValue(Value, &reader, &.{});
+    const value = try readJsonValue(Value, &reader, &.{}, &.received);
     try testing.expectEqual(Value{
         .a = 1,
         .b = -2,
         .c = .{ .c1 = -5, .c2 = -6 },
         .d = .{ .d1 = 2, .d2 = -10 },
-        .e = .{ 3, 4, -13 },
-        .f = .{ 5, 6, -16 },
-        .g = .{ .g1 = 7, .g2 = -20 },
-        .h = .{ .h1 = 8, .h2 = -22 },
-        .i = .init(.{ .i1 = 9, .i2 = -24 }),
+        .e = .{ .e1 = 3, .e2 = -14 },
+        .f = .{ .f1 = 4, .f2 = -16 },
+        .g = .init(.{ .g1 = 5, .g2 = -18 }),
     }, value);
 }
 
-test "readJsonValue should use default value when encountering invalid value and default exists" {
+test "readJsonValue should use default value for invalid value when default exists and invalid_value is use_default" {
+    const options = JsonReadOptions{
+        .invalid_value = .use_default,
+        .too_short = .fail,
+        .too_long = .fail,
+        .warn_on_missing_fields = true,
+    };
     const Value = struct {
         a: f32 = -1,
         b: f32 = -2,
@@ -1991,7 +2133,7 @@ test "readJsonValue should use default value when encountering invalid value and
         \\  "l": false
         \\}
     );
-    const value = try readJsonValue(Value, &reader, &.{});
+    const value = try readJsonValue(Value, &reader, &.{}, &options);
     try testing.expectEqual(Value{
         .a = 1,
         .b = -2,
@@ -2006,6 +2148,62 @@ test "readJsonValue should use default value when encountering invalid value and
         .k = .init(.{ .k1 = 11, .k2 = -26 }),
         .l = .init(.{ .l1 = -27, .l2 = -28 }),
     }, value);
+}
+
+test "readJsonValue should error on invalid value when default exists and invalid_value is fail" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .fail,
+        .too_long = .fail,
+        .warn_on_missing_fields = false,
+    };
+    var reader_1 = std.Io.Reader.fixed("{ \"a\": false }");
+    try testing.expectError(error.UnexpectedToken, readJsonValue(struct { a: f32 = -1 }, &reader_1, null, &options));
+    var reader_2 = std.Io.Reader.fixed("{ \"a\": false }");
+    try testing.expectError(error.UnexpectedToken, readJsonValue(struct { a: f32 }, &reader_2, &.{ .a = -1 }, &options));
+    var reader_3 = std.Io.Reader.fixed("{ \"a\": 256 }");
+    try testing.expectError(error.Overflow, readJsonValue(struct { a: u8 = 1 }, &reader_3, null, &options));
+    var reader_4 = std.Io.Reader.fixed("{ \"a\": -1 }");
+    try testing.expectError(error.Overflow, readJsonValue(struct { a: u8 = 1 }, &reader_4, null, &options));
+    var reader_5 = std.Io.Reader.fixed("{ \"a\": { \"c\": 1 } }");
+    const Union = union(enum) { b: u8 };
+    try testing.expectError(
+        error.InvalidEnumValue,
+        readJsonValue(struct { a: Union = .{ .b = 1 } }, &reader_5, null, &options),
+    );
+}
+
+test "readJsonValue should use default value for JSON array that is shorter than expected when default exists and too_short is use_default" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .use_default,
+        .too_long = .fail,
+        .warn_on_missing_fields = false,
+    };
+    const Value = struct {
+        a: [3]f32 = .{ -1, -2, -3 },
+        b: struct { f32, f32, f32 } = .{ -4, -5, -6 },
+    };
+    var reader = std.Io.Reader.fixed("{ \"a\": [1, 2], \"b\": [3, 4] }");
+    try testing.expectEqual(
+        Value{ .a = .{ 1, 2, -3 }, .b = .{ 3, 4, -6 } },
+        try readJsonValue(Value, &reader, null, &options),
+    );
+}
+
+test "readJsonValue should error on JSON array that is shorter than expected when default exists and too_short is fail" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .fail,
+        .too_long = .fail,
+        .warn_on_missing_fields = false,
+    };
+    var reader_1 = std.Io.Reader.fixed("{ \"a\": [1, 2] }");
+    const Array = struct { a: [3]f32 = .{ -1, -2, -3 } };
+    try testing.expectError(error.EarlyEnd, readJsonValue(Array, &reader_1, null, &options));
+    var reader_2 = std.Io.Reader.fixed("{ \"a\": [1, 2] }");
+    const Tuple = struct { a: struct { f32, f32, f32 } = .{ -1, -2, -3 } };
+    try testing.expectError(error.EarlyEnd, readJsonValue(Tuple, &reader_2, null, &options));
 }
 
 test "readJsonValue should resolve mixed field order in JSON objects" {
@@ -2023,7 +2221,7 @@ test "readJsonValue should resolve mixed field order in JSON objects" {
         \\  "b": { "b2": 4, "b1": 3 }
         \\}
     );
-    const value = try readJsonValue(Value, &reader, null);
+    const value = try readJsonValue(Value, &reader, null, &.stored);
     try testing.expectEqual(Value{
         .a = .{ .a1 = 1, .a2 = 2 },
         .b = .{ .b1 = 3, .b2 = 4 },
@@ -2034,49 +2232,49 @@ test "readJsonValue should resolve mixed field order in JSON objects" {
 
 test "readJsonValue should fail when struct field is missing and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": 1 }");
-    try testing.expectError(error.FieldNotFound, readJsonValue(struct { a: f32, b: f32 }, &reader, null));
+    try testing.expectError(error.FieldNotFound, readJsonValue(struct { a: f32, b: f32 }, &reader, null, &.stored));
 }
 
 test "readJsonValue should fail when nested struct field is missing and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": { \"a1\": 1 } }");
     const Value = struct { a: struct { a1: f32, a2: f32 } };
-    try testing.expectError(error.FieldNotFound, readJsonValue(Value, &reader, null));
+    try testing.expectError(error.FieldNotFound, readJsonValue(Value, &reader, null, &.stored));
 }
 
 test "readJsonValue should use struct field default value when field is missing and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": 1 }");
     const Value = struct { a: f32, b: f32 = -1 };
-    try testing.expectEqual(Value{ .a = 1, .b = -1 }, try readJsonValue(Value, &reader, null));
+    try testing.expectEqual(Value{ .a = 1, .b = -1 }, try readJsonValue(Value, &reader, null, &.received));
 }
 
 test "readJsonValue should fail when JSON array is shorter than expected and default does not exist" {
     var reader = std.Io.Reader.fixed("[1, 2]");
-    try testing.expectError(error.EarlyEnd, readJsonValue([3]f32, &reader, null));
+    try testing.expectError(error.EarlyEnd, readJsonValue([3]f32, &reader, null, &.stored));
 }
 
 test "readJsonValue should fail when JSON tuple is shorter than expected and default does not exist" {
     var reader = std.Io.Reader.fixed("[1, 2]");
-    try testing.expectError(error.EarlyEnd, readJsonValue(struct { f32, f32, f32 }, &reader, null));
+    try testing.expectError(error.EarlyEnd, readJsonValue(struct { f32, f32, f32 }, &reader, null, &.stored));
 }
 
 test "readJsonValue should fail when nested JSON array is shorter than expected and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": [1, 2] }");
-    try testing.expectError(error.EarlyEnd, readJsonValue(struct { a: [3]f32 }, &reader, null));
+    try testing.expectError(error.EarlyEnd, readJsonValue(struct { a: [3]f32 }, &reader, null, &.stored));
 }
 
 test "readJsonValue should fail when nested JSON tuple is shorter than expected and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": [1, 2] }");
-    try testing.expectError(error.EarlyEnd, readJsonValue(struct { a: struct { f32, f32, f32 } }, &reader, null));
+    try testing.expectError(error.EarlyEnd, readJsonValue(struct { a: struct { f32, f32, f32 } }, &reader, null, &.stored));
 }
 
 test "readJsonValue should fail when optional payload's field is missing and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": 1 }");
-    try testing.expectError(error.FieldNotFound, readJsonValue(?struct { a: f32, b: f32 }, &reader, null));
+    try testing.expectError(error.FieldNotFound, readJsonValue(?struct { a: f32, b: f32 }, &reader, null, &.stored));
 }
 
 test "readJsonValue should fail when enum array entry is missing and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": 1 }");
-    try testing.expectError(error.EntryNotFound, readJsonValue(std.EnumArray(enum { a, b }, f32), &reader, null));
+    try testing.expectError(error.EntryNotFound, readJsonValue(std.EnumArray(enum { a, b }, f32), &reader, null, &.stored));
 }
 
 test "readJsonValue should sanitize values of types that have a sanitize function" {
@@ -2110,10 +2308,16 @@ test "readJsonValue should sanitize values of types that have a sanitize functio
         .c = .{ .value = 10 },
         .d = .{ .x = .{ .value = 10 } },
         .sanitized_a = 10,
-    }, try readJsonValue(Value, &reader, null));
+    }, try readJsonValue(Value, &reader, null, &.stored));
 }
 
-test "readJsonValue should sanitize default values that are used as fallback" {
+test "readJsonValue should sanitize default values that are used as fallback when invalid_value is use_default" {
+    const options = JsonReadOptions{
+        .invalid_value = .use_default,
+        .too_short = .use_default,
+        .too_long = .truncate,
+        .warn_on_missing_fields = true,
+    };
     const Sanitized = struct {
         value: u8,
         pub fn sanitize(self: *@This()) void {
@@ -2127,7 +2331,7 @@ test "readJsonValue should sanitize default values that are used as fallback" {
     var reader = std.Io.Reader.fixed("{ \"a\": { \"value\": \"invalid\" } }");
     try testing.expectEqual(
         Value{ .a = .{ .value = 10 }, .b = .{ .value = 10 } },
-        try readJsonValue(Value, &reader, null),
+        try readJsonValue(Value, &reader, null, &options),
     );
 }
 
@@ -2183,7 +2387,7 @@ test "readJsonValue should read fields that were saved under an alias" {
         .@"packed" = .{ .x = 5, .y = 6 },
         .@"enum" = .x,
         .enum_array = .init(.{ .x = 7, .y = 8 }),
-    }, try readJsonValue(Value, &reader, null));
+    }, try readJsonValue(Value, &reader, null, &.stored));
 }
 
 test "readJsonValue should read values saved under the field name when the field has aliases" {
@@ -2210,7 +2414,7 @@ test "readJsonValue should read values saved under the field name when the field
     );
     try testing.expectEqual(
         Value{ .a = 1, .b = .x, .c = .{ .x = 2 } },
-        try readJsonValue(Value, &reader, null),
+        try readJsonValue(Value, &reader, null, &.stored),
     );
 }
 
@@ -2254,7 +2458,13 @@ test "writeJsonValue should use writeJson when the type declares it" {
             const value = @backingInt(self.*);
             try writeNestedJsonValue(i32, &value, writer, whitespace);
         }
-        pub fn readJson(_: *@This(), _: *std.json.Reader, _: std.mem.Allocator, _: ?*const @This()) !void {
+        pub fn readJson(
+            _: *@This(),
+            _: *std.json.Reader,
+            _: std.mem.Allocator,
+            _: ?*const @This(),
+            _: *const JsonReadOptions,
+        ) !void {
             unreachable;
         }
     };
@@ -2273,9 +2483,15 @@ test "readJsonValue should use readJson when the type declares it" {
         pub fn writeJson(_: *const @This(), _: *std.Io.Writer, _: *const JsonWhitespace) !void {
             unreachable;
         }
-        pub fn readJson(self: *@This(), reader: *std.json.Reader, allocator: std.mem.Allocator, _: ?*const @This()) !void {
+        pub fn readJson(
+            self: *@This(),
+            reader: *std.json.Reader,
+            allocator: std.mem.Allocator,
+            _: ?*const @This(),
+            options: *const JsonReadOptions,
+        ) !void {
             var value: i32 = undefined;
-            try readNestedJsonValue(i32, reader, allocator, &value, null);
+            try readNestedJsonValue(i32, reader, allocator, &value, null, options);
             self.* = switch (value) {
                 1 => .a,
                 2 => .b,
@@ -2285,5 +2501,5 @@ test "readJsonValue should use readJson when the type declares it" {
     };
     const Value = struct { first: Custom, second: Custom };
     var reader = std.Io.Reader.fixed("{ \"first\": 1, \"second\": 2 }");
-    try testing.expectEqual(Value{ .first = .a, .second = .b }, try readJsonValue(Value, &reader, null));
+    try testing.expectEqual(Value{ .first = .a, .second = .b }, try readJsonValue(Value, &reader, null, &.stored));
 }

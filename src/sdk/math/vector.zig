@@ -528,9 +528,10 @@ pub fn Vector(comptime size: usize, comptime Element: type) type {
             reader: *std.json.Reader,
             allocator: std.mem.Allocator,
             default: ?*const Self,
+            options: *const io.JsonReadOptions,
         ) !void {
             const default_array = if (default) |default_vector| &default_vector.array else null;
-            io.readNestedJsonValue(Array, reader, allocator, &self.array, default_array) catch |err| {
+            io.readNestedJsonValue(Array, reader, allocator, &self.array, default_array, options) catch |err| {
                 misc.error_context.append("Failed to read vector's array.", .{});
                 return err;
             };
@@ -939,5 +940,5 @@ test "writeJson should write vector as an array on a single line" {
 
 test "readJson should read vector from an array" {
     var reader = std.Io.Reader.fixed("[1, 2]");
-    try testing.expectEqual(Vector(2, f32).fromArray(.{ 1, 2 }), try io.readJsonValue(Vector(2, f32), &reader, null));
+    try testing.expectEqual(Vector(2, f32).fromArray(.{ 1, 2 }), try io.readJsonValue(Vector(2, f32), &reader, null, &.stored));
 }
