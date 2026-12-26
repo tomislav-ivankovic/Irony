@@ -153,10 +153,13 @@ pub const SimulationControls = struct {
     }
 
     fn drawNextFrameButton(simulation: *core.Simulation) void {
-        const disabled = isNextFrameDisabled(simulation);
+        const is_held = imgui.igGetActiveID() == imgui.igGetID_Str("###next_frame");
+        const disabled = isNextFrameDisabled(simulation) and !(simulation.is_allowed and is_held);
         if (disabled) imgui.igBeginDisabled(true);
         defer if (disabled) imgui.igEndDisabled();
-        if (imgui.igButton(" ⏵ ###next_frame", .{})) {
+        imgui.igPushItemFlag(imgui.ImGuiItemFlags_ButtonRepeat, true);
+        defer imgui.igPopItemFlag();
+        if (imgui.igButton(" ⏵ ###next_frame", .{}) and !isNextFrameDisabled(simulation)) {
             simulation.requestAdvance(1, .user);
         }
         if (imgui.igIsItemHovered(0)) {
@@ -168,7 +171,8 @@ pub const SimulationControls = struct {
         if (isNextFrameDisabled(simulation)) {
             return;
         }
-        if (imgui.igShortcut_Nil(imgui.ImGuiMod_Shift | imgui.ImGuiKey_F7, imgui.ImGuiInputFlags_RouteGlobal)) {
+        const flags = imgui.ImGuiInputFlags_RouteGlobal | imgui.ImGuiInputFlags_Repeat;
+        if (imgui.igShortcut_Nil(imgui.ImGuiMod_Shift | imgui.ImGuiKey_F7, flags)) {
             simulation.requestAdvance(1, .user);
         }
     }
@@ -178,10 +182,14 @@ pub const SimulationControls = struct {
     }
 
     fn drawAdvanceButton(self: *const Self, simulation: *core.Simulation) void {
-        const disabled = isAdvanceDisabled(simulation);
+        const is_held = imgui.igGetActiveID() == imgui.igGetID_Str("###advance");
+        // Disabling a held button would release it, so it stays enabled to repeat once the advance finishes.
+        const disabled = isAdvanceDisabled(simulation) and !(simulation.is_allowed and is_held);
         if (disabled) imgui.igBeginDisabled(true);
         defer if (disabled) imgui.igEndDisabled();
-        if (imgui.igButton(" ⏩ ###advance", .{})) {
+        imgui.igPushItemFlag(imgui.ImGuiItemFlags_ButtonRepeat, true);
+        defer imgui.igPopItemFlag();
+        if (imgui.igButton(" ⏩ ###advance", .{}) and !isAdvanceDisabled(simulation)) {
             simulation.requestAdvance(self.advance_frames, .user);
         }
         if (imgui.igIsItemHovered(0)) {
@@ -193,7 +201,8 @@ pub const SimulationControls = struct {
         if (isAdvanceDisabled(simulation)) {
             return;
         }
-        if (imgui.igShortcut_Nil(imgui.ImGuiMod_Shift | imgui.ImGuiKey_F8, imgui.ImGuiInputFlags_RouteGlobal)) {
+        const flags = imgui.ImGuiInputFlags_RouteGlobal | imgui.ImGuiInputFlags_Repeat;
+        if (imgui.igShortcut_Nil(imgui.ImGuiMod_Shift | imgui.ImGuiKey_F8, flags)) {
             simulation.requestAdvance(self.advance_frames, .user);
         }
     }
@@ -421,6 +430,99 @@ test "should not request advancing while already advancing" {
             try testing.expectEqual(expected, simulation.advance);
             ctx.keyPress(imgui.ImGuiMod_Shift | imgui.ImGuiKey_F8, 1);
             try testing.expectEqual(expected, simulation.advance);
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should keep requesting advances after each one finishes while next frame or advance button is held" {
+    const Test = struct {
+        var controls = SimulationControls{ .advance_frames = 2 };
+        var simulation = core.Simulation{ .is_allowed = true, .mode = .paused };
+        var request_count: usize = 0;
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_AlwaysAutoResize);
+            defer imgui.igEnd();
+            controls.draw(&simulation);
+            if (simulation.advance) |advance| {
+                if (advance.frames_left == advance.total_frames) {
+                    request_count += 1;
+                }
+            }
+            simulation.processFrame();
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window");
+
+            ctx.mouseMove("###next_frame", 0);
+            ctx.mouseDown(imgui.ImGuiMouseButton_Left);
+            ctx.sleepNoSkip(1, 1.0 / 100.0);
+            ctx.mouseUp(imgui.ImGuiMouseButton_Left);
+            try testing.expect(request_count > 1);
+
+            request_count = 0;
+            ctx.mouseMove("###advance", 0);
+            ctx.mouseDown(imgui.ImGuiMouseButton_Left);
+            ctx.sleepNoSkip(1, 1.0 / 100.0);
+            ctx.mouseUp(imgui.ImGuiMouseButton_Left);
+            try testing.expect(request_count > 1);
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should keep requesting advances after each one finishes while Shift+F7 or Shift+F8 is held" {
+    const Test = struct {
+        var controls = SimulationControls{ .advance_frames = 2 };
+        var simulation = core.Simulation{ .is_allowed = true, .mode = .paused };
+        var request_count: usize = 0;
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            controls.handleShortcuts(&simulation);
+            if (simulation.advance) |advance| {
+                if (advance.frames_left == advance.total_frames) {
+                    request_count += 1;
+                }
+            }
+            simulation.processFrame();
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.keyHold(imgui.ImGuiMod_Shift | imgui.ImGuiKey_F7, 1);
+            try testing.expect(request_count > 1);
+
+            request_count = 0;
+            ctx.keyHold(imgui.ImGuiMod_Shift | imgui.ImGuiKey_F8, 1);
+            try testing.expect(request_count > 1);
+        }
+    };
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "should disable next frame and advance while advancing when they are not held" {
+    const Test = struct {
+        var controls = SimulationControls{};
+        var simulation = core.Simulation{
+            .is_allowed = true,
+            .advance = .{ .total_frames = 10, .frames_left = 4, .owner = .user },
+        };
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_AlwaysAutoResize);
+            defer imgui.igEnd();
+            controls.draw(&simulation);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            ctx.setRef("Window");
+            const disabled = imgui.ImGuiItemFlags_Disabled;
+            try testing.expect(ctx.itemInfo("###next_frame", 0).ItemFlags & disabled != 0);
+            try testing.expect(ctx.itemInfo("###advance", 0).ItemFlags & disabled != 0);
         }
     };
     const context = try sdk.ui.getTestingContext();
