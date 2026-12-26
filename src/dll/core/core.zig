@@ -102,8 +102,9 @@ pub const Core = struct {
             const is_online = game.isOnline(build_info.game, game_memory);
             self.tool_assisted_input.processFrame(input_override, frame.source, is_online, &self.save_states);
         }
+        self.tai_recording_coordinator.beforeProcessFrame(&self.tool_assisted_input, &self.controller, did_tick);
         self.controller.processFrame(&frame, context, processFrame);
-        self.tai_recording_coordinator.processFrame(&self.tool_assisted_input, &self.controller);
+        self.tai_recording_coordinator.afterProcessFrame(&self.tool_assisted_input, &self.controller, did_tick);
     }
 
     pub fn update(
