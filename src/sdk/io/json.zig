@@ -76,6 +76,7 @@ pub const JsonReadOptions = struct {
     invalid_value: enum { use_default, fail },
     too_short: enum { use_default, fail },
     too_long: enum { truncate, fail },
+    end_of_document: enum { ignore, require },
 
     const Self = @This();
 
@@ -83,11 +84,13 @@ pub const JsonReadOptions = struct {
         .invalid_value = .use_default,
         .too_short = .use_default,
         .too_long = .truncate,
+        .end_of_document = .ignore,
     };
     pub const received = Self{
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .fail,
+        .end_of_document = .require,
     };
 };
 
@@ -116,6 +119,10 @@ pub fn readJsonValue(
     var value: Type = undefined;
     readValue(&json_reader, allocator.allocator(), TypeInfo.fromType(Type), &value, default, options) catch |err| {
         misc.error_context.append("Failed to read root value.", .{});
+        return err;
+    };
+    readEndOfDocument(&json_reader, options) catch |err| {
+        misc.error_context.append("Failed to read end of document after the root value.", .{});
         return err;
     };
     return value;
@@ -225,7 +232,26 @@ pub fn readLargeJsonArray(
         misc.error_context.new("Failed to read array end token.", .{});
         return err;
     };
+    readEndOfDocument(&json_reader, options) catch |err| {
+        misc.error_context.append("Failed to read end of document after the array.", .{});
+        return err;
+    };
     return list;
+}
+
+fn readEndOfDocument(reader: *std.json.Reader, options: *const JsonReadOptions) !void {
+    switch (options.end_of_document) {
+        .ignore => return,
+        .require => {},
+    }
+    const token_type = reader.peekNextTokenType() catch |err| {
+        misc.error_context.new("Failed to peek the token type after the root value.", .{});
+        return err;
+    };
+    if (token_type != .end_of_document) {
+        misc.error_context.new("Expected end of document token but got: {s}", .{@tagName(token_type)});
+        return error.UnexpectedToken;
+    }
 }
 
 fn writeValue(
@@ -2032,6 +2058,7 @@ test "readJsonValue should truncate JSON array or string that is longer than exp
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .truncate,
+        .end_of_document = .require,
     };
     const Value = struct {
         a: [2]f32,
@@ -2061,6 +2088,7 @@ test "readJsonValue should error on JSON array or string that is longer than exp
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .fail,
+        .end_of_document = .require,
     };
     var reader_1 = std.Io.Reader.fixed("[1, 2, 3]");
     try testing.expectError(error.TooLong, readJsonValue([2]f32, &reader_1, null, &options));
@@ -2079,6 +2107,7 @@ test "readJsonValue should succeed on JSON array or string that fits exactly whe
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .fail,
+        .end_of_document = .require,
     };
     const Value = struct {
         a: [2]f32,
@@ -2095,6 +2124,70 @@ test "readJsonValue should succeed on JSON array or string that fits exactly whe
         .c = .fromArray(.{ 5, 6 }),
         .d = .fromArray("ab".*),
     }, try readJsonValue(Value, &reader, null, &options));
+}
+
+test "readJsonValue should ignore content after root value when end_of_document is ignore" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .fail,
+        .too_long = .fail,
+        .end_of_document = .ignore,
+    };
+    const Value = struct { a: f32 };
+    var reader_1 = std.Io.Reader.fixed("{ \"a\": 1 } { \"a\": 2 }");
+    try testing.expectEqual(Value{ .a = 1 }, try readJsonValue(Value, &reader_1, null, &options));
+    var reader_2 = std.Io.Reader.fixed("{ \"a\": 1 } invalid");
+    try testing.expectEqual(Value{ .a = 1 }, try readJsonValue(Value, &reader_2, null, &options));
+}
+
+test "readJsonValue should error on content after root value when end_of_document is require" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .fail,
+        .too_long = .fail,
+        .end_of_document = .require,
+    };
+    const Value = struct { a: f32 };
+    var reader_1 = std.Io.Reader.fixed("{ \"a\": 1 } { \"a\": 2 }");
+    try testing.expectError(error.SyntaxError, readJsonValue(Value, &reader_1, null, &options));
+    var reader_2 = std.Io.Reader.fixed("{ \"a\": 1 } invalid");
+    try testing.expectError(error.SyntaxError, readJsonValue(Value, &reader_2, null, &options));
+}
+
+test "readJsonValue should succeed on whitespace after root value when end_of_document is require" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .fail,
+        .too_long = .fail,
+        .end_of_document = .require,
+    };
+    const Value = struct { a: f32 };
+    var reader = std.Io.Reader.fixed("{ \"a\": 1 } \n\t ");
+    try testing.expectEqual(Value{ .a = 1 }, try readJsonValue(Value, &reader, null, &options));
+}
+
+test "readLargeJsonArray should ignore content after the array when end_of_document is ignore" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .fail,
+        .too_long = .fail,
+        .end_of_document = .ignore,
+    };
+    var reader = std.Io.Reader.fixed("[1, 2] [3]");
+    var list = try readLargeJsonArray(f32, testing.allocator, &reader, null, &options);
+    defer list.deinit(testing.allocator);
+    try testing.expectEqualSlices(f32, &.{ 1, 2 }, list.items);
+}
+
+test "readLargeJsonArray should error on content after the array when end_of_document is require" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .fail,
+        .too_long = .fail,
+        .end_of_document = .require,
+    };
+    var reader = std.Io.Reader.fixed("[1, 2] [3]");
+    try testing.expectError(error.SyntaxError, readLargeJsonArray(f32, testing.allocator, &reader, null, &options));
 }
 
 test "readJsonValue should use default value for missing value when default exists" {
@@ -2133,6 +2226,7 @@ test "readJsonValue should use default value for invalid value when default exis
         .invalid_value = .use_default,
         .too_short = .fail,
         .too_long = .fail,
+        .end_of_document = .require,
     };
     const Value = struct {
         a: f32 = -1,
@@ -2204,6 +2298,7 @@ test "readJsonValue should error on invalid value when default exists and invali
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .fail,
+        .end_of_document = .require,
     };
     var reader_1 = std.Io.Reader.fixed("{ \"a\": false }");
     try testing.expectError(error.UnexpectedToken, readJsonValue(struct { a: f32 = -1 }, &reader_1, null, &options));
@@ -2232,6 +2327,7 @@ test "readJsonValue should use default value for JSON array that is shorter than
         .invalid_value = .fail,
         .too_short = .use_default,
         .too_long = .fail,
+        .end_of_document = .require,
     };
     const Value = struct {
         a: [3]f32 = .{ -1, -2, -3 },
@@ -2249,6 +2345,7 @@ test "readJsonValue should error on JSON array that is shorter than expected whe
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .fail,
+        .end_of_document = .require,
     };
     var reader_1 = std.Io.Reader.fixed("{ \"a\": [1, 2] }");
     const Array = struct { a: [3]f32 = .{ -1, -2, -3 } };
@@ -2368,6 +2465,7 @@ test "readJsonValue should sanitize default values that are used as fallback whe
         .invalid_value = .use_default,
         .too_short = .use_default,
         .too_long = .truncate,
+        .end_of_document = .require,
     };
     const Sanitized = struct {
         value: u8,
@@ -2413,6 +2511,7 @@ test "readJsonValue should sanitize default values that are used for missing arr
         .invalid_value = .fail,
         .too_short = .use_default,
         .too_long = .fail,
+        .end_of_document = .require,
     };
     const Sanitized = struct {
         value: u8,
