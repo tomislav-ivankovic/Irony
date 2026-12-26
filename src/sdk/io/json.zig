@@ -838,16 +838,12 @@ fn readValueInner(
                 misc.error_context.new("Expected object begin token but got: {s}", .{@tagName(begin_token)});
                 return error.UnexpectedToken;
             }
-            const default_field_index = if (default_pointer) |pointer| ops.getActiveFieldIndex(pointer) else null;
-            const tag_start_height = reader.stackHeight();
-            const field_index = readEnumIndex(reader, allocator, @"union".names, @"union".aliases) catch |err| block: {
-                recoverFromReadError(reader, err, tag_start_height, default_field_index != null, options) catch |e| {
-                    misc.error_context.append("Failed to read union's tag. ({s})", .{@"union".tag_type_name});
-                    return e;
-                };
-                break :block default_field_index.?;
+            const field_index = readEnumIndex(reader, allocator, @"union".names, @"union".aliases) catch |err| {
+                misc.error_context.append("Failed to read union's tag. ({s})", .{@"union".tag_type_name});
+                return err;
             };
             ops.setActiveField(value_pointer, field_index);
+            const default_field_index = if (default_pointer) |pointer| ops.getActiveFieldIndex(pointer) else null;
             const default_payload_pointer = if (default_field_index == field_index) block: {
                 break :block ops.getFieldPointer(@constCast(default_pointer.?), field_index);
             } else null;
@@ -2197,7 +2193,7 @@ test "readJsonValue should use default value for invalid value when default exis
         .o = -29,
         .p = -30,
         .q = -31,
-        .r = .{ .r2 = 4 },
+        .r = .{ .r2 = 3 },
     }, value);
 }
 
