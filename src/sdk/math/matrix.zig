@@ -1388,6 +1388,6 @@ test "readJson should read matrix from a flat array" {
     var reader = std.Io.Reader.fixed("[1, 2, 3, 4]");
     try testing.expectEqual(
         Matrix(2, f32).fromArray(.{ .{ 1, 2 }, .{ 3, 4 } }),
-        try io.readJsonValue(Matrix(2, f32), &reader, null, &.stored),
+        try io.readJsonValue(Matrix(2, f32), &reader, null, &.strict),
     );
 }

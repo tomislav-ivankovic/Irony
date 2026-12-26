@@ -105,7 +105,7 @@ pub fn loadRecording(allocator: std.mem.Allocator, io: std.Io, file_path: []cons
             return .fromOwnedSlice(slice);
         },
         .json => {
-            return sdk.io.readLargeJsonArray(model.Frame, allocator, &reader.interface, &.{}, &.stored) catch |err| {
+            return sdk.io.readLargeJsonArray(model.Frame, allocator, &reader.interface, &.{}, &.lenient) catch |err| {
                 sdk.misc.error_context.append("Failed to read recording content from JSON format.", .{});
                 return err;
             };
@@ -119,7 +119,7 @@ pub fn loadRecording(allocator: std.mem.Allocator, io: std.Io, file_path: []cons
             defer decoder.deinit();
             var decoder_buffer: [buffer_size]u8 = undefined;
             var decoder_reader = decoder.reader(&decoder_buffer);
-            return sdk.io.readLargeJsonArray(model.Frame, allocator, &decoder_reader, &.{}, &.stored) catch |err| {
+            return sdk.io.readLargeJsonArray(model.Frame, allocator, &decoder_reader, &.{}, &.lenient) catch |err| {
                 sdk.misc.error_context.append("Failed to read recording content from JSON format.", .{});
                 return err;
             };

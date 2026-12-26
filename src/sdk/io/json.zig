@@ -73,24 +73,24 @@ pub const JsonWhitespace = union(enum) {
 };
 
 pub const JsonReadOptions = struct {
-    invalid_value: enum { use_default, fail },
-    too_short: enum { use_default, fail },
-    too_long: enum { truncate, fail },
-    end_of_document: enum { ignore, require },
+    invalid_value: enum { fail, use_default },
+    too_short: enum { fail, use_default },
+    too_long: enum { fail, truncate },
+    end_of_document: enum { require, ignore },
 
     const Self = @This();
 
-    pub const stored = Self{
-        .invalid_value = .use_default,
-        .too_short = .use_default,
-        .too_long = .truncate,
-        .end_of_document = .ignore,
-    };
-    pub const received = Self{
+    pub const strict = Self{
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .fail,
         .end_of_document = .require,
+    };
+    pub const lenient = Self{
+        .invalid_value = .use_default,
+        .too_short = .use_default,
+        .too_long = .truncate,
+        .end_of_document = .ignore,
     };
 };
 
@@ -1927,7 +1927,7 @@ test "readJsonValue should read the same value that writeJsonValue wrote" {
     var writer = std.Io.Writer.fixed(&buffer);
     try writeJsonValue(Value, &write_value, &writer, &.none);
     var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
-    const read_value = try readJsonValue(Value, &reader, &.{}, &.stored);
+    const read_value = try readJsonValue(Value, &reader, &.{}, &.strict);
     try testing.expectEqual(write_value, read_value);
 }
 
@@ -2025,7 +2025,7 @@ test "readLargeJsonArray should read the same value that writeLargeJsonArray wro
     var writer = std.Io.Writer.fixed(&buffer);
     try writeLargeJsonArray(Element, &array, &writer);
     var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
-    var list = try readLargeJsonArray(Element, testing.allocator, &reader, &.{}, &.stored);
+    var list = try readLargeJsonArray(Element, testing.allocator, &reader, &.{}, &.strict);
     defer list.deinit(testing.allocator);
     try testing.expectEqualSlices(Element, &array, list.items);
 }
@@ -2045,7 +2045,7 @@ test "readJsonValue should ignore JSON object fields and entries that are not ex
         \\  "e": { "e1": 6, "e2": 7, "e3": 8 }
         \\}
     );
-    const value = try readJsonValue(Value, &reader, null, &.received);
+    const value = try readJsonValue(Value, &reader, null, &.strict);
     try testing.expectEqual(Value{
         .a = 1,
         .d = .{ .d1 = 4 },
@@ -2209,7 +2209,7 @@ test "readJsonValue should use default value for missing value when default exis
         \\  "g": { "g1": 5 }
         \\}
     );
-    const value = try readJsonValue(Value, &reader, &.{}, &.received);
+    const value = try readJsonValue(Value, &reader, &.{}, &.strict);
     try testing.expectEqual(Value{
         .a = 1,
         .b = -2,
@@ -2370,7 +2370,7 @@ test "readJsonValue should resolve mixed field order in JSON objects" {
         \\  "b": { "b2": 4, "b1": 3 }
         \\}
     );
-    const value = try readJsonValue(Value, &reader, null, &.stored);
+    const value = try readJsonValue(Value, &reader, null, &.strict);
     try testing.expectEqual(Value{
         .a = .{ .a1 = 1, .a2 = 2 },
         .b = .{ .b1 = 3, .b2 = 4 },
@@ -2381,49 +2381,49 @@ test "readJsonValue should resolve mixed field order in JSON objects" {
 
 test "readJsonValue should fail when struct field is missing and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": 1 }");
-    try testing.expectError(error.FieldNotFound, readJsonValue(struct { a: f32, b: f32 }, &reader, null, &.stored));
+    try testing.expectError(error.FieldNotFound, readJsonValue(struct { a: f32, b: f32 }, &reader, null, &.strict));
 }
 
 test "readJsonValue should fail when nested struct field is missing and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": { \"a1\": 1 } }");
     const Value = struct { a: struct { a1: f32, a2: f32 } };
-    try testing.expectError(error.FieldNotFound, readJsonValue(Value, &reader, null, &.stored));
+    try testing.expectError(error.FieldNotFound, readJsonValue(Value, &reader, null, &.strict));
 }
 
 test "readJsonValue should use struct field default value when field is missing and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": 1 }");
     const Value = struct { a: f32, b: f32 = -1 };
-    try testing.expectEqual(Value{ .a = 1, .b = -1 }, try readJsonValue(Value, &reader, null, &.received));
+    try testing.expectEqual(Value{ .a = 1, .b = -1 }, try readJsonValue(Value, &reader, null, &.strict));
 }
 
 test "readJsonValue should fail when JSON array is shorter than expected and default does not exist" {
     var reader = std.Io.Reader.fixed("[1, 2]");
-    try testing.expectError(error.EarlyEnd, readJsonValue([3]f32, &reader, null, &.stored));
+    try testing.expectError(error.EarlyEnd, readJsonValue([3]f32, &reader, null, &.strict));
 }
 
 test "readJsonValue should fail when JSON tuple is shorter than expected and default does not exist" {
     var reader = std.Io.Reader.fixed("[1, 2]");
-    try testing.expectError(error.EarlyEnd, readJsonValue(struct { f32, f32, f32 }, &reader, null, &.stored));
+    try testing.expectError(error.EarlyEnd, readJsonValue(struct { f32, f32, f32 }, &reader, null, &.strict));
 }
 
 test "readJsonValue should fail when nested JSON array is shorter than expected and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": [1, 2] }");
-    try testing.expectError(error.EarlyEnd, readJsonValue(struct { a: [3]f32 }, &reader, null, &.stored));
+    try testing.expectError(error.EarlyEnd, readJsonValue(struct { a: [3]f32 }, &reader, null, &.strict));
 }
 
 test "readJsonValue should fail when nested JSON tuple is shorter than expected and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": [1, 2] }");
-    try testing.expectError(error.EarlyEnd, readJsonValue(struct { a: struct { f32, f32, f32 } }, &reader, null, &.stored));
+    try testing.expectError(error.EarlyEnd, readJsonValue(struct { a: struct { f32, f32, f32 } }, &reader, null, &.strict));
 }
 
 test "readJsonValue should fail when optional payload's field is missing and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": 1 }");
-    try testing.expectError(error.FieldNotFound, readJsonValue(?struct { a: f32, b: f32 }, &reader, null, &.stored));
+    try testing.expectError(error.FieldNotFound, readJsonValue(?struct { a: f32, b: f32 }, &reader, null, &.strict));
 }
 
 test "readJsonValue should fail when enum array entry is missing and default does not exist" {
     var reader = std.Io.Reader.fixed("{ \"a\": 1 }");
-    try testing.expectError(error.EntryNotFound, readJsonValue(std.EnumArray(enum { a, b }, f32), &reader, null, &.stored));
+    try testing.expectError(error.EntryNotFound, readJsonValue(std.EnumArray(enum { a, b }, f32), &reader, null, &.strict));
 }
 
 test "readJsonValue should sanitize values of types that have a sanitize function" {
@@ -2457,7 +2457,7 @@ test "readJsonValue should sanitize values of types that have a sanitize functio
         .c = .{ .value = 10 },
         .d = .{ .x = .{ .value = 10 } },
         .sanitized_a = 10,
-    }, try readJsonValue(Value, &reader, null, &.stored));
+    }, try readJsonValue(Value, &reader, null, &.strict));
 }
 
 test "readJsonValue should sanitize default values that are used as fallback when invalid_value is use_default" {
@@ -2503,7 +2503,7 @@ test "readJsonValue should sanitize default values that are used for missing val
         .a = .{ .value = 10 },
         .b = .{ .b1 = .{ .value = 1 }, .b2 = .{ .value = 10 } },
         .c = .init(.{ .c1 = .{ .value = 2 }, .c2 = .{ .value = 10 } }),
-    }, try readJsonValue(Value, &reader, &.{}, &.received));
+    }, try readJsonValue(Value, &reader, &.{}, &.strict));
 }
 
 test "readJsonValue should sanitize default values that are used for missing array elements when too_short is use_default" {
@@ -2584,7 +2584,7 @@ test "readJsonValue should read fields that were saved under an alias" {
         .@"packed" = .{ .x = 5, .y = 6 },
         .@"enum" = .x,
         .enum_array = .init(.{ .x = 7, .y = 8 }),
-    }, try readJsonValue(Value, &reader, null, &.stored));
+    }, try readJsonValue(Value, &reader, null, &.strict));
 }
 
 test "readJsonValue should read values saved under the field name when the field has aliases" {
@@ -2611,7 +2611,7 @@ test "readJsonValue should read values saved under the field name when the field
     );
     try testing.expectEqual(
         Value{ .a = 1, .b = .x, .c = .{ .x = 2 } },
-        try readJsonValue(Value, &reader, null, &.stored),
+        try readJsonValue(Value, &reader, null, &.strict),
     );
 }
 
@@ -2676,7 +2676,7 @@ test "readJsonValue should read NaN and infinity from strings" {
         \\  "f": "-inf"
         \\}
     );
-    const value = try readJsonValue(Value, &reader, null, &.received);
+    const value = try readJsonValue(Value, &reader, null, &.strict);
     try testing.expect(std.math.isNan(value.a));
     try testing.expect(std.math.isNan(value.b));
     try testing.expectEqual(std.math.inf(f32), value.c);
@@ -2736,5 +2736,5 @@ test "readJsonValue should use readJson when the type declares it" {
     };
     const Value = struct { first: Custom, second: Custom };
     var reader = std.Io.Reader.fixed("{ \"first\": 1, \"second\": 2 }");
-    try testing.expectEqual(Value{ .first = .a, .second = .b }, try readJsonValue(Value, &reader, null, &.stored));
+    try testing.expectEqual(Value{ .first = .a, .second = .b }, try readJsonValue(Value, &reader, null, &.strict));
 }

@@ -940,5 +940,5 @@ test "writeJson should write vector as an array on a single line" {
 
 test "readJson should read vector from an array" {
     var reader = std.Io.Reader.fixed("[1, 2]");
-    try testing.expectEqual(Vector(2, f32).fromArray(.{ 1, 2 }), try io.readJsonValue(Vector(2, f32), &reader, null, &.stored));
+    try testing.expectEqual(Vector(2, f32).fromArray(.{ 1, 2 }), try io.readJsonValue(Vector(2, f32), &reader, null, &.strict));
 }
