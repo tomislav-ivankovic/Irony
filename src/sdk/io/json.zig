@@ -1288,6 +1288,10 @@ inline fn isBoundedArray(Type: type) bool {
     comptime return hasTag(Type, misc.bounded_array_tag);
 }
 
+inline fn isBoundedString(Type: type) bool {
+    comptime return hasTag(Type, misc.bounded_string_tag);
+}
+
 inline fn isEnumArray(Type: type) bool {
     comptime {
         const info = @typeInfo(Type);
@@ -1405,14 +1409,14 @@ const TypeInfo = struct {
                 .kind = .{ .custom = CustomOps.fromType(Type) },
             };
         }
-        if (isBoundedArray(Type)) {
+        if (isBoundedArray(Type) or isBoundedString(Type)) {
             return .{
                 .size = @sizeOf(Type),
                 .sanitize = misc.getTypeErasedSanitize(Type),
                 .kind = .{ .bounded_array = .{
                     .max_len = Type.max_len,
                     .buffer_offset = @offsetOf(Type, "buffer"),
-                    .is_string = Type.Child == u8,
+                    .is_string = isBoundedString(Type),
                     .element = fromType(Type.Child),
                     .ops = BoundedArrayOps.fromType(Type),
                 } },
@@ -1714,7 +1718,7 @@ const BoundedArrayOps = struct {
                 typed_array_pointer.* = .empty;
             }
             fn setStringTrimmed(array_pointer: *anyopaque, string: []const u8) void {
-                if (Array.Child != u8) {
+                if (!isBoundedString(Array)) {
                     unreachable;
                 }
                 const typed_array_pointer: *Array = @ptrCast(@alignCast(array_pointer));
@@ -1893,7 +1897,7 @@ test "readJsonValue should read the same value that writeJsonValue wrote" {
         array_of_struct: [2]struct { a: f32 = 0, b: f32 = 0 } = .{ .{}, .{} },
         struct_of_array: struct { a: [2]f32 = .{ 0, 0 }, b: [2]f32 = .{ 0, 0 } } = .{},
         bounded_array: misc.BoundedArray(4, f32, 0, false) = .empty,
-        bounded_string: misc.BoundedArray(4, u8, 0, true) = .empty,
+        bounded_string: misc.BoundedString(4) = .empty,
         enum_array: std.EnumArray(enum { a, b }, f32) = .initFill(0),
         vector: math.Vec2 = .zero,
         matrix: math.Mat2 = .zero,
@@ -1963,7 +1967,7 @@ test "readLargeJsonArray should read the same value that writeLargeJsonArray wro
         array_of_struct: [2]struct { a: f32 = 0, b: f32 = 0 } = .{ .{}, .{} },
         struct_of_array: struct { a: [2]f32 = .{ 0, 0 }, b: [2]f32 = .{ 0, 0 } } = .{},
         bounded_array: misc.BoundedArray(4, f32, 0, false) = .empty,
-        bounded_string: misc.BoundedArray(4, u8, 0, true) = .empty,
+        bounded_string: misc.BoundedString(4) = .empty,
         enum_array: std.EnumArray(enum { a, b }, f32) = .initFill(0),
         vector: math.Vec2 = .zero,
         matrix: math.Mat2 = .zero,
@@ -2072,7 +2076,7 @@ test "readJsonValue should truncate JSON array or string that is longer than exp
         a: [2]f32,
         b: struct { f32, f32 },
         c: misc.BoundedArray(2, f32, 0, false),
-        d: misc.BoundedArray(2, u8, 0, true),
+        d: misc.BoundedString(2),
     };
     var reader = std.Io.Reader.fixed(
         \\{
@@ -2106,7 +2110,7 @@ test "readJsonValue should error on JSON array or string that is longer than exp
     const Array = misc.BoundedArray(2, f32, 0, false);
     try testing.expectError(error.TooLong, readJsonValue(Array, &reader_3, null, &options));
     var reader_4 = std.Io.Reader.fixed("\"abc\"");
-    const String = misc.BoundedArray(2, u8, 0, true);
+    const String = misc.BoundedString(2);
     try testing.expectError(error.TooLong, readJsonValue(String, &reader_4, null, &options));
 }
 
@@ -2121,7 +2125,7 @@ test "readJsonValue should succeed on JSON array or string that fits exactly whe
         a: [2]f32,
         b: struct { f32, f32 },
         c: misc.BoundedArray(2, f32, 0, false),
-        d: misc.BoundedArray(2, u8, 0, true),
+        d: misc.BoundedString(2),
     };
     var reader = std.Io.Reader.fixed(
         \\{ "a": [1, 2], "b": [3, 4], "c": [5, 6], "d": "ab" }
@@ -2246,7 +2250,7 @@ test "readJsonValue should use default value for invalid value when default exis
         g: ?struct { g1: f32 = -17, g2: f32 = -18 } = .{ .g1 = -19, .g2 = -20 },
         h: ?struct { h1: f32 = -21, h2: f32 = -22 } = null,
         i: misc.BoundedArray(4, f32, 0, false) = .fromArray(.{ -23, -24 }),
-        j: misc.BoundedArray(4, u8, 0, true) = .fromArray("ab".*),
+        j: misc.BoundedString(4) = .fromArray("ab".*),
         k: std.EnumArray(enum { k1, k2 }, f32) = .init(.{ .k1 = -25, .k2 = -26 }),
         l: std.EnumArray(enum { l1, l2 }, f32) = .init(.{ .l1 = -27, .l2 = -28 }),
         m: u8 = 1,
@@ -2641,6 +2645,15 @@ test "writeJsonValue should not write new lines around union tag when whitespace
         \\  } }
         \\}
     , buffer[0..writer.end]);
+}
+
+test "writeJsonValue should write bounded string as JSON string and bounded array of bytes as JSON array" {
+    const Value = struct { a: misc.BoundedString(4), b: misc.BoundedArray(4, u8, 0, true) };
+    const value = Value{ .a = .fromArray("ab".*), .b = .fromArray("ab".*) };
+    var buffer: [64]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.none);
+    try testing.expectEqualStrings("{\"a\":\"ab\",\"b\":[97,98]}", buffer[0..writer.end]);
 }
 
 test "writeJsonValue should write field names and not aliases" {

@@ -1,5 +1,7 @@
 pub const bounded_array_tag = @import("bounded_array.zig").bounded_array_tag;
 pub const BoundedArray = @import("bounded_array.zig").BoundedArray;
+pub const bounded_string_tag = @import("bounded_string.zig").bounded_string_tag;
+pub const BoundedString = @import("bounded_string.zig").BoundedString;
 pub const CircularBuffer = @import("circular_buffer.zig").CircularBuffer;
 pub const ErrorContextConfig = @import("error_context.zig").ErrorContextConfig;
 pub const ErrorContextItem = @import("error_context.zig").ErrorContextItem;

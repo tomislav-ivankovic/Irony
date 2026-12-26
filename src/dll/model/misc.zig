@@ -55,7 +55,7 @@ pub const Game = enum(u1) {
     t8 = 1,
 };
 
-pub const GameVersion = sdk.misc.BoundedArray(8, u8, 0, true);
+pub const GameVersion = sdk.misc.BoundedString(8);
 
 pub const MovePhase = enum(u3) {
     neutral = 0,

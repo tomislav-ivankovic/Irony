@@ -209,7 +209,7 @@ const TypeInfo = struct {
         } else if (hasTag(Type, math.vector_tag)) {
             const Alias = if (@typeInfo(Type.Array).array.len > 4) Type.Array else Type.Coords;
             return .{ .alias = fromType(Alias) };
-        } else if (hasTag(Type, misc.bounded_array_tag)) {
+        } else if (hasTag(Type, misc.bounded_array_tag) or hasTag(Type, misc.bounded_string_tag)) {
             return .{ .bounded_array = .{
                 .len_offset = @offsetOf(Type, "len"),
                 .len = fromType(Type.Length),

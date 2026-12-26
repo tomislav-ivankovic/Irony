@@ -1784,6 +1784,21 @@ test "readIronyFormat should load valid bounded strings when recording contains 
     try testing.expectEqualStrings("ab", recording[0].b.asSlice());
 }
 
+test "readIronyFormat should load valid UTF-8 into bounded strings when recording contains invalid UTF-8" {
+    const SavedString = struct { buffer: [5]u8, len: u8 };
+    const SavedFrame = struct { a: SavedString = .{ .buffer = @splat(0), .len = 0 } };
+    const LoadedFrame = struct { a: misc.BoundedString(4) = .empty };
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeIronyFormat(SavedFrame, testing.allocator, &.{.{
+        .a = .{ .buffer = .{ 'a', 0xFF, 0, 0, 0 }, .len = 2 },
+    }}, &writer);
+    var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
+    const recording = try readIronyFormat(LoadedFrame, testing.allocator, &reader, &.{});
+    defer testing.allocator.free(recording);
+    try testing.expectEqualStrings("a\xEF\xBF\xBD", recording[0].a.asSlice());
+}
+
 test "readIronyFormat should load fields that were saved under an alias" {
     const SavedInner = struct { old_c: f32 = -1 };
     const SavedUnion = union(enum) { old_x: u8, y: u16 };

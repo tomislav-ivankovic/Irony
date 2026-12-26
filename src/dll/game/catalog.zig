@@ -14,7 +14,7 @@ pub const Catalog = struct {
         name: Name = .empty,
         kind: Kind = .special,
 
-        pub const Name = sdk.misc.BoundedArray(63, u8, 0, true);
+        pub const Name = sdk.misc.BoundedString(63);
         pub const Kind = enum {
             regular,
             special,
@@ -100,7 +100,7 @@ fn readT7Name(
         return .empty;
     }
     const text = getText(manager, key);
-    return Catalog.Entity.Name.fromSliceTrimmed(std.mem.span(text));
+    return .fromUntrusted(std.mem.span(text));
 }
 
 fn readT8Table(
@@ -149,7 +149,7 @@ fn readT8Name(
     }
     const key = textKey(id);
     const text = findText(tables, &key) orelse return .empty;
-    return Catalog.Entity.Name.fromSliceTrimmed(std.mem.span(text));
+    return .fromUntrusted(std.mem.span(text));
 }
 
 fn t7CharacterKind(entry: *const game.CharacterListEntry(.t7)) Catalog.Entity.Kind {

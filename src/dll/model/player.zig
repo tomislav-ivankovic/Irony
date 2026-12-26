@@ -47,7 +47,7 @@ pub const PlayerRole = enum(u1) {
     }
 };
 
-pub const PlayerName = sdk.misc.BoundedArray(31, u8, 0, true);
+pub const PlayerName = sdk.misc.BoundedString(31);
 
 pub const Player = struct {
     name: model.PlayerName = .empty,

@@ -145,7 +145,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 break :block temp;
             };
             const fully_trimmed = std.mem.sliceTo(trimmed_front, ' ');
-            return .fromSliceTrimmed(fully_trimmed);
+            return .fromUntrusted(fully_trimmed);
         }
 
         pub fn captureSource(
@@ -429,7 +429,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
         fn capturePlayerName(info_maybe: ?*const game.PlayerInfo(game_id)) model.PlayerName {
             const info = info_maybe orelse return .empty;
             const slice = std.mem.sliceTo(&info.name, 0);
-            return model.PlayerName.fromSliceTrimmed(slice);
+            return .fromUntrusted(slice);
         }
 
         fn captureAttackType(player_maybe: ?*const GamePlayer) ?model.AttackType {
@@ -2368,16 +2368,19 @@ test "should capture player name correctly" {
     var capturer = Capturer(.t8){};
     const frame_1 = capturer.captureFrame(&gm(.{
         .main_player_info = &.{ .player_id = .player_1, .name = makePlayerName("Player 1") },
-        .secondary_player_info = &.{ .player_id = .player_2, .name = makePlayerName("Player 2") },
+        .secondary_player_info = &.{
+            .player_id = .player_2,
+            .name = makePlayerName(&@as([29]u8, @splat('a')) ++ "\xE6\x97\xA5"),
+        },
     }));
     const frame_2 = capturer.captureFrame(&gm(.{
-        .main_player_info = &.{ .player_id = .player_2, .name = makePlayerName("Player 3") },
+        .main_player_info = &.{ .player_id = .player_2, .name = makePlayerName("Player\xFF3") },
         .secondary_player_info = null,
     }));
     try testing.expectEqualStrings("Player 1", frame_1.getPlayerById(.player_1).name.asSlice());
-    try testing.expectEqualStrings("Player 2", frame_1.getPlayerById(.player_2).name.asSlice());
+    try testing.expectEqualStrings(&@as([29]u8, @splat('a')), frame_1.getPlayerById(.player_2).name.asSlice());
     try testing.expectEqualStrings("", frame_2.getPlayerById(.player_1).name.asSlice());
-    try testing.expectEqualStrings("Player 3", frame_2.getPlayerById(.player_2).name.asSlice());
+    try testing.expectEqualStrings("Player\xEF\xBF\xBD3", frame_2.getPlayerById(.player_2).name.asSlice());
 }
 
 test "should capture rounds won correctly" {
