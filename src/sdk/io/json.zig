@@ -1166,6 +1166,27 @@ fn readInt(Type: type, reader: *std.json.Reader, allocator: std.mem.Allocator) !
 }
 
 fn writeFloat(writer: *std.Io.Writer, value: anytype) !void {
+    if (std.math.isNan(value)) {
+        writer.writeAll("\"NaN\"") catch |err| {
+            misc.error_context.new("Failed to write NaN float value.", .{});
+            return err;
+        };
+        return;
+    }
+    if (std.math.isPositiveInf(value)) {
+        writer.writeAll("\"Infinity\"") catch |err| {
+            misc.error_context.new("Failed to write positive infinity float value.", .{});
+            return err;
+        };
+        return;
+    }
+    if (std.math.isNegativeInf(value)) {
+        writer.writeAll("\"-Infinity\"") catch |err| {
+            misc.error_context.new("Failed to write negative infinity float value.", .{});
+            return err;
+        };
+        return;
+    }
     writer.print("{}", .{value}) catch |err| {
         misc.error_context.new("Failed to write float value: {}", .{value});
         return err;
@@ -1179,16 +1200,28 @@ fn readFloat(Type: type, reader: *std.json.Reader, allocator: std.mem.Allocator)
     };
     defer freeIfAllocated(allocator, token);
     const string = switch (token) {
-        .allocated_number => |string| string,
+        .allocated_number, .allocated_string => |string| string,
         else => {
-            misc.error_context.new("Expected a number token but got: {s}", .{@tagName(token)});
+            misc.error_context.new("Expected a number or string token but got: {s}", .{@tagName(token)});
             return error.UnexpectedToken;
         },
     };
-    return std.fmt.parseFloat(Type, string) catch |err| {
+    const value = std.fmt.parseFloat(Type, string) catch |err| {
         misc.error_context.new("Failed to parse string as float: {s}", .{string});
         return err;
     };
+    switch (token) {
+        .allocated_number => if (!std.math.isFinite(value)) {
+            misc.error_context.new("Number is outside of the range of {s}: {s}", .{ @typeName(Type), string });
+            return error.Overflow;
+        },
+        .allocated_string => if (std.math.isFinite(value)) {
+            misc.error_context.new("Expected a NaN or infinity string but got: {s}", .{string});
+            return error.InvalidFloatString;
+        },
+        else => unreachable,
+    }
+    return value;
 }
 
 fn freeIfAllocated(allocator: std.mem.Allocator, token: std.json.Token) void {
@@ -2116,6 +2149,12 @@ test "readJsonValue should use default value for invalid value when default exis
         j: misc.BoundedArray(4, u8, 0, true) = .fromArray("ab".*),
         k: std.EnumArray(enum { k1, k2 }, f32) = .init(.{ .k1 = -25, .k2 = -26 }),
         l: std.EnumArray(enum { l1, l2 }, f32) = .init(.{ .l1 = -27, .l2 = -28 }),
+        m: u8 = 1,
+        n: u8 = 2,
+        o: f32 = -29,
+        p: f64 = -30,
+        q: f32 = -31,
+        r: union(enum) { r1: u8, r2: u8 } = .{ .r2 = 3 },
     };
     var reader = std.Io.Reader.fixed(
         \\{
@@ -2130,7 +2169,13 @@ test "readJsonValue should use default value for invalid value when default exis
         \\  "i": [9, false, 10],
         \\  "j": false,
         \\  "k": { "k1": 11, "k2": false },
-        \\  "l": false
+        \\  "l": false,
+        \\  "m": 256,
+        \\  "n": -1,
+        \\  "o": 1e39,
+        \\  "p": -1e309,
+        \\  "q": "1.5",
+        \\  "r": { "r3": 4 }
         \\}
     );
     const value = try readJsonValue(Value, &reader, &.{}, &options);
@@ -2147,6 +2192,12 @@ test "readJsonValue should use default value for invalid value when default exis
         .j = .fromArray("ab".*),
         .k = .init(.{ .k1 = 11, .k2 = -26 }),
         .l = .init(.{ .l1 = -27, .l2 = -28 }),
+        .m = 1,
+        .n = 2,
+        .o = -29,
+        .p = -30,
+        .q = -31,
+        .r = .{ .r2 = 4 },
     }, value);
 }
 
@@ -2171,6 +2222,12 @@ test "readJsonValue should error on invalid value when default exists and invali
         error.InvalidEnumValue,
         readJsonValue(struct { a: Union = .{ .b = 1 } }, &reader_5, null, &options),
     );
+    var reader_6 = std.Io.Reader.fixed("{ \"a\": 1e39 }");
+    try testing.expectError(error.Overflow, readJsonValue(struct { a: f32 = -1 }, &reader_6, null, &options));
+    var reader_7 = std.Io.Reader.fixed("{ \"a\": -1e309 }");
+    try testing.expectError(error.Overflow, readJsonValue(struct { a: f64 = -1 }, &reader_7, null, &options));
+    var reader_8 = std.Io.Reader.fixed("{ \"a\": \"1.5\" }");
+    try testing.expectError(error.InvalidFloatString, readJsonValue(struct { a: f32 = -1 }, &reader_8, null, &options));
 }
 
 test "readJsonValue should use default value for JSON array that is shorter than expected when default exists and too_short is use_default" {
@@ -2448,6 +2505,44 @@ test "writeJsonValue should write field names and not aliases" {
     try testing.expectEqualStrings(
         \\{"a":"x","b":{ "x":1 },"c":{"x":2}}
     , buffer[0..writer.end]);
+}
+
+test "writeJsonValue should write NaN and infinity as strings" {
+    const Value = struct { a: f32, b: f64, c: f32, d: f64, e: f32 };
+    const value = Value{
+        .a = std.math.nan(f32),
+        .b = -std.math.nan(f64),
+        .c = std.math.inf(f32),
+        .d = -std.math.inf(f64),
+        .e = -0.0,
+    };
+    var buffer: [128]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.none);
+    try testing.expectEqualStrings(
+        \\{"a":"NaN","b":"NaN","c":"Infinity","d":"-Infinity","e":-0}
+    , buffer[0..writer.end]);
+}
+
+test "readJsonValue should read NaN and infinity from strings" {
+    const Value = struct { a: f32, b: f64, c: f32, d: f64, e: f32, f: f64 };
+    var reader = std.Io.Reader.fixed(
+        \\{
+        \\  "a": "NaN",
+        \\  "b": "-nan",
+        \\  "c": "Infinity",
+        \\  "d": "inf",
+        \\  "e": "-Infinity",
+        \\  "f": "-inf"
+        \\}
+    );
+    const value = try readJsonValue(Value, &reader, null, &.received);
+    try testing.expect(std.math.isNan(value.a));
+    try testing.expect(std.math.isNan(value.b));
+    try testing.expectEqual(std.math.inf(f32), value.c);
+    try testing.expectEqual(std.math.inf(f64), value.d);
+    try testing.expectEqual(-std.math.inf(f32), value.e);
+    try testing.expectEqual(-std.math.inf(f64), value.f);
 }
 
 test "writeJsonValue should use writeJson when the type declares it" {
