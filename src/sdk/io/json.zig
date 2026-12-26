@@ -76,7 +76,6 @@ pub const JsonReadOptions = struct {
     invalid_value: enum { use_default, fail },
     too_short: enum { use_default, fail },
     too_long: enum { truncate, fail },
-    warn_on_missing_fields: bool,
 
     const Self = @This();
 
@@ -84,13 +83,11 @@ pub const JsonReadOptions = struct {
         .invalid_value = .use_default,
         .too_short = .use_default,
         .too_long = .truncate,
-        .warn_on_missing_fields = true,
     };
     pub const received = Self{
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .fail,
-        .warn_on_missing_fields = false,
     };
 };
 
@@ -681,6 +678,11 @@ fn readValueInner(
                 misc.error_context.new("JSON array ended early with length: {}", .{index});
                 return error.EarlyEnd;
             }
+            if (array.element.sanitize) |sanitize| {
+                for (@min(index, array.len)..array.len) |default_index| {
+                    sanitize(offsetPointer(value_pointer, default_index * array.element.size));
+                }
+            }
         },
         .tuple => |*tuple| {
             const begin_token = reader.next() catch |err| {
@@ -744,6 +746,11 @@ fn readValueInner(
                 misc.error_context.new("JSON array ended early with length: {}", .{index});
                 return error.EarlyEnd;
             }
+            for (tuple.fields[@min(index, tuple.fields.len)..]) |*field| {
+                if (field.info.sanitize) |sanitize| {
+                    sanitize(offsetPointer(value_pointer, field.offset));
+                }
+            }
         },
         .@"struct" => |*@"struct"| {
             const begin_token = reader.next() catch |err| {
@@ -759,7 +766,7 @@ fn readValueInner(
             }
             var found_fields_buffer: [max_object_fields]bool = undefined;
             const found_fields = found_fields_buffer[0..@"struct".fields.len];
-            @memset(found_fields, default_pointer != null);
+            @memset(found_fields, false);
             while (true) {
                 const token = reader.nextAllocMax(allocator, .alloc_always, buffer_size) catch |err| {
                     misc.error_context.new("Failed to read next struct field token.", .{});
@@ -807,23 +814,17 @@ fn readValueInner(
             }
             for (@"struct".fields, found_fields) |*field, found| {
                 if (!found) {
-                    const err = error.FieldNotFound;
-                    misc.error_context.new("Failed to find struct field inside JSON object: {s}", .{field.name});
                     const default_field_pointer = if (default_pointer) |pointer| block: {
                         break :block offsetConstPointer(pointer, field.offset);
                     } else field.default_value;
-                    if (default_field_pointer) |pointer| {
-                        misc.error_context.append("Falling back to default value.", .{});
-                        if (options.warn_on_missing_fields and !builtin.is_test) {
-                            misc.error_context.logWarning(err);
-                        }
-                        const field_pointer = offsetPointer(value_pointer, field.offset);
-                        copyBytes(field_pointer, pointer, field.info.size);
-                        if (field.info.sanitize) |sanitize| {
-                            sanitize(field_pointer);
-                        }
-                    } else {
-                        return err;
+                    const pointer = default_field_pointer orelse {
+                        misc.error_context.new("Failed to find struct field inside JSON object: {s}", .{field.name});
+                        return error.FieldNotFound;
+                    };
+                    const field_pointer = offsetPointer(value_pointer, field.offset);
+                    copyBytes(field_pointer, pointer, field.info.size);
+                    if (field.info.sanitize) |sanitize| {
+                        sanitize(field_pointer);
                     }
                 }
             }
@@ -962,7 +963,7 @@ fn readValueInner(
             }
             var found_keys_buffer: [max_object_fields]bool = undefined;
             const found_keys = found_keys_buffer[0..array.entries.len];
-            @memset(found_keys, default_pointer != null);
+            @memset(found_keys, false);
             while (true) {
                 const token = reader.nextAllocMax(allocator, .alloc_always, buffer_size) catch |err| {
                     misc.error_context.new("Failed to read next enum array entry token.", .{});
@@ -1011,8 +1012,13 @@ fn readValueInner(
             }
             for (array.entries, found_keys) |*entry, found| {
                 if (!found) {
-                    misc.error_context.new("Failed to find enum array entry inside JSON object: {s}", .{entry.name});
-                    return error.EntryNotFound;
+                    if (default_pointer == null) {
+                        misc.error_context.new("Failed to find enum array entry inside JSON object: {s}", .{entry.name});
+                        return error.EntryNotFound;
+                    }
+                    if (array.value.sanitize) |sanitize| {
+                        sanitize(offsetPointer(value_pointer, entry.offset));
+                    }
                 }
             }
         },
@@ -2026,7 +2032,6 @@ test "readJsonValue should truncate JSON array or string that is longer than exp
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .truncate,
-        .warn_on_missing_fields = true,
     };
     const Value = struct {
         a: [2]f32,
@@ -2056,7 +2061,6 @@ test "readJsonValue should error on JSON array or string that is longer than exp
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .fail,
-        .warn_on_missing_fields = false,
     };
     var reader_1 = std.Io.Reader.fixed("[1, 2, 3]");
     try testing.expectError(error.TooLong, readJsonValue([2]f32, &reader_1, null, &options));
@@ -2075,7 +2079,6 @@ test "readJsonValue should succeed on JSON array or string that fits exactly whe
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .fail,
-        .warn_on_missing_fields = false,
     };
     const Value = struct {
         a: [2]f32,
@@ -2130,7 +2133,6 @@ test "readJsonValue should use default value for invalid value when default exis
         .invalid_value = .use_default,
         .too_short = .fail,
         .too_long = .fail,
-        .warn_on_missing_fields = true,
     };
     const Value = struct {
         a: f32 = -1,
@@ -2202,7 +2204,6 @@ test "readJsonValue should error on invalid value when default exists and invali
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .fail,
-        .warn_on_missing_fields = false,
     };
     var reader_1 = std.Io.Reader.fixed("{ \"a\": false }");
     try testing.expectError(error.UnexpectedToken, readJsonValue(struct { a: f32 = -1 }, &reader_1, null, &options));
@@ -2231,7 +2232,6 @@ test "readJsonValue should use default value for JSON array that is shorter than
         .invalid_value = .fail,
         .too_short = .use_default,
         .too_long = .fail,
-        .warn_on_missing_fields = false,
     };
     const Value = struct {
         a: [3]f32 = .{ -1, -2, -3 },
@@ -2249,7 +2249,6 @@ test "readJsonValue should error on JSON array that is shorter than expected whe
         .invalid_value = .fail,
         .too_short = .fail,
         .too_long = .fail,
-        .warn_on_missing_fields = false,
     };
     var reader_1 = std.Io.Reader.fixed("{ \"a\": [1, 2] }");
     const Array = struct { a: [3]f32 = .{ -1, -2, -3 } };
@@ -2369,7 +2368,6 @@ test "readJsonValue should sanitize default values that are used as fallback whe
         .invalid_value = .use_default,
         .too_short = .use_default,
         .too_long = .truncate,
-        .warn_on_missing_fields = true,
     };
     const Sanitized = struct {
         value: u8,
@@ -2386,6 +2384,53 @@ test "readJsonValue should sanitize default values that are used as fallback whe
         Value{ .a = .{ .value = 10 }, .b = .{ .value = 10 } },
         try readJsonValue(Value, &reader, null, &options),
     );
+}
+
+test "readJsonValue should sanitize default values that are used for missing values" {
+    const Sanitized = struct {
+        value: u8,
+        pub fn sanitize(self: *@This()) void {
+            self.value = @min(self.value, 10);
+        }
+    };
+    const Value = struct {
+        a: Sanitized = .{ .value = 50 },
+        b: struct { b1: Sanitized, b2: Sanitized } = .{ .b1 = .{ .value = 60 }, .b2 = .{ .value = 70 } },
+        c: std.EnumArray(enum { c1, c2 }, Sanitized) = .init(.{ .c1 = .{ .value = 80 }, .c2 = .{ .value = 90 } }),
+    };
+    var reader = std.Io.Reader.fixed(
+        \\{ "b": { "b1": { "value": 1 } }, "c": { "c1": { "value": 2 } } }
+    );
+    try testing.expectEqual(Value{
+        .a = .{ .value = 10 },
+        .b = .{ .b1 = .{ .value = 1 }, .b2 = .{ .value = 10 } },
+        .c = .init(.{ .c1 = .{ .value = 2 }, .c2 = .{ .value = 10 } }),
+    }, try readJsonValue(Value, &reader, &.{}, &.received));
+}
+
+test "readJsonValue should sanitize default values that are used for missing array elements when too_short is use_default" {
+    const options = JsonReadOptions{
+        .invalid_value = .fail,
+        .too_short = .use_default,
+        .too_long = .fail,
+    };
+    const Sanitized = struct {
+        value: u8,
+        pub fn sanitize(self: *@This()) void {
+            self.value = @min(self.value, 10);
+        }
+    };
+    const Value = struct {
+        a: [2]Sanitized = .{ .{ .value = 50 }, .{ .value = 60 } },
+        b: struct { Sanitized, Sanitized } = .{ .{ .value = 70 }, .{ .value = 80 } },
+    };
+    var reader = std.Io.Reader.fixed(
+        \\{ "a": [{ "value": 1 }], "b": [{ "value": 2 }] }
+    );
+    try testing.expectEqual(Value{
+        .a = .{ .{ .value = 1 }, .{ .value = 10 } },
+        .b = .{ .{ .value = 2 }, .{ .value = 10 } },
+    }, try readJsonValue(Value, &reader, null, &options));
 }
 
 test "readJsonValue should read fields that were saved under an alias" {
