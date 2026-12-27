@@ -787,6 +787,17 @@ pub fn Matrix(comptime size: usize, comptime Element: type) type {
             };
         }
 
+        pub fn writeJsonSchema(
+            writer: *std.Io.Writer,
+            whitespace: *const io.JsonWhitespace,
+            options: *const io.JsonSchemaOptions,
+        ) !void {
+            io.writeJsonSchemaInner(Flat, writer, whitespace, options) catch |err| {
+                misc.error_context.append("Failed to write matrix's flat array schema.", .{});
+                return err;
+            };
+        }
+
         pub fn readJson(
             self: *Self,
             reader: *std.json.Reader,
@@ -1382,6 +1393,33 @@ test "writeJson should write matrix as a flat array on a single line" {
         \\  "matrix": [ 1, 2, 3, 4 ]
         \\}
     , buffer[0..writer.end]);
+}
+
+test "writeJsonSchema should write matrix schema as a flat array schema" {
+    var buffer: [256]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try io.writeJsonSchema(Matrix(2, f32), &writer, &.{ .new_line = .{} }, &.output);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "type": "array",
+        \\  "items": {
+        \\    "anyOf": [
+        \\      {
+        \\        "type": "number"
+        \\      },
+        \\      {
+        \\        "enum": [
+        \\          "NaN",
+        \\          "Infinity",
+        \\          "-Infinity"
+        \\        ]
+        \\      }
+        \\    ]
+        \\  },
+        \\  "minItems": 4,
+        \\  "maxItems": 4
+        \\}
+    , writer.buffered());
 }
 
 test "readJson should read matrix from a flat array" {

@@ -94,6 +94,22 @@ pub const JsonReadOptions = struct {
     };
 };
 
+pub const JsonSchemaOptions = struct {
+    default_values: enum { include, exclude },
+    required_fields: enum { without_default, all },
+
+    const Self = @This();
+
+    pub const input = Self{
+        .default_values = .include,
+        .required_fields = .without_default,
+    };
+    pub const output = Self{
+        .default_values = .exclude,
+        .required_fields = .all,
+    };
+};
+
 pub const JsonStringWriter = struct {
     vtable: std.Io.Writer.VTable,
     des_writer: *std.Io.Writer,
@@ -307,6 +323,30 @@ pub fn seekJsonField(reader: *std.json.Reader, scratch_allocator: std.mem.Alloca
             };
         };
     }
+}
+
+pub fn writeJsonSchema(
+    Type: type,
+    writer: *std.Io.Writer,
+    whitespace: *const JsonWhitespace,
+    options: *const JsonSchemaOptions,
+) !void {
+    return writeSchema(writer, TypeInfo.fromType(Type), whitespace, null, false, options) catch |err| {
+        misc.error_context.append("Failed to write root schema.", .{});
+        return err;
+    };
+}
+
+pub fn writeJsonSchemaInner(
+    Type: type,
+    writer: *std.Io.Writer,
+    whitespace: *const JsonWhitespace,
+    options: *const JsonSchemaOptions,
+) !void {
+    return writeSchema(writer, TypeInfo.fromType(Type), whitespace, null, false, options) catch |err| {
+        misc.error_context.append("Failed to write inner schema.", .{});
+        return err;
+    };
 }
 
 fn writeLargeArray(
@@ -709,6 +749,447 @@ fn writeValue(
         },
     }
 }
+
+fn writeSchema(
+    writer: *std.Io.Writer,
+    info: *const TypeInfo,
+    whitespace: *const JsonWhitespace,
+    default_pointer: ?*const anyopaque,
+    is_default_annotated: bool,
+    options: *const JsonSchemaOptions,
+) anyerror!void {
+    const annotated_default_pointer = switch (options.default_values) {
+        .include => if (is_default_annotated) default_pointer else null,
+        .exclude => null,
+    };
+    if (info.kind == .custom) {
+        const ops = info.kind.custom;
+        const pointer = annotated_default_pointer orelse {
+            return ops.writeSchema(writer, whitespace, options) catch |err| {
+                misc.error_context.append("Failed to write custom schema.", .{});
+                return err;
+            };
+        };
+        var object = SchemaContainer.beginObject(writer, whitespace) catch |err| {
+            misc.error_context.append("Failed to begin schema object.", .{});
+            return err;
+        };
+        object.key("allOf") catch |err| {
+            misc.error_context.append("Failed to write all of keyword.", .{});
+            return err;
+        };
+        var array = SchemaContainer.beginArray(writer, &object.inner_whitespace) catch |err| {
+            misc.error_context.append("Failed to begin all of array.", .{});
+            return err;
+        };
+        array.next() catch |err| {
+            misc.error_context.append("Failed to write custom schema separator.", .{});
+            return err;
+        };
+        ops.writeSchema(writer, &array.inner_whitespace, options) catch |err| {
+            misc.error_context.append("Failed to write custom schema.", .{});
+            return err;
+        };
+        array.end() catch |err| {
+            misc.error_context.append("Failed to end all of array.", .{});
+            return err;
+        };
+        writeSchemaDefault(&object, info, pointer) catch |err| {
+            misc.error_context.append("Failed to write custom schema default.", .{});
+            return err;
+        };
+        object.end() catch |err| {
+            misc.error_context.append("Failed to end schema object.", .{});
+            return err;
+        };
+        return;
+    }
+    var object = SchemaContainer.beginObject(writer, whitespace) catch |err| {
+        misc.error_context.append("Failed to begin schema object.", .{});
+        return err;
+    };
+    writeSchemaKeywords(&object, info, default_pointer, options) catch |err| {
+        misc.error_context.append("Failed to write schema keywords.", .{});
+        return err;
+    };
+    if (annotated_default_pointer) |pointer| {
+        writeSchemaDefault(&object, info, pointer) catch |err| {
+            misc.error_context.append("Failed to write schema default.", .{});
+            return err;
+        };
+    }
+    object.end() catch |err| {
+        misc.error_context.append("Failed to end schema object.", .{});
+        return err;
+    };
+}
+
+fn writeSchemaDefault(object: *SchemaContainer, info: *const TypeInfo, default_pointer: *const anyopaque) anyerror!void {
+    object.key("default") catch |err| {
+        misc.error_context.append("Failed to write default keyword.", .{});
+        return err;
+    };
+    writeValue(object.writer, info, default_pointer, &object.inner_whitespace) catch |err| {
+        misc.error_context.append("Failed to write default value.", .{});
+        return err;
+    };
+}
+
+// Mirrors how readValue uses defaults: a value that is missing from JSON is not required when it has a default.
+// Array element defaults depend on the element index, which a single items schema can't express, so they are treated as missing.
+fn writeSchemaKeywords(
+    object: *SchemaContainer,
+    info: *const TypeInfo,
+    default_pointer: ?*const anyopaque,
+    options: *const JsonSchemaOptions,
+) anyerror!void {
+    const writer = object.writer;
+    const inner_whitespace = &object.inner_whitespace;
+    switch (info.kind) {
+        .void => object.stringKeyword("type", "object") catch |err| {
+            misc.error_context.append("Failed to write void schema.", .{});
+            return err;
+        },
+        .primitive_value => |ops| switch (ops.schema) {
+            .boolean => object.stringKeyword("type", "boolean") catch |err| {
+                misc.error_context.append("Failed to write boolean schema.", .{});
+                return err;
+            },
+            .integer => |*integer| {
+                errdefer misc.error_context.append("Failed to write integer schema.", .{});
+                try object.stringKeyword("type", "integer");
+                try object.rawKeyword("minimum", integer.minimum);
+                try object.rawKeyword("maximum", integer.maximum);
+            },
+            .number => {
+                errdefer misc.error_context.append("Failed to write number schema.", .{});
+                try object.key("anyOf");
+                var any_of = try SchemaContainer.beginArray(writer, inner_whitespace);
+                try any_of.next();
+                var number = try SchemaContainer.beginObject(writer, &any_of.inner_whitespace);
+                try number.stringKeyword("type", "number");
+                try number.end();
+                try any_of.next();
+                var non_finite = try SchemaContainer.beginObject(writer, &any_of.inner_whitespace);
+                try non_finite.stringsKeyword("enum", &.{ "NaN", "Infinity", "-Infinity" });
+                try non_finite.end();
+                try any_of.end();
+            },
+        },
+        .@"enum" => |*@"enum"| object.stringsKeyword("enum", @"enum".names) catch |err| {
+            misc.error_context.append("Failed to write enum schema.", .{});
+            return err;
+        },
+        .optional => |*optional| {
+            const default_payload_pointer = if (default_pointer) |pointer| block: {
+                if (!optional.ops.isSome(pointer)) {
+                    break :block null;
+                }
+                break :block optional.ops.getPayload(@constCast(pointer));
+            } else null;
+            errdefer misc.error_context.append("Failed to write optional schema.", .{});
+            try object.key("anyOf");
+            var any_of = try SchemaContainer.beginArray(writer, inner_whitespace);
+            try any_of.next();
+            writeSchema(writer, optional.payload, &any_of.inner_whitespace, default_payload_pointer, false, options) catch |err| {
+                misc.error_context.append("Failed to write optional's payload schema.", .{});
+                return err;
+            };
+            try any_of.next();
+            var null_schema = try SchemaContainer.beginObject(writer, &any_of.inner_whitespace);
+            try null_schema.stringKeyword("type", "null");
+            try null_schema.end();
+            try any_of.end();
+        },
+        .array => |*array| {
+            errdefer misc.error_context.append("Failed to write array schema.", .{});
+            try object.stringKeyword("type", "array");
+            try object.key("items");
+            writeSchema(writer, array.element, inner_whitespace, null, false, options) catch |err| {
+                misc.error_context.append("Failed to write array element schema.", .{});
+                return err;
+            };
+            try object.integerKeyword("minItems", array.len);
+            try object.integerKeyword("maxItems", array.len);
+        },
+        .tuple => |*tuple| {
+            errdefer misc.error_context.append("Failed to write tuple schema.", .{});
+            try object.stringKeyword("type", "array");
+            if (tuple.fields.len > 0) {
+                try object.key("prefixItems");
+                var prefix_items = try SchemaContainer.beginArray(writer, inner_whitespace);
+                for (tuple.fields, 0..) |*field, index| {
+                    errdefer misc.error_context.append("Failed to write tuple field schema at index: {}", .{index});
+                    try prefix_items.next();
+                    const default_field_pointer = if (default_pointer) |pointer| offsetConstPointer(pointer, field.offset) else null;
+                    try writeSchema(writer, field.info, &prefix_items.inner_whitespace, default_field_pointer, false, options);
+                }
+                try prefix_items.end();
+            }
+            try object.integerKeyword("minItems", tuple.fields.len);
+            try object.integerKeyword("maxItems", tuple.fields.len);
+        },
+        .@"struct" => |*@"struct"| {
+            errdefer misc.error_context.append("Failed to write struct schema.", .{});
+            try object.stringKeyword("type", "object");
+            try object.key("properties");
+            var properties = try SchemaContainer.beginObject(writer, inner_whitespace);
+            for (@"struct".fields) |*field| {
+                errdefer misc.error_context.append("Failed to write struct field schema: {s}", .{field.name});
+                try properties.key(field.name);
+                const default_field_pointer = if (default_pointer) |pointer| block: {
+                    break :block offsetConstPointer(pointer, field.offset);
+                } else field.default_value;
+                const is_default_annotated = default_pointer == null;
+                try writeSchema(
+                    writer,
+                    field.info,
+                    &properties.inner_whitespace,
+                    default_field_pointer,
+                    is_default_annotated,
+                    options,
+                );
+            }
+            try properties.end();
+            switch (options.required_fields) {
+                .without_default => if (default_pointer != null) return,
+                .all => {},
+            }
+            var required: ?SchemaContainer = null;
+            for (@"struct".fields) |*field| {
+                const is_required = switch (options.required_fields) {
+                    .without_default => field.default_value == null,
+                    .all => true,
+                };
+                if (!is_required) {
+                    continue;
+                }
+                if (required == null) {
+                    try object.key("required");
+                    required = try SchemaContainer.beginArray(writer, inner_whitespace);
+                }
+                try required.?.next();
+                std.json.Stringify.encodeJsonString(field.name, .{}, writer) catch |err| {
+                    misc.error_context.new("Failed to write required field name: {s}", .{field.name});
+                    return err;
+                };
+            }
+            if (required) |*array| {
+                try array.end();
+            }
+        },
+        .@"union" => |*@"union"| {
+            errdefer misc.error_context.append("Failed to write union schema.", .{});
+            const default_field_index = if (default_pointer) |pointer| @"union".ops.getActiveFieldIndex(pointer) else null;
+            try object.key("anyOf");
+            var any_of = try SchemaContainer.beginArray(writer, inner_whitespace);
+            for (@"union".names, @"union".variants, 0..) |name, variant, index| {
+                errdefer misc.error_context.append("Failed to write union variant schema: {s}", .{name});
+                try any_of.next();
+                var variant_object = try SchemaContainer.beginObject(writer, &any_of.inner_whitespace);
+                try variant_object.stringKeyword("type", "object");
+                try variant_object.key("properties");
+                var properties = try SchemaContainer.beginObject(writer, &variant_object.inner_whitespace);
+                try properties.key(name);
+                const default_payload_pointer = if (default_field_index == index) block: {
+                    break :block @"union".ops.getFieldPointer(@constCast(default_pointer.?), index);
+                } else null;
+                try writeSchema(writer, variant, &properties.inner_whitespace, default_payload_pointer, false, options);
+                try properties.end();
+                try variant_object.stringsKeyword("required", &.{name});
+                try variant_object.rawKeyword("additionalProperties", "false");
+                try variant_object.end();
+            }
+            try any_of.end();
+        },
+        .@"packed" => |ops| ops.writeSchemaKeywords(object, default_pointer, options) catch |err| {
+            misc.error_context.append("Failed to write packed schema keywords.", .{});
+            return err;
+        },
+        .bounded_array => |*array| {
+            errdefer misc.error_context.append("Failed to write bounded array schema.", .{});
+            if (array.is_string) {
+                try object.stringKeyword("type", "string");
+                try object.integerKeyword("maxLength", array.max_len);
+                return;
+            }
+            try object.stringKeyword("type", "array");
+            try object.key("items");
+            writeSchema(writer, array.element, inner_whitespace, null, false, options) catch |err| {
+                misc.error_context.append("Failed to write bounded array element schema.", .{});
+                return err;
+            };
+            try object.integerKeyword("maxItems", array.max_len);
+        },
+        .enum_array => |*array| {
+            errdefer misc.error_context.append("Failed to write enum array schema.", .{});
+            try object.stringKeyword("type", "object");
+            try object.key("properties");
+            var properties = try SchemaContainer.beginObject(writer, inner_whitespace);
+            for (array.entries) |*entry| {
+                errdefer misc.error_context.append("Failed to write enum array entry schema: {s}", .{entry.name});
+                try properties.key(entry.name);
+                const default_entry_pointer = if (default_pointer) |pointer| offsetConstPointer(pointer, entry.offset) else null;
+                try writeSchema(writer, array.value, &properties.inner_whitespace, default_entry_pointer, false, options);
+            }
+            try properties.end();
+            switch (options.required_fields) {
+                .without_default => if (default_pointer != null) return,
+                .all => {},
+            }
+            if (array.entries.len == 0) {
+                return;
+            }
+            try object.key("required");
+            var required = try SchemaContainer.beginArray(writer, inner_whitespace);
+            for (array.entries) |*entry| {
+                try required.next();
+                std.json.Stringify.encodeJsonString(entry.name, .{}, writer) catch |err| {
+                    misc.error_context.new("Failed to write required entry name: {s}", .{entry.name});
+                    return err;
+                };
+            }
+            try required.end();
+        },
+        .custom => unreachable,
+    }
+}
+
+const SchemaContainer = struct {
+    writer: *std.Io.Writer,
+    whitespace: *const JsonWhitespace,
+    inner_whitespace: JsonWhitespace,
+    end_token: u8,
+    is_empty: bool,
+
+    const Self = @This();
+
+    fn beginObject(writer: *std.Io.Writer, whitespace: *const JsonWhitespace) !Self {
+        return begin(writer, whitespace, '{', '}');
+    }
+
+    fn beginArray(writer: *std.Io.Writer, whitespace: *const JsonWhitespace) !Self {
+        return begin(writer, whitespace, '[', ']');
+    }
+
+    fn begin(writer: *std.Io.Writer, whitespace: *const JsonWhitespace, begin_token: u8, end_token: u8) !Self {
+        writer.writeByte(begin_token) catch |err| {
+            misc.error_context.new("Failed to write begin token.", .{});
+            return err;
+        };
+        return .{
+            .writer = writer,
+            .whitespace = whitespace,
+            .inner_whitespace = whitespace.indented(),
+            .end_token = end_token,
+            .is_empty = true,
+        };
+    }
+
+    fn next(self: *Self) !void {
+        if (!self.is_empty) {
+            self.writer.writeByte(',') catch |err| {
+                misc.error_context.new("Failed to write separator.", .{});
+                return err;
+            };
+        }
+        self.inner_whitespace.write(self.writer) catch |err| {
+            misc.error_context.append("Failed to write separator whitespace.", .{});
+            return err;
+        };
+        self.is_empty = false;
+    }
+
+    fn key(self: *Self, name: []const u8) !void {
+        self.next() catch |err| {
+            misc.error_context.append("Failed to write key separator.", .{});
+            return err;
+        };
+        std.json.Stringify.encodeJsonString(name, .{}, self.writer) catch |err| {
+            misc.error_context.new("Failed to write key: {s}", .{name});
+            return err;
+        };
+        self.writer.writeByte(':') catch |err| {
+            misc.error_context.new("Failed to write key value separator.", .{});
+            return err;
+        };
+        self.inner_whitespace.writeSpace(self.writer) catch |err| {
+            misc.error_context.append("Failed to write key value whitespace.", .{});
+            return err;
+        };
+    }
+
+    fn rawKeyword(self: *Self, name: []const u8, raw_value: []const u8) !void {
+        self.key(name) catch |err| {
+            misc.error_context.append("Failed to write keyword name.", .{});
+            return err;
+        };
+        self.writer.writeAll(raw_value) catch |err| {
+            misc.error_context.new("Failed to write keyword value: {s}", .{raw_value});
+            return err;
+        };
+    }
+
+    fn integerKeyword(self: *Self, name: []const u8, value: usize) !void {
+        self.key(name) catch |err| {
+            misc.error_context.append("Failed to write keyword name.", .{});
+            return err;
+        };
+        self.writer.print("{}", .{value}) catch |err| {
+            misc.error_context.new("Failed to write keyword value: {}", .{value});
+            return err;
+        };
+    }
+
+    fn stringKeyword(self: *Self, name: []const u8, value: []const u8) !void {
+        self.key(name) catch |err| {
+            misc.error_context.append("Failed to write keyword name.", .{});
+            return err;
+        };
+        std.json.Stringify.encodeJsonString(value, .{}, self.writer) catch |err| {
+            misc.error_context.new("Failed to write keyword value: {s}", .{value});
+            return err;
+        };
+    }
+
+    fn stringsKeyword(self: *Self, name: []const u8, values: []const [:0]const u8) !void {
+        self.key(name) catch |err| {
+            misc.error_context.append("Failed to write keyword name.", .{});
+            return err;
+        };
+        var array = beginArray(self.writer, &self.inner_whitespace) catch |err| {
+            misc.error_context.append("Failed to begin keyword array.", .{});
+            return err;
+        };
+        for (values) |value| {
+            array.next() catch |err| {
+                misc.error_context.append("Failed to write keyword array separator.", .{});
+                return err;
+            };
+            std.json.Stringify.encodeJsonString(value, .{}, self.writer) catch |err| {
+                misc.error_context.new("Failed to write keyword array value: {s}", .{value});
+                return err;
+            };
+        }
+        array.end() catch |err| {
+            misc.error_context.append("Failed to end keyword array.", .{});
+            return err;
+        };
+    }
+
+    fn end(self: *const Self) !void {
+        if (!self.is_empty) {
+            self.whitespace.write(self.writer) catch |err| {
+                misc.error_context.append("Failed to write end token whitespace.", .{});
+                return err;
+            };
+        }
+        self.writer.writeByte(self.end_token) catch |err| {
+            misc.error_context.new("Failed to write end token.", .{});
+            return err;
+        };
+    }
+};
 
 fn readValue(
     reader: *std.json.Reader,
@@ -1437,8 +1918,9 @@ inline fn hasCustomJson(Type: type) bool {
         }
         const has_write = @hasDecl(Type, "writeJson");
         const has_read = @hasDecl(Type, "readJson");
-        if (has_write != has_read) {
-            @compileError(@typeName(Type) ++ " must declare both writeJson and readJson or neither of them.");
+        const has_schema = @hasDecl(Type, "writeJsonSchema");
+        if (has_write != has_read or has_write != has_schema) {
+            @compileError(@typeName(Type) ++ " must declare all of writeJson, readJson and writeJsonSchema or none of them.");
         }
         return has_write;
     }
@@ -1711,6 +2193,17 @@ const TypeInfo = struct {
 const PrimitiveValueOps = struct {
     write: *const fn (writer: *std.Io.Writer, value_pointer: *const anyopaque) anyerror!void,
     read: *const fn (reader: *std.json.Reader, allocator: std.mem.Allocator, value_pointer: *anyopaque) anyerror!void,
+    schema: Schema,
+
+    pub const Schema = union(enum) {
+        boolean: void,
+        integer: Integer,
+        number: void,
+    };
+    pub const Integer = struct {
+        minimum: [:0]const u8,
+        maximum: [:0]const u8,
+    };
 
     pub fn fromType(Type: type) *const PrimitiveValueOps {
         const Impl = struct {
@@ -1741,7 +2234,16 @@ const PrimitiveValueOps = struct {
                 };
             }
         };
-        return &.{ .write = Impl.write, .read = Impl.read };
+        const schema: Schema = switch (@typeInfo(Type)) {
+            .bool => .boolean,
+            .int => .{ .integer = .{
+                .minimum = std.fmt.comptimePrint("{}", .{std.math.minInt(Type)}),
+                .maximum = std.fmt.comptimePrint("{}", .{std.math.maxInt(Type)}),
+            } },
+            .float => .number,
+            else => @compileError("Unsupported type: " ++ @typeName(Type)),
+        };
+        return &.{ .write = Impl.write, .read = Impl.read, .schema = schema };
     }
 };
 
@@ -1907,6 +2409,11 @@ const PackedOps = struct {
         default_pointer: ?*const anyopaque,
         options: *const JsonReadOptions,
     ) anyerror!void,
+    writeSchemaKeywords: *const fn (
+        object: *SchemaContainer,
+        default_pointer: ?*const anyopaque,
+        options: *const JsonSchemaOptions,
+    ) anyerror!void,
 
     pub fn fromType(Packed: type) *const PackedOps {
         const info = &@typeInfo(Packed).@"struct";
@@ -1955,8 +2462,21 @@ const PackedOps = struct {
                 const typed_value_pointer: *Packed = @ptrCast(@alignCast(value_pointer));
                 typed_value_pointer.* = pack(&unpacked);
             }
+            fn writeUnpackedSchemaKeywords(
+                object: *SchemaContainer,
+                default_pointer: ?*const anyopaque,
+                options: *const JsonSchemaOptions,
+            ) anyerror!void {
+                const default_unpacked = if (default_pointer) |pointer| unpack(@ptrCast(@alignCast(pointer))) else null;
+                const default_unpacked_pointer = if (default_unpacked) |*value| value else null;
+                const unpacked_info = TypeInfo.fromTypeWithAliases(Unpacked, Packed);
+                writeSchemaKeywords(object, unpacked_info, default_unpacked_pointer, options) catch |err| {
+                    misc.error_context.append("Failed to write unpacked schema keywords.", .{});
+                    return err;
+                };
+            }
         };
-        return &.{ .write = Impl.write, .read = Impl.read };
+        return &.{ .write = Impl.write, .read = Impl.read, .writeSchemaKeywords = Impl.writeUnpackedSchemaKeywords };
     }
 };
 
@@ -1972,6 +2492,11 @@ const CustomOps = struct {
         value_pointer: *anyopaque,
         default_pointer: ?*const anyopaque,
         options: *const JsonReadOptions,
+    ) anyerror!void,
+    writeSchema: *const fn (
+        writer: *std.Io.Writer,
+        whitespace: *const JsonWhitespace,
+        options: *const JsonSchemaOptions,
     ) anyerror!void,
 
     pub fn fromType(Type: type) *const CustomOps {
@@ -2001,8 +2526,18 @@ const CustomOps = struct {
                     return err;
                 };
             }
+            fn writeSchema(
+                writer: *std.Io.Writer,
+                whitespace: *const JsonWhitespace,
+                options: *const JsonSchemaOptions,
+            ) anyerror!void {
+                Type.writeJsonSchema(writer, whitespace, options) catch |err| {
+                    misc.error_context.append("Failed to write {s} schema using writeJsonSchema.", .{@typeName(Type)});
+                    return err;
+                };
+            }
         };
-        return &.{ .write = Impl.write, .read = Impl.read };
+        return &.{ .write = Impl.write, .read = Impl.read, .writeSchema = Impl.writeSchema };
     }
 };
 
@@ -2016,6 +2551,9 @@ test "readJsonValue should read the same value that writeJsonValue wrote" {
         pub fn writeJson(self: *const @This(), writer: *std.Io.Writer, whitespace: *const JsonWhitespace) !void {
             const value = @backingInt(self.*);
             try writeJsonValueInner(i32, &value, writer, whitespace);
+        }
+        pub fn writeJsonSchema(_: *std.Io.Writer, _: *const JsonWhitespace, _: *const JsonSchemaOptions) !void {
+            unreachable;
         }
         pub fn readJson(
             self: *@This(),
@@ -2406,6 +2944,728 @@ test "seekJsonField should error on field name that does not fit into scratch al
     var scratch_buffer: [16]u8 = undefined;
     var scratch_allocator = std.heap.FixedBufferAllocator.init(&scratch_buffer);
     try testing.expectError(error.ValueTooLong, seekJsonField(&json_reader, scratch_allocator.allocator(), "b"));
+}
+
+test "writeJsonSchema should write schema of every kind of value" {
+    const Value = struct {
+        void: void,
+        bool: bool,
+        u8: u8,
+        u16: u16,
+        u32: u32,
+        u64: u64,
+        i8: i8,
+        i16: i16,
+        i32: i32,
+        i64: i64,
+        f32: f32,
+        f64: f64,
+        optional: ?bool,
+        @"enum": enum { a, b },
+        @"struct": struct { a: bool, b: bool },
+        packed_struct: packed struct { a: u18, b: u14 },
+        tuple: struct { bool, bool },
+        array: [2]bool,
+        tagged_union: union(enum) { a: bool, b: bool },
+        array_of_struct: [2]struct { a: bool, b: bool },
+        struct_of_array: struct { a: [2]bool, b: [2]bool },
+        bounded_array: misc.BoundedArray(4, bool, false, false),
+        bounded_string: misc.BoundedString(4),
+        enum_array: std.EnumArray(enum { a, b }, bool),
+        vector: math.Vec2,
+        matrix: math.Mat2,
+        @"\"escape\"": enum { @"\"", @"\"\"" },
+    };
+    var buffer: [16384]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonSchema(Value, &writer, &.{ .new_line = .{} }, &.input);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "type": "object",
+        \\  "properties": {
+        \\    "void": {
+        \\      "type": "object"
+        \\    },
+        \\    "bool": {
+        \\      "type": "boolean"
+        \\    },
+        \\    "u8": {
+        \\      "type": "integer",
+        \\      "minimum": 0,
+        \\      "maximum": 255
+        \\    },
+        \\    "u16": {
+        \\      "type": "integer",
+        \\      "minimum": 0,
+        \\      "maximum": 65535
+        \\    },
+        \\    "u32": {
+        \\      "type": "integer",
+        \\      "minimum": 0,
+        \\      "maximum": 4294967295
+        \\    },
+        \\    "u64": {
+        \\      "type": "integer",
+        \\      "minimum": 0,
+        \\      "maximum": 18446744073709551615
+        \\    },
+        \\    "i8": {
+        \\      "type": "integer",
+        \\      "minimum": -128,
+        \\      "maximum": 127
+        \\    },
+        \\    "i16": {
+        \\      "type": "integer",
+        \\      "minimum": -32768,
+        \\      "maximum": 32767
+        \\    },
+        \\    "i32": {
+        \\      "type": "integer",
+        \\      "minimum": -2147483648,
+        \\      "maximum": 2147483647
+        \\    },
+        \\    "i64": {
+        \\      "type": "integer",
+        \\      "minimum": -9223372036854775808,
+        \\      "maximum": 9223372036854775807
+        \\    },
+        \\    "f32": {
+        \\      "anyOf": [
+        \\        {
+        \\          "type": "number"
+        \\        },
+        \\        {
+        \\          "enum": [
+        \\            "NaN",
+        \\            "Infinity",
+        \\            "-Infinity"
+        \\          ]
+        \\        }
+        \\      ]
+        \\    },
+        \\    "f64": {
+        \\      "anyOf": [
+        \\        {
+        \\          "type": "number"
+        \\        },
+        \\        {
+        \\          "enum": [
+        \\            "NaN",
+        \\            "Infinity",
+        \\            "-Infinity"
+        \\          ]
+        \\        }
+        \\      ]
+        \\    },
+        \\    "optional": {
+        \\      "anyOf": [
+        \\        {
+        \\          "type": "boolean"
+        \\        },
+        \\        {
+        \\          "type": "null"
+        \\        }
+        \\      ]
+        \\    },
+        \\    "enum": {
+        \\      "enum": [
+        \\        "a",
+        \\        "b"
+        \\      ]
+        \\    },
+        \\    "struct": {
+        \\      "type": "object",
+        \\      "properties": {
+        \\        "a": {
+        \\          "type": "boolean"
+        \\        },
+        \\        "b": {
+        \\          "type": "boolean"
+        \\        }
+        \\      },
+        \\      "required": [
+        \\        "a",
+        \\        "b"
+        \\      ]
+        \\    },
+        \\    "packed_struct": {
+        \\      "type": "object",
+        \\      "properties": {
+        \\        "a": {
+        \\          "type": "integer",
+        \\          "minimum": 0,
+        \\          "maximum": 262143
+        \\        },
+        \\        "b": {
+        \\          "type": "integer",
+        \\          "minimum": 0,
+        \\          "maximum": 16383
+        \\        }
+        \\      },
+        \\      "required": [
+        \\        "a",
+        \\        "b"
+        \\      ]
+        \\    },
+        \\    "tuple": {
+        \\      "type": "array",
+        \\      "prefixItems": [
+        \\        {
+        \\          "type": "boolean"
+        \\        },
+        \\        {
+        \\          "type": "boolean"
+        \\        }
+        \\      ],
+        \\      "minItems": 2,
+        \\      "maxItems": 2
+        \\    },
+        \\    "array": {
+        \\      "type": "array",
+        \\      "items": {
+        \\        "type": "boolean"
+        \\      },
+        \\      "minItems": 2,
+        \\      "maxItems": 2
+        \\    },
+        \\    "tagged_union": {
+        \\      "anyOf": [
+        \\        {
+        \\          "type": "object",
+        \\          "properties": {
+        \\            "a": {
+        \\              "type": "boolean"
+        \\            }
+        \\          },
+        \\          "required": [
+        \\            "a"
+        \\          ],
+        \\          "additionalProperties": false
+        \\        },
+        \\        {
+        \\          "type": "object",
+        \\          "properties": {
+        \\            "b": {
+        \\              "type": "boolean"
+        \\            }
+        \\          },
+        \\          "required": [
+        \\            "b"
+        \\          ],
+        \\          "additionalProperties": false
+        \\        }
+        \\      ]
+        \\    },
+        \\    "array_of_struct": {
+        \\      "type": "array",
+        \\      "items": {
+        \\        "type": "object",
+        \\        "properties": {
+        \\          "a": {
+        \\            "type": "boolean"
+        \\          },
+        \\          "b": {
+        \\            "type": "boolean"
+        \\          }
+        \\        },
+        \\        "required": [
+        \\          "a",
+        \\          "b"
+        \\        ]
+        \\      },
+        \\      "minItems": 2,
+        \\      "maxItems": 2
+        \\    },
+        \\    "struct_of_array": {
+        \\      "type": "object",
+        \\      "properties": {
+        \\        "a": {
+        \\          "type": "array",
+        \\          "items": {
+        \\            "type": "boolean"
+        \\          },
+        \\          "minItems": 2,
+        \\          "maxItems": 2
+        \\        },
+        \\        "b": {
+        \\          "type": "array",
+        \\          "items": {
+        \\            "type": "boolean"
+        \\          },
+        \\          "minItems": 2,
+        \\          "maxItems": 2
+        \\        }
+        \\      },
+        \\      "required": [
+        \\        "a",
+        \\        "b"
+        \\      ]
+        \\    },
+        \\    "bounded_array": {
+        \\      "type": "array",
+        \\      "items": {
+        \\        "type": "boolean"
+        \\      },
+        \\      "maxItems": 4
+        \\    },
+        \\    "bounded_string": {
+        \\      "type": "string",
+        \\      "maxLength": 4
+        \\    },
+        \\    "enum_array": {
+        \\      "type": "object",
+        \\      "properties": {
+        \\        "a": {
+        \\          "type": "boolean"
+        \\        },
+        \\        "b": {
+        \\          "type": "boolean"
+        \\        }
+        \\      },
+        \\      "required": [
+        \\        "a",
+        \\        "b"
+        \\      ]
+        \\    },
+        \\    "vector": {
+        \\      "type": "array",
+        \\      "items": {
+        \\        "anyOf": [
+        \\          {
+        \\            "type": "number"
+        \\          },
+        \\          {
+        \\            "enum": [
+        \\              "NaN",
+        \\              "Infinity",
+        \\              "-Infinity"
+        \\            ]
+        \\          }
+        \\        ]
+        \\      },
+        \\      "minItems": 2,
+        \\      "maxItems": 2
+        \\    },
+        \\    "matrix": {
+        \\      "type": "array",
+        \\      "items": {
+        \\        "anyOf": [
+        \\          {
+        \\            "type": "number"
+        \\          },
+        \\          {
+        \\            "enum": [
+        \\              "NaN",
+        \\              "Infinity",
+        \\              "-Infinity"
+        \\            ]
+        \\          }
+        \\        ]
+        \\      },
+        \\      "minItems": 4,
+        \\      "maxItems": 4
+        \\    },
+        \\    "\"escape\"": {
+        \\      "enum": [
+        \\        "\"",
+        \\        "\"\""
+        \\      ]
+        \\    }
+        \\  },
+        \\  "required": [
+        \\    "void",
+        \\    "bool",
+        \\    "u8",
+        \\    "u16",
+        \\    "u32",
+        \\    "u64",
+        \\    "i8",
+        \\    "i16",
+        \\    "i32",
+        \\    "i64",
+        \\    "f32",
+        \\    "f64",
+        \\    "optional",
+        \\    "enum",
+        \\    "struct",
+        \\    "packed_struct",
+        \\    "tuple",
+        \\    "array",
+        \\    "tagged_union",
+        \\    "array_of_struct",
+        \\    "struct_of_array",
+        \\    "bounded_array",
+        \\    "bounded_string",
+        \\    "enum_array",
+        \\    "vector",
+        \\    "matrix",
+        \\    "\"escape\""
+        \\  ]
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonSchema should write default values when default_values is include" {
+    const options = JsonSchemaOptions{
+        .default_values = .include,
+        .required_fields = .all,
+    };
+    const Value = struct { a: bool, b: u8 = 5, inner: struct { x: bool } = .{ .x = true } };
+    var buffer: [512]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonSchema(Value, &writer, &.{ .new_line = .{} }, &options);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "type": "object",
+        \\  "properties": {
+        \\    "a": {
+        \\      "type": "boolean"
+        \\    },
+        \\    "b": {
+        \\      "type": "integer",
+        \\      "minimum": 0,
+        \\      "maximum": 255,
+        \\      "default": 5
+        \\    },
+        \\    "inner": {
+        \\      "type": "object",
+        \\      "properties": {
+        \\        "x": {
+        \\          "type": "boolean"
+        \\        }
+        \\      },
+        \\      "required": [
+        \\        "x"
+        \\      ],
+        \\      "default": {
+        \\        "x": true
+        \\      }
+        \\    }
+        \\  },
+        \\  "required": [
+        \\    "a",
+        \\    "b",
+        \\    "inner"
+        \\  ]
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonSchema should not write default values when default_values is exclude" {
+    const options = JsonSchemaOptions{
+        .default_values = .exclude,
+        .required_fields = .all,
+    };
+    const Value = struct { a: bool, b: u8 = 5, inner: struct { x: bool } = .{ .x = true } };
+    var buffer: [512]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonSchema(Value, &writer, &.{ .new_line = .{} }, &options);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "type": "object",
+        \\  "properties": {
+        \\    "a": {
+        \\      "type": "boolean"
+        \\    },
+        \\    "b": {
+        \\      "type": "integer",
+        \\      "minimum": 0,
+        \\      "maximum": 255
+        \\    },
+        \\    "inner": {
+        \\      "type": "object",
+        \\      "properties": {
+        \\        "x": {
+        \\          "type": "boolean"
+        \\        }
+        \\      },
+        \\      "required": [
+        \\        "x"
+        \\      ]
+        \\    }
+        \\  },
+        \\  "required": [
+        \\    "a",
+        \\    "b",
+        \\    "inner"
+        \\  ]
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonSchema should require only values without default when required_fields is without_default" {
+    const options = JsonSchemaOptions{
+        .default_values = .exclude,
+        .required_fields = .without_default,
+    };
+    const Value = struct { a: bool, b: u8 = 5, inner: struct { x: bool } = .{ .x = true } };
+    var buffer: [512]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonSchema(Value, &writer, &.{ .new_line = .{} }, &options);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "type": "object",
+        \\  "properties": {
+        \\    "a": {
+        \\      "type": "boolean"
+        \\    },
+        \\    "b": {
+        \\      "type": "integer",
+        \\      "minimum": 0,
+        \\      "maximum": 255
+        \\    },
+        \\    "inner": {
+        \\      "type": "object",
+        \\      "properties": {
+        \\        "x": {
+        \\          "type": "boolean"
+        \\        }
+        \\      }
+        \\    }
+        \\  },
+        \\  "required": [
+        \\    "a"
+        \\  ]
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonSchema should require all values when required_fields is all" {
+    const options = JsonSchemaOptions{
+        .default_values = .exclude,
+        .required_fields = .all,
+    };
+    const Value = struct { a: bool, b: u8 = 5, inner: struct { x: bool } = .{ .x = true } };
+    var buffer: [512]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonSchema(Value, &writer, &.{ .new_line = .{} }, &options);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "type": "object",
+        \\  "properties": {
+        \\    "a": {
+        \\      "type": "boolean"
+        \\    },
+        \\    "b": {
+        \\      "type": "integer",
+        \\      "minimum": 0,
+        \\      "maximum": 255
+        \\    },
+        \\    "inner": {
+        \\      "type": "object",
+        \\      "properties": {
+        \\        "x": {
+        \\          "type": "boolean"
+        \\        }
+        \\      },
+        \\      "required": [
+        \\        "x"
+        \\      ]
+        \\    }
+        \\  },
+        \\  "required": [
+        \\    "a",
+        \\    "b",
+        \\    "inner"
+        \\  ]
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonSchema should not require values that are filled from enclosing default when required_fields is without_default" {
+    const Inner = struct { x: bool, y: u8 };
+    const Union = union(enum) { a: Inner, b: Inner };
+    const Value = struct {
+        @"struct": Inner = .{ .x = true, .y = 1 },
+        optional: ?Inner = .{ .x = true, .y = 2 },
+        @"union": Union = .{ .a = .{ .x = true, .y = 3 } },
+    };
+    var buffer: [4096]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonSchema(Value, &writer, &.{ .new_line = .{} }, &.input);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "type": "object",
+        \\  "properties": {
+        \\    "struct": {
+        \\      "type": "object",
+        \\      "properties": {
+        \\        "x": {
+        \\          "type": "boolean"
+        \\        },
+        \\        "y": {
+        \\          "type": "integer",
+        \\          "minimum": 0,
+        \\          "maximum": 255
+        \\        }
+        \\      },
+        \\      "default": {
+        \\        "x": true,
+        \\        "y": 1
+        \\      }
+        \\    },
+        \\    "optional": {
+        \\      "anyOf": [
+        \\        {
+        \\          "type": "object",
+        \\          "properties": {
+        \\            "x": {
+        \\              "type": "boolean"
+        \\            },
+        \\            "y": {
+        \\              "type": "integer",
+        \\              "minimum": 0,
+        \\              "maximum": 255
+        \\            }
+        \\          }
+        \\        },
+        \\        {
+        \\          "type": "null"
+        \\        }
+        \\      ],
+        \\      "default": {
+        \\        "x": true,
+        \\        "y": 2
+        \\      }
+        \\    },
+        \\    "union": {
+        \\      "anyOf": [
+        \\        {
+        \\          "type": "object",
+        \\          "properties": {
+        \\            "a": {
+        \\              "type": "object",
+        \\              "properties": {
+        \\                "x": {
+        \\                  "type": "boolean"
+        \\                },
+        \\                "y": {
+        \\                  "type": "integer",
+        \\                  "minimum": 0,
+        \\                  "maximum": 255
+        \\                }
+        \\              }
+        \\            }
+        \\          },
+        \\          "required": [
+        \\            "a"
+        \\          ],
+        \\          "additionalProperties": false
+        \\        },
+        \\        {
+        \\          "type": "object",
+        \\          "properties": {
+        \\            "b": {
+        \\              "type": "object",
+        \\              "properties": {
+        \\                "x": {
+        \\                  "type": "boolean"
+        \\                },
+        \\                "y": {
+        \\                  "type": "integer",
+        \\                  "minimum": 0,
+        \\                  "maximum": 255
+        \\                }
+        \\              },
+        \\              "required": [
+        \\                "x",
+        \\                "y"
+        \\              ]
+        \\            }
+        \\          },
+        \\          "required": [
+        \\            "b"
+        \\          ],
+        \\          "additionalProperties": false
+        \\        }
+        \\      ],
+        \\      "default": { "a": {
+        \\        "x": true,
+        \\        "y": 3
+        \\      } }
+        \\    }
+        \\  }
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonSchema should use writeJsonSchema when the type declares it" {
+    const Custom = enum {
+        x,
+        pub fn writeJson(_: *const @This(), writer: *std.Io.Writer, _: *const JsonWhitespace) !void {
+            try writer.writeAll("\"custom x\"");
+        }
+        pub fn writeJsonSchema(writer: *std.Io.Writer, _: *const JsonWhitespace, _: *const JsonSchemaOptions) !void {
+            try writer.writeAll("{\"type\":\"string\"}");
+        }
+        pub fn readJson(
+            _: *@This(),
+            _: *std.json.Reader,
+            _: std.mem.Allocator,
+            _: ?*const @This(),
+            _: *const JsonReadOptions,
+        ) !void {
+            unreachable;
+        }
+    };
+    const Value = struct { a: Custom, b: Custom = .x };
+    var buffer: [512]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonSchema(Value, &writer, &.none, &.input);
+    try testing.expectEqualStrings(
+        \\{"type":"object","properties":{"a":{"type":"string"},"b":{"allOf":[{"type":"string"}],"default":"custom x"}},"required":["a"]}
+    , writer.buffered());
+}
+
+test "writeJsonSchema should write names and not aliases" {
+    const Enum = enum {
+        x,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const Union = union(enum) {
+        x: bool,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .x = &.{"old_x"} };
+    };
+    const Value = struct {
+        a: Enum,
+        b: Union,
+        pub const field_aliases: misc.FieldAliases(@This()) = .{ .a = &.{"old_a"}, .b = &.{"old_b"} };
+    };
+    var buffer: [512]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonSchema(Value, &writer, &.{ .new_line = .{} }, &.input);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "type": "object",
+        \\  "properties": {
+        \\    "a": {
+        \\      "enum": [
+        \\        "x"
+        \\      ]
+        \\    },
+        \\    "b": {
+        \\      "anyOf": [
+        \\        {
+        \\          "type": "object",
+        \\          "properties": {
+        \\            "x": {
+        \\              "type": "boolean"
+        \\            }
+        \\          },
+        \\          "required": [
+        \\            "x"
+        \\          ],
+        \\          "additionalProperties": false
+        \\        }
+        \\      ]
+        \\    }
+        \\  },
+        \\  "required": [
+        \\    "a",
+        \\    "b"
+        \\  ]
+        \\}
+    , writer.buffered());
 }
 
 test "readJsonValue should ignore JSON object fields and entries that are not expected" {
@@ -3100,6 +4360,9 @@ test "writeJsonValue should use writeJson when the type declares it" {
             const value = @backingInt(self.*);
             try writeJsonValueInner(i32, &value, writer, whitespace);
         }
+        pub fn writeJsonSchema(_: *std.Io.Writer, _: *const JsonWhitespace, _: *const JsonSchemaOptions) !void {
+            unreachable;
+        }
         pub fn readJson(
             _: *@This(),
             _: *std.json.Reader,
@@ -3123,6 +4386,9 @@ test "readJsonValue should use readJson when the type declares it" {
         a = 1,
         b = 2,
         pub fn writeJson(_: *const @This(), _: *std.Io.Writer, _: *const JsonWhitespace) !void {
+            unreachable;
+        }
+        pub fn writeJsonSchema(_: *std.Io.Writer, _: *const JsonWhitespace, _: *const JsonSchemaOptions) !void {
             unreachable;
         }
         pub fn readJson(

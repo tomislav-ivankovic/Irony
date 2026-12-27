@@ -523,6 +523,17 @@ pub fn Vector(comptime size: usize, comptime Element: type) type {
             };
         }
 
+        pub fn writeJsonSchema(
+            writer: *std.Io.Writer,
+            whitespace: *const io.JsonWhitespace,
+            options: *const io.JsonSchemaOptions,
+        ) !void {
+            io.writeJsonSchemaInner(Array, writer, whitespace, options) catch |err| {
+                misc.error_context.append("Failed to write vector's array schema.", .{});
+                return err;
+            };
+        }
+
         pub fn readJson(
             self: *Self,
             reader: *std.json.Reader,
@@ -936,6 +947,33 @@ test "writeJson should write vector as an array on a single line" {
         \\  "vector": [ 1, 2 ]
         \\}
     , buffer[0..writer.end]);
+}
+
+test "writeJsonSchema should write vector schema as an array schema" {
+    var buffer: [256]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try io.writeJsonSchema(Vector(2, f32), &writer, &.{ .new_line = .{} }, &.output);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "type": "array",
+        \\  "items": {
+        \\    "anyOf": [
+        \\      {
+        \\        "type": "number"
+        \\      },
+        \\      {
+        \\        "enum": [
+        \\          "NaN",
+        \\          "Infinity",
+        \\          "-Infinity"
+        \\        ]
+        \\      }
+        \\    ]
+        \\  },
+        \\  "minItems": 2,
+        \\  "maxItems": 2
+        \\}
+    , writer.buffered());
 }
 
 test "readJson should read vector from an array" {
