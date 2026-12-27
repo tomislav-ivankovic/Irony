@@ -15,6 +15,7 @@ const passed_marker_name = "tests_passed.txt";
 pub const std_options_debug_io = runner_io;
 pub const std_options: std.Options = .{
     .logFn = log,
+    .http_disable_tls = true,
 };
 
 var log_err_count: usize = 0;

@@ -1,3 +1,5 @@
+pub const HttpServer = @import("http.zig").HttpServer;
+pub const HttpServerOptions = @import("http.zig").HttpServerOptions;
 pub const json_rpc = @import("json_rpc.zig");
 pub const protocol_version = @import("server.zig").protocol_version;
 pub const RequestHeaders = @import("server.zig").RequestHeaders;
