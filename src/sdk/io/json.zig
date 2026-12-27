@@ -94,6 +94,50 @@ pub const JsonReadOptions = struct {
     };
 };
 
+pub const JsonStringWriter = struct {
+    vtable: std.Io.Writer.VTable,
+    des_writer: *std.Io.Writer,
+    buffer: []u8,
+
+    const Self = @This();
+
+    pub fn fromWriter(des_writer: *std.Io.Writer, buffer: []u8) Self {
+        return .{
+            .vtable = .{ .drain = drain },
+            .des_writer = des_writer,
+            .buffer = buffer,
+        };
+    }
+
+    pub fn writer(self: *Self) std.Io.Writer {
+        return .{
+            .vtable = &self.vtable,
+            .buffer = self.buffer,
+        };
+    }
+
+    fn drain(w: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.Writer.Error!usize {
+        const self: *Self = @constCast(@fieldParentPtr("vtable", w.vtable));
+        try self.escape(w.buffer[0..w.end]);
+        w.end = 0;
+        var consumed: usize = 0;
+        for (data[0..(data.len - 1)]) |chunk| {
+            try self.escape(chunk);
+            consumed += chunk.len;
+        }
+        const last_chunk = data[data.len - 1];
+        for (0..splat) |_| {
+            try self.escape(last_chunk);
+            consumed += last_chunk.len;
+        }
+        return consumed;
+    }
+
+    fn escape(self: *Self, bytes: []const u8) std.Io.Writer.Error!void {
+        try std.json.Stringify.encodeJsonStringChars(bytes, .{}, self.des_writer);
+    }
+};
+
 pub fn writeJsonValue(
     comptime Type: type,
     value: *const Type,
@@ -2214,6 +2258,54 @@ test "seekJsonField should error on value that is not an object" {
     var json_reader = std.json.Reader.init(testing.allocator, &reader);
     defer json_reader.deinit();
     try testing.expectError(error.UnexpectedToken, seekJsonField(&json_reader, testing.allocator, "a"));
+}
+
+test "JsonStringWriter should escape written bytes as JSON string characters" {
+    var des_buffer: [64]u8 = undefined;
+    var des_writer = std.Io.Writer.fixed(&des_buffer);
+    var string_buffer: [64]u8 = undefined;
+    var string_writer = JsonStringWriter.fromWriter(&des_writer, &string_buffer);
+    var writer = string_writer.writer();
+    try writer.writeAll("a\"b\\c\nd\tč");
+    try writer.flush();
+    try testing.expectEqualStrings("a\\\"b\\\\c\\nd\\tč", des_writer.buffered());
+}
+
+test "JsonStringWriter should escape written bytes when writes do not fit into buffer" {
+    var des_buffer: [64]u8 = undefined;
+    var des_writer = std.Io.Writer.fixed(&des_buffer);
+    var string_writer = JsonStringWriter.fromWriter(&des_writer, &.{});
+    var writer = string_writer.writer();
+    try writer.writeAll("a\"");
+    try writer.writeAll("č"[0..1]);
+    try writer.writeAll("č"[1..2]);
+    try writer.splatByteAll('\\', 3);
+    try writer.flush();
+    try testing.expectEqualStrings("a\\\"č\\\\\\\\\\\\", des_writer.buffered());
+}
+
+test "JsonStringWriter should write JSON value as a string that reads back as the same JSON" {
+    const Value = struct { a: misc.BoundedString(16), b: [2]f32 };
+    const value = Value{ .a = .fromArray("\"x\" č".*), .b = .{ 1, 2 } };
+    const whitespace = JsonWhitespace{ .new_line = .{} };
+
+    var json_buffer: [256]u8 = undefined;
+    var json_writer = std.Io.Writer.fixed(&json_buffer);
+    try writeJsonValue(Value, &value, &json_writer, &whitespace);
+
+    var string_buffer: [256]u8 = undefined;
+    var des_writer = std.Io.Writer.fixed(&string_buffer);
+    try des_writer.writeByte('"');
+    var escape_buffer: [4]u8 = undefined;
+    var string_writer = JsonStringWriter.fromWriter(&des_writer, &escape_buffer);
+    var writer = string_writer.writer();
+    try writeJsonValue(Value, &value, &writer, &whitespace);
+    try writer.flush();
+    try des_writer.writeByte('"');
+
+    const parsed = try std.json.parseFromSlice([]const u8, testing.allocator, des_writer.buffered(), .{});
+    defer parsed.deinit();
+    try testing.expectEqualStrings(json_writer.buffered(), parsed.value);
 }
 
 test "readJsonValue should ignore JSON object fields and entries that are not expected" {

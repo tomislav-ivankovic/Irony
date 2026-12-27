@@ -2,6 +2,7 @@ pub const writeIronyFormat = @import("irony.zig").writeIronyFormat;
 pub const readIronyFormat = @import("irony.zig").readIronyFormat;
 pub const JsonWhitespace = @import("json.zig").JsonWhitespace;
 pub const JsonReadOptions = @import("json.zig").JsonReadOptions;
+pub const JsonStringWriter = @import("json.zig").JsonStringWriter;
 pub const writeJsonValue = @import("json.zig").writeJsonValue;
 pub const readJsonValue = @import("json.zig").readJsonValue;
 pub const writeJsonValueInner = @import("json.zig").writeJsonValueInner;
