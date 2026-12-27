@@ -220,6 +220,42 @@ pub fn readLargeJsonArrayInner(
     };
 }
 
+pub fn seekJsonField(reader: *std.json.Reader, scratch_allocator: std.mem.Allocator, name: []const u8) !void {
+    const begin_token = reader.next() catch |err| {
+        misc.error_context.new("Failed to read object begin token.", .{});
+        return err;
+    };
+    if (begin_token != .object_begin) {
+        misc.error_context.new("Expected object begin token but got: {s}", .{@tagName(begin_token)});
+        return error.UnexpectedToken;
+    }
+    while (true) {
+        const token = reader.nextAllocMax(scratch_allocator, .alloc_always, buffer_size) catch |err| {
+            misc.error_context.new("Failed to read next object field token.", .{});
+            return err;
+        };
+        defer freeIfAllocated(scratch_allocator, token);
+        const key = switch (token) {
+            .allocated_string => |string| string,
+            .object_end => {
+                misc.error_context.new("Failed to find field inside JSON object: {s}", .{name});
+                return error.FieldNotFound;
+            },
+            else => {
+                misc.error_context.new("Expected string or object end token but got: {s}", .{@tagName(token)});
+                return error.UnexpectedToken;
+            },
+        };
+        if (std.mem.eql(u8, key, name)) {
+            return;
+        }
+        reader.skipValue() catch |err| {
+            misc.error_context.new("Failed to skip field value: {s}", .{key});
+            return err;
+        };
+    }
+}
+
 fn writeLargeArray(
     Element: type,
     slice: []const Element,
@@ -2136,6 +2172,48 @@ test "readLargeJsonArrayInner should read the same value that writeLargeJsonArra
     defer list.deinit(testing.allocator);
     try testing.expectEqualSlices(Element, &array, list.items);
     try testing.expectEqualStrings("after", (try json_reader.next()).string);
+}
+
+test "seekJsonField should position reader at the field value when field exists" {
+    var reader = std.Io.Reader.fixed(
+        \\{"a": 1, "b": {"c": 2}, "\u0064": [3, 4], "e": 5}
+    );
+    var json_reader = std.json.Reader.init(testing.allocator, &reader);
+    defer json_reader.deinit();
+    try seekJsonField(&json_reader, testing.allocator, "d");
+    var value: [2]i32 = undefined;
+    try readJsonValueInner([2]i32, &json_reader, testing.allocator, &value, null, &.strict);
+    try testing.expectEqual([2]i32{ 3, 4 }, value);
+}
+
+test "seekJsonField should position reader at the first field value when field name repeats" {
+    var reader = std.Io.Reader.fixed(
+        \\{"a": 1, "a": 2}
+    );
+    var json_reader = std.json.Reader.init(testing.allocator, &reader);
+    defer json_reader.deinit();
+    try seekJsonField(&json_reader, testing.allocator, "a");
+    var value: i32 = undefined;
+    try readJsonValueInner(i32, &json_reader, testing.allocator, &value, null, &.strict);
+    try testing.expectEqual(1, value);
+}
+
+test "seekJsonField should error on field that does not exist" {
+    var reader = std.Io.Reader.fixed(
+        \\{"a": 1, "b": {"c": 2}}
+    );
+    var json_reader = std.json.Reader.init(testing.allocator, &reader);
+    defer json_reader.deinit();
+    try testing.expectError(error.FieldNotFound, seekJsonField(&json_reader, testing.allocator, "c"));
+}
+
+test "seekJsonField should error on value that is not an object" {
+    var reader = std.Io.Reader.fixed(
+        \\["a", 1]
+    );
+    var json_reader = std.json.Reader.init(testing.allocator, &reader);
+    defer json_reader.deinit();
+    try testing.expectError(error.UnexpectedToken, seekJsonField(&json_reader, testing.allocator, "a"));
 }
 
 test "readJsonValue should ignore JSON object fields and entries that are not expected" {

@@ -10,6 +10,7 @@ pub const writeLargeJsonArray = @import("json.zig").writeLargeJsonArray;
 pub const readLargeJsonArray = @import("json.zig").readLargeJsonArray;
 pub const writeLargeJsonArrayInner = @import("json.zig").writeLargeJsonArrayInner;
 pub const readLargeJsonArrayInner = @import("json.zig").readLargeJsonArrayInner;
+pub const seekJsonField = @import("json.zig").seekJsonField;
 pub const VirtualCwdIo = @import("virtual_cwd_io.zig").VirtualCwdIo;
 pub const ZstdEncoder = @import("zstd.zig").ZstdEncoder;
 pub const ZstdDecoder = @import("zstd.zig").ZstdDecoder;
