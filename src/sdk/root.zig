@@ -3,6 +3,7 @@ pub const dx12 = @import("dx12/root.zig");
 pub const io = @import("io/root.zig");
 pub const log = @import("log/root.zig");
 pub const math = @import("math/root.zig");
+pub const mcp = @import("mcp/root.zig");
 pub const memory = @import("memory/root.zig");
 pub const misc = @import("misc/root.zig");
 pub const os = @import("os/root.zig");
