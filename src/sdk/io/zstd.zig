@@ -98,9 +98,9 @@ pub const ZstdEncoder = struct {
 
     fn drain(w: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.Writer.Error!usize {
         const self: *Self = @constCast(@fieldParentPtr("vtable", w.vtable));
-        var consumed: usize = 0;
-        consumed += try self.consume(w.buffer[0..w.end]);
+        _ = try self.consume(w.buffer[0..w.end]);
         w.end = 0;
+        var consumed: usize = 0;
         if (data.len == 0) {
             return consumed;
         }
