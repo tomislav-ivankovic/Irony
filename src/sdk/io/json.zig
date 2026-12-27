@@ -267,7 +267,10 @@ pub fn readLargeJsonArrayInner(
 pub fn seekJsonField(reader: *std.json.Reader, scratch_allocator: std.mem.Allocator, name: []const u8) !void {
     const begin_token = reader.next() catch |err| {
         misc.error_context.new("Failed to read object begin token.", .{});
-        return err;
+        return switch (err) {
+            error.OutOfMemory => error.ValueTooLong,
+            else => err,
+        };
     };
     if (begin_token != .object_begin) {
         misc.error_context.new("Expected object begin token but got: {s}", .{@tagName(begin_token)});
@@ -276,7 +279,10 @@ pub fn seekJsonField(reader: *std.json.Reader, scratch_allocator: std.mem.Alloca
     while (true) {
         const token = reader.nextAllocMax(scratch_allocator, .alloc_always, buffer_size) catch |err| {
             misc.error_context.new("Failed to read next object field token.", .{});
-            return err;
+            return switch (err) {
+                error.OutOfMemory => error.ValueTooLong,
+                else => err,
+            };
         };
         defer freeIfAllocated(scratch_allocator, token);
         const key = switch (token) {
@@ -295,7 +301,10 @@ pub fn seekJsonField(reader: *std.json.Reader, scratch_allocator: std.mem.Alloca
         }
         reader.skipValue() catch |err| {
             misc.error_context.new("Failed to skip field value: {s}", .{key});
-            return err;
+            return switch (err) {
+                error.OutOfMemory => error.ValueTooLong,
+                else => err,
+            };
         };
     }
 }
@@ -338,7 +347,10 @@ fn readLargeArray(
 ) !std.ArrayList(Element) {
     const begin_token = reader.next() catch |err| {
         misc.error_context.new("Failed to read array begin token.", .{});
-        return err;
+        return switch (err) {
+            error.OutOfMemory => error.ValueTooLong,
+            else => err,
+        };
     };
     if (begin_token != .array_begin) {
         misc.error_context.new("Expected array begin token but got: {s}", .{@tagName(begin_token)});
@@ -372,7 +384,10 @@ fn readLargeArray(
 
     _ = reader.next() catch |err| {
         misc.error_context.new("Failed to read array end token.", .{});
-        return err;
+        return switch (err) {
+            error.OutOfMemory => error.ValueTooLong,
+            else => err,
+        };
     };
     return list;
 }
@@ -705,9 +720,16 @@ fn readValue(
 ) anyerror!void {
     const start_height = reader.stackHeight();
     readValueWithoutFallback(reader, allocator, info, value_pointer, default_pointer, options) catch |err| {
-        recoverFromReadError(reader, err, start_height, default_pointer != null, options) catch |recover_err| {
+        const read_err = switch (err) {
+            error.OutOfMemory => error.ValueTooLong,
+            else => err,
+        };
+        recoverFromReadError(reader, read_err, start_height, default_pointer != null, options) catch |recover_err| {
             misc.error_context.append("Failed to recover from read error.", .{});
-            return recover_err;
+            return switch (recover_err) {
+                error.OutOfMemory => error.ValueTooLong,
+                else => recover_err,
+            };
         };
         copyBytes(value_pointer, default_pointer.?, info.size);
     };
@@ -2306,6 +2328,84 @@ test "JsonStringWriter should write JSON value as a string that reads back as th
     const parsed = try std.json.parseFromSlice([]const u8, testing.allocator, des_writer.buffered(), .{});
     defer parsed.deinit();
     try testing.expectEqualStrings(json_writer.buffered(), parsed.value);
+}
+
+test "readJsonValueInner should error on value that does not fit into scratch allocator" {
+    var reader = std.Io.Reader.fixed(
+        \\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    );
+    var json_reader = std.json.Reader.init(testing.allocator, &reader);
+    defer json_reader.deinit();
+    var scratch_buffer: [16]u8 = undefined;
+    var scratch_allocator = std.heap.FixedBufferAllocator.init(&scratch_buffer);
+    var value: misc.BoundedString(64) = undefined;
+    try testing.expectError(
+        error.ValueTooLong,
+        readJsonValueInner(misc.BoundedString(64), &json_reader, scratch_allocator.allocator(), &value, null, &.strict),
+    );
+}
+
+test "readJsonValueInner should error on value that does not fit into reader allocator" {
+    var json = std.ArrayList(u8).empty;
+    defer json.deinit(testing.allocator);
+    try json.appendSlice(testing.allocator, "{\"a\":");
+    try json.appendNTimes(testing.allocator, '[', 1000);
+    try json.appendNTimes(testing.allocator, ']', 1000);
+    try json.append(testing.allocator, '}');
+    var reader = std.Io.Reader.fixed(json.items);
+    var reader_buffer: [16]u8 = undefined;
+    var reader_allocator = std.heap.FixedBufferAllocator.init(&reader_buffer);
+    var json_reader = std.json.Reader.init(reader_allocator.allocator(), &reader);
+    defer json_reader.deinit();
+    const Value = struct {};
+    var value: Value = undefined;
+    try testing.expectError(
+        error.ValueTooLong,
+        readJsonValueInner(Value, &json_reader, testing.allocator, &value, null, &.strict),
+    );
+}
+
+test "readLargeJsonArrayInner should error on element that does not fit into scratch allocator" {
+    var reader = std.Io.Reader.fixed(
+        \\["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    );
+    var json_reader = std.json.Reader.init(testing.allocator, &reader);
+    defer json_reader.deinit();
+    var scratch_buffer: [16]u8 = undefined;
+    var scratch_allocator = std.heap.FixedBufferAllocator.init(&scratch_buffer);
+    try testing.expectError(
+        error.ValueTooLong,
+        readLargeJsonArrayInner(
+            misc.BoundedString(64),
+            testing.allocator,
+            &json_reader,
+            scratch_allocator.allocator(),
+            null,
+            &.strict,
+        ),
+    );
+}
+
+test "readLargeJsonArrayInner should error on out of memory when allocator fails" {
+    var reader = std.Io.Reader.fixed("[1, 2]");
+    var json_reader = std.json.Reader.init(testing.allocator, &reader);
+    defer json_reader.deinit();
+    var failing_allocator = testing.FailingAllocator.init(testing.allocator, .{ .fail_index = 0 });
+    try testing.expectError(
+        error.OutOfMemory,
+        readLargeJsonArrayInner(f32, failing_allocator.allocator(), &json_reader, testing.allocator, null, &.strict),
+    );
+}
+
+test "seekJsonField should error on field name that does not fit into scratch allocator" {
+    var reader = std.Io.Reader.fixed(
+        \\{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": 1, "b": 2}
+    );
+    var json_reader = std.json.Reader.init(testing.allocator, &reader);
+    defer json_reader.deinit();
+    var scratch_buffer: [16]u8 = undefined;
+    var scratch_allocator = std.heap.FixedBufferAllocator.init(&scratch_buffer);
+    try testing.expectError(error.ValueTooLong, seekJsonField(&json_reader, scratch_allocator.allocator(), "b"));
 }
 
 test "readJsonValue should ignore JSON object fields and entries that are not expected" {
