@@ -41,6 +41,7 @@ test {
     _ = @import("sdk/math/vector.zig");
 
     _ = @import("sdk/mcp/json_rpc.zig");
+    _ = @import("sdk/mcp/server.zig");
 
     _ = @import("sdk/memory/bitfield.zig");
     _ = @import("sdk/memory/boolean.zig");
