@@ -128,19 +128,19 @@ pub fn readJsonValue(
     return value;
 }
 
-pub fn writeNestedJsonValue(
+pub fn writeJsonValueInner(
     comptime Type: type,
     value: *const Type,
     writer: *std.Io.Writer,
     whitespace: *const JsonWhitespace,
 ) !void {
     return writeValue(writer, TypeInfo.fromType(Type), value, whitespace) catch |err| {
-        misc.error_context.append("Failed to write nested value.", .{});
+        misc.error_context.append("Failed to write inner value.", .{});
         return err;
     };
 }
 
-pub fn readNestedJsonValue(
+pub fn readJsonValueInner(
     comptime Type: type,
     reader: *std.json.Reader,
     allocator: std.mem.Allocator,
@@ -149,12 +149,78 @@ pub fn readNestedJsonValue(
     options: *const JsonReadOptions,
 ) !void {
     readValue(reader, allocator, TypeInfo.fromType(Type), value, default, options) catch |err| {
-        misc.error_context.append("Failed to read nested value.", .{});
+        misc.error_context.append("Failed to read inner value.", .{});
         return err;
     };
 }
 
 pub fn writeLargeJsonArray(
+    Element: type,
+    slice: []const Element,
+    writer: *std.Io.Writer,
+) !void {
+    return writeLargeArray(Element, slice, writer) catch |err| {
+        misc.error_context.append("Failed to write root array.", .{});
+        return err;
+    };
+}
+
+pub fn readLargeJsonArray(
+    Element: type,
+    allocator: std.mem.Allocator,
+    reader: *std.Io.Reader,
+    default_element: ?*const Element,
+    options: *const JsonReadOptions,
+) !std.ArrayList(Element) {
+    var buffer: [buffer_size]u8 = undefined;
+    var buffer_allocator = std.heap.FixedBufferAllocator.init(&buffer);
+    var json_reader = std.json.Reader.init(buffer_allocator.allocator(), reader);
+    defer json_reader.deinit();
+    var list = readLargeArray(
+        Element,
+        allocator,
+        &json_reader,
+        buffer_allocator.allocator(),
+        default_element,
+        options,
+    ) catch |err| {
+        misc.error_context.append("Failed to read root array.", .{});
+        return err;
+    };
+    errdefer list.deinit(allocator);
+    readEndOfDocument(&json_reader, options) catch |err| {
+        misc.error_context.append("Failed to read end of document after the root array.", .{});
+        return err;
+    };
+    return list;
+}
+
+pub fn writeLargeJsonArrayInner(
+    Element: type,
+    slice: []const Element,
+    writer: *std.Io.Writer,
+) !void {
+    return writeLargeArray(Element, slice, writer) catch |err| {
+        misc.error_context.append("Failed to write inner array.", .{});
+        return err;
+    };
+}
+
+pub fn readLargeJsonArrayInner(
+    Element: type,
+    allocator: std.mem.Allocator,
+    reader: *std.json.Reader,
+    scratch_allocator: std.mem.Allocator,
+    default_element: ?*const Element,
+    options: *const JsonReadOptions,
+) !std.ArrayList(Element) {
+    return readLargeArray(Element, allocator, reader, scratch_allocator, default_element, options) catch |err| {
+        misc.error_context.append("Failed to read inner array.", .{});
+        return err;
+    };
+}
+
+fn writeLargeArray(
     Element: type,
     slice: []const Element,
     writer: *std.Io.Writer,
@@ -182,19 +248,15 @@ pub fn writeLargeJsonArray(
     };
 }
 
-pub fn readLargeJsonArray(
+fn readLargeArray(
     Element: type,
     allocator: std.mem.Allocator,
-    reader: *std.Io.Reader,
+    reader: *std.json.Reader,
+    scratch_allocator: std.mem.Allocator,
     default_element: ?*const Element,
     options: *const JsonReadOptions,
 ) !std.ArrayList(Element) {
-    var buffer: [buffer_size]u8 = undefined;
-    var buffer_allocator = std.heap.FixedBufferAllocator.init(&buffer);
-    var json_reader = std.json.Reader.init(buffer_allocator.allocator(), reader);
-    defer json_reader.deinit();
-
-    const begin_token = json_reader.next() catch |err| {
+    const begin_token = reader.next() catch |err| {
         misc.error_context.new("Failed to read array begin token.", .{});
         return err;
     };
@@ -208,7 +270,7 @@ pub fn readLargeJsonArray(
     var index: usize = 0;
     while (true) {
         errdefer misc.error_context.append("Failed to read array element at index: {}", .{index});
-        const token_type = json_reader.peekNextTokenType() catch |err| {
+        const token_type = reader.peekNextTokenType() catch |err| {
             misc.error_context.new("Failed to peek element token type.", .{});
             return err;
         };
@@ -217,7 +279,7 @@ pub fn readLargeJsonArray(
         }
         var element: Element = undefined;
         const element_info = TypeInfo.fromType(Element);
-        readValue(&json_reader, buffer_allocator.allocator(), element_info, &element, default_element, options) catch |err| {
+        readValue(reader, scratch_allocator, element_info, &element, default_element, options) catch |err| {
             misc.error_context.append("Failed to read element value.", .{});
             return err;
         };
@@ -228,12 +290,8 @@ pub fn readLargeJsonArray(
         index += 1;
     }
 
-    _ = json_reader.next() catch |err| {
+    _ = reader.next() catch |err| {
         misc.error_context.new("Failed to read array end token.", .{});
-        return err;
-    };
-    readEndOfDocument(&json_reader, options) catch |err| {
-        misc.error_context.append("Failed to read end of document after the array.", .{});
         return err;
     };
     return list;
@@ -566,7 +624,7 @@ fn readValue(
     options: *const JsonReadOptions,
 ) anyerror!void {
     const start_height = reader.stackHeight();
-    readValueInner(reader, allocator, info, value_pointer, default_pointer, options) catch |err| {
+    readValueWithoutFallback(reader, allocator, info, value_pointer, default_pointer, options) catch |err| {
         recoverFromReadError(reader, err, start_height, default_pointer != null, options) catch |recover_err| {
             misc.error_context.append("Failed to recover from read error.", .{});
             return recover_err;
@@ -606,7 +664,7 @@ fn recoverFromReadError(
     }
 }
 
-fn readValueInner(
+fn readValueWithoutFallback(
     reader: *std.json.Reader,
     allocator: std.mem.Allocator,
     info: *const TypeInfo,
@@ -1855,7 +1913,7 @@ test "readJsonValue should read the same value that writeJsonValue wrote" {
         b = 2,
         pub fn writeJson(self: *const @This(), writer: *std.Io.Writer, whitespace: *const JsonWhitespace) !void {
             const value = @backingInt(self.*);
-            try writeNestedJsonValue(i32, &value, writer, whitespace);
+            try writeJsonValueInner(i32, &value, writer, whitespace);
         }
         pub fn readJson(
             self: *@This(),
@@ -1865,7 +1923,7 @@ test "readJsonValue should read the same value that writeJsonValue wrote" {
             options: *const JsonReadOptions,
         ) !void {
             var value: i32 = undefined;
-            try readNestedJsonValue(i32, reader, allocator, &value, null, options);
+            try readJsonValueInner(i32, reader, allocator, &value, null, options);
             self.* = switch (value) {
                 1 => .a,
                 2 => .b,
@@ -2040,6 +2098,44 @@ test "readLargeJsonArray should read the same value that writeLargeJsonArray wro
     var list = try readLargeJsonArray(Element, testing.allocator, &reader, &.{}, &.strict);
     defer list.deinit(testing.allocator);
     try testing.expectEqualSlices(Element, &array, list.items);
+}
+
+test "readJsonValueInner should read the same value that writeJsonValueInner wrote" {
+    const Value = struct { a: f32, b: ?i32 };
+    const value = Value{ .a = 1, .b = null };
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writer.writeAll("{\"value\":");
+    try writeJsonValueInner(Value, &value, &writer, &.none);
+    try writer.writeAll(",\"after\":1}");
+    var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
+    var json_reader = std.json.Reader.init(testing.allocator, &reader);
+    defer json_reader.deinit();
+    try testing.expectEqual(std.json.Token.object_begin, try json_reader.next());
+    try testing.expectEqualStrings("value", (try json_reader.next()).string);
+    var read_value: Value = undefined;
+    try readJsonValueInner(Value, &json_reader, testing.allocator, &read_value, null, &.strict);
+    try testing.expectEqual(value, read_value);
+    try testing.expectEqualStrings("after", (try json_reader.next()).string);
+}
+
+test "readLargeJsonArrayInner should read the same value that writeLargeJsonArrayInner wrote" {
+    const Element = struct { a: f32, b: ?i32 };
+    const array = [2]Element{ .{ .a = 1, .b = 2 }, .{ .a = 3, .b = null } };
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writer.writeAll("{\"array\":");
+    try writeLargeJsonArrayInner(Element, &array, &writer);
+    try writer.writeAll(",\"after\":1}");
+    var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
+    var json_reader = std.json.Reader.init(testing.allocator, &reader);
+    defer json_reader.deinit();
+    try testing.expectEqual(std.json.Token.object_begin, try json_reader.next());
+    try testing.expectEqualStrings("array", (try json_reader.next()).string);
+    var list = try readLargeJsonArrayInner(Element, testing.allocator, &json_reader, testing.allocator, null, &.strict);
+    defer list.deinit(testing.allocator);
+    try testing.expectEqualSlices(Element, &array, list.items);
+    try testing.expectEqualStrings("after", (try json_reader.next()).string);
 }
 
 test "readJsonValue should ignore JSON object fields and entries that are not expected" {
@@ -2732,7 +2828,7 @@ test "writeJsonValue should use writeJson when the type declares it" {
         b = 2,
         pub fn writeJson(self: *const @This(), writer: *std.Io.Writer, whitespace: *const JsonWhitespace) !void {
             const value = @backingInt(self.*);
-            try writeNestedJsonValue(i32, &value, writer, whitespace);
+            try writeJsonValueInner(i32, &value, writer, whitespace);
         }
         pub fn readJson(
             _: *@This(),
@@ -2767,7 +2863,7 @@ test "readJsonValue should use readJson when the type declares it" {
             options: *const JsonReadOptions,
         ) !void {
             var value: i32 = undefined;
-            try readNestedJsonValue(i32, reader, allocator, &value, null, options);
+            try readJsonValueInner(i32, reader, allocator, &value, null, options);
             self.* = switch (value) {
                 1 => .a,
                 2 => .b,

@@ -781,7 +781,7 @@ pub fn Matrix(comptime size: usize, comptime Element: type) type {
         }
 
         pub fn writeJson(self: *const Self, writer: *std.Io.Writer, whitespace: *const io.JsonWhitespace) !void {
-            io.writeNestedJsonValue(Flat, self.asFlat(), writer, &whitespace.singleLine()) catch |err| {
+            io.writeJsonValueInner(Flat, self.asFlat(), writer, &whitespace.singleLine()) catch |err| {
                 misc.error_context.append("Failed to write matrix's flat array.", .{});
                 return err;
             };
@@ -795,7 +795,7 @@ pub fn Matrix(comptime size: usize, comptime Element: type) type {
             options: *const io.JsonReadOptions,
         ) !void {
             const default_flat = if (default) |default_matrix| default_matrix.asFlat() else null;
-            io.readNestedJsonValue(Flat, reader, allocator, self.asFlat(), default_flat, options) catch |err| {
+            io.readJsonValueInner(Flat, reader, allocator, self.asFlat(), default_flat, options) catch |err| {
                 misc.error_context.append("Failed to read matrix's flat array.", .{});
                 return err;
             };

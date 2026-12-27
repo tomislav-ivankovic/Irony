@@ -517,7 +517,7 @@ pub fn Vector(comptime size: usize, comptime Element: type) type {
         }
 
         pub fn writeJson(self: *const Self, writer: *std.Io.Writer, whitespace: *const io.JsonWhitespace) !void {
-            io.writeNestedJsonValue(Array, &self.array, writer, &whitespace.singleLine()) catch |err| {
+            io.writeJsonValueInner(Array, &self.array, writer, &whitespace.singleLine()) catch |err| {
                 misc.error_context.append("Failed to write vector's array.", .{});
                 return err;
             };
@@ -531,7 +531,7 @@ pub fn Vector(comptime size: usize, comptime Element: type) type {
             options: *const io.JsonReadOptions,
         ) !void {
             const default_array = if (default) |default_vector| &default_vector.array else null;
-            io.readNestedJsonValue(Array, reader, allocator, &self.array, default_array, options) catch |err| {
+            io.readJsonValueInner(Array, reader, allocator, &self.array, default_array, options) catch |err| {
                 misc.error_context.append("Failed to read vector's array.", .{});
                 return err;
             };
