@@ -1,0 +1,192 @@
+const std = @import("std");
+const build_info = @import("build_info");
+const sdk = @import("../../sdk/root.zig");
+const core = @import("../core/root.zig");
+const game = @import("../game/root.zig");
+
+pub const GameContext = struct {
+    core: *core.Core,
+    game_memory: *const game.Memory(build_info.game),
+};
+
+pub const GameQueue = sdk.misc.CallQueue(GameContext, 16);
+
+pub const Context = struct {
+    io: std.Io,
+    queue: *GameQueue,
+};
+
+pub fn gameTool(
+    comptime function: anytype
+) fn (context: *Context, arguments: *const GameToolArguments(function)) anyerror!GameToolOutput(function) {
+    const Arguments = GameToolArguments(function);
+    const Output = GameToolOutput(function);
+    return struct {
+        const Result = union(enum) {
+            output: Output,
+            failure: Failure,
+        };
+        const Failure = struct {
+            err: anyerror,
+            error_context: @TypeOf(sdk.misc.error_context),
+        };
+
+        fn callOnMainThread(context: *GameContext, arguments: *const Arguments) Result {
+            const saved = sdk.misc.error_context.save();
+            defer sdk.misc.error_context.restore(&saved);
+            sdk.misc.error_context.clear();
+            const output = function(context, arguments) catch |err| {
+                return .{ .failure = .{ .err = err, .error_context = sdk.misc.error_context.save() } };
+            };
+            return .{ .output = output };
+        }
+
+        fn call(context: *Context, arguments: *const Arguments) anyerror!Output {
+            const result = context.queue.call(context.io, callOnMainThread, arguments) catch |err| {
+                sdk.misc.error_context.append("Failed to call the tool on Irony's main thread.", .{});
+                return err;
+            };
+            switch (result) {
+                .output => |output| return output,
+                .failure => |*failure| {
+                    sdk.misc.error_context.restore(&failure.error_context);
+                    return failure.err;
+                },
+            }
+        }
+    }.call;
+}
+
+fn GameToolArguments(comptime function: anytype) type {
+    const param_types = @typeInfo(@TypeOf(function)).@"fn".param_types;
+    if (param_types.len != 2 or param_types[0] != *GameContext) {
+        @compileError("Expected a function with parameters (*GameContext, *const Arguments).");
+    }
+    return @typeInfo(param_types[1].?).pointer.child;
+}
+
+fn GameToolOutput(comptime function: anytype) type {
+    const Return = @typeInfo(@TypeOf(function)).@"fn".return_type.?;
+    return switch (@typeInfo(Return)) {
+        .error_union => |error_union| error_union.payload,
+        else => Return,
+    };
+}
+
+const testing = std.testing;
+
+test "gameTool should return output of function called on the thread that processes the queue" {
+    const Value = struct { value: u8 };
+    const Functions = struct {
+        fn increment(_: *GameContext, arguments: *const Value) anyerror!Value {
+            return .{ .value = arguments.value + 1 };
+        }
+        fn call(context: *Context, is_done: *std.atomic.Value(bool)) anyerror!Value {
+            defer is_done.store(true, .release);
+            return gameTool(increment)(context, &.{ .value = 2 });
+        }
+    };
+    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    var core_instance = core.Core.init(testing.allocator);
+    defer core_instance.deinit(null);
+    var game_context = GameContext{ .core = &core_instance, .game_memory = &game_memory };
+    var queue = GameQueue.empty;
+    var context = Context{ .io = testing.io, .queue = &queue };
+    var is_done = std.atomic.Value(bool).init(false);
+    var future = try testing.io.concurrent(Functions.call, .{ &context, &is_done });
+    while (!is_done.load(.acquire)) {
+        queue.process(testing.io, &game_context);
+        std.Thread.yield() catch {};
+    }
+    try testing.expectEqual(Value{ .value = 3 }, try future.await(testing.io));
+}
+
+test "gameTool should return error and error context of function called on the thread that processes the queue" {
+    const Empty = struct {};
+    const Functions = struct {
+        fn fail(_: *GameContext, _: *const Empty) anyerror!Empty {
+            var number: i32 = 123;
+            _ = &number;
+            sdk.misc.error_context.new("Failed on purpose with: {}", .{number});
+            return error.Failed;
+        }
+        fn call(context: *Context, message: *std.Io.Writer, is_done: *std.atomic.Value(bool)) !void {
+            defer is_done.store(true, .release);
+            defer sdk.misc.error_context.clear();
+            if (gameTool(fail)(context, &.{})) |_| {
+                return error.TestUnexpectedResult;
+            } else |err| {
+                try message.print("{s}: {f}", .{ @errorName(err), sdk.misc.error_context });
+            }
+        }
+    };
+    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    var core_instance = core.Core.init(testing.allocator);
+    defer core_instance.deinit(null);
+    var game_context = GameContext{ .core = &core_instance, .game_memory = &game_memory };
+    var queue = GameQueue.empty;
+    var context = Context{ .io = testing.io, .queue = &queue };
+    var message = std.Io.Writer.Allocating.init(testing.allocator);
+    defer message.deinit();
+    var is_done = std.atomic.Value(bool).init(false);
+    var future = try testing.io.concurrent(Functions.call, .{ &context, &message.writer, &is_done });
+    while (!is_done.load(.acquire)) {
+        queue.process(testing.io, &game_context);
+        std.Thread.yield() catch {};
+    }
+    try future.await(testing.io);
+    try testing.expectEqualStrings("Failed: 1) Failed on purpose with: 123\n", message.written());
+}
+
+test "gameTool should keep error context of the thread that processes the queue unchanged" {
+    const Empty = struct {};
+    const Functions = struct {
+        fn fail(_: *GameContext, _: *const Empty) anyerror!Empty {
+            sdk.misc.error_context.new("Failed on purpose.", .{});
+            return error.Failed;
+        }
+        fn call(context: *Context, is_done: *std.atomic.Value(bool)) anyerror!Empty {
+            defer is_done.store(true, .release);
+            defer sdk.misc.error_context.clear();
+            return gameTool(fail)(context, &.{});
+        }
+    };
+    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    var core_instance = core.Core.init(testing.allocator);
+    defer core_instance.deinit(null);
+    var game_context = GameContext{ .core = &core_instance, .game_memory = &game_memory };
+    var queue = GameQueue.empty;
+    var context = Context{ .io = testing.io, .queue = &queue };
+    sdk.misc.error_context.new("Unrelated error.", .{});
+    defer sdk.misc.error_context.clear();
+    var is_done = std.atomic.Value(bool).init(false);
+    var future = try testing.io.concurrent(Functions.call, .{ &context, &is_done });
+    while (!is_done.load(.acquire)) {
+        queue.process(testing.io, &game_context);
+        std.Thread.yield() catch {};
+    }
+    try testing.expectError(error.Failed, future.await(testing.io));
+    const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings("1) Unrelated error.\n", message);
+}
+
+test "gameTool should return queue error when the queue is closed" {
+    const Empty = struct {};
+    const Functions = struct {
+        fn succeed(_: *GameContext, _: *const Empty) anyerror!Empty {
+            return .{};
+        }
+    };
+    var queue = GameQueue.empty;
+    queue.close(testing.io);
+    var context = Context{ .io = testing.io, .queue = &queue };
+    defer sdk.misc.error_context.clear();
+    try testing.expectError(error.QueueClosed, gameTool(Functions.succeed)(&context, &.{}));
+    const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        "1) Failed to call the tool on Irony's main thread.\n2) The call queue is closed.\n",
+        message,
+    );
+}

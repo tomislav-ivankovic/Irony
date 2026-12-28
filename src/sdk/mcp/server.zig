@@ -33,6 +33,13 @@ pub const ToolAnnotations = struct {
     destructive: ?bool = null,
     idempotent: ?bool = null,
     open_world: ?bool = null,
+
+    pub const query = ToolAnnotations{
+        .read_only = true,
+        .destructive = false,
+        .idempotent = true,
+        .open_world = false,
+    };
 };
 
 pub fn Tool(comptime Context: type) type {

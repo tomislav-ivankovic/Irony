@@ -2,10 +2,14 @@ const std = @import("std");
 const build_info = @import("build_info");
 const sdk = @import("../../sdk/root.zig");
 const model = @import("../model/root.zig");
+const mcp = @import("root.zig");
 
-pub const Context = struct {};
+const tools = [_]sdk.mcp.Tool(mcp.Context){
+    mcp.list_characters,
+    mcp.list_stages,
+};
 
-const HttpServer = sdk.mcp.HttpServer(Context);
+const HttpServer = sdk.mcp.HttpServer(mcp.Context);
 const ServeFuture = std.Io.Future(@typeInfo(@TypeOf(HttpServer.serve)).@"fn".return_type.?);
 const max_allowed_origins = model.McpServerSettings.AllowedOrigins.max_len;
 const path = "/mcp";
@@ -13,6 +17,7 @@ const path = "/mcp";
 pub const Server = struct {
     allocator: std.mem.Allocator,
     applied_settings: ?model.McpServerSettings = null,
+    queue: mcp.GameQueue = .empty,
     running: ?Running = null,
 
     const Self = @This();
@@ -20,7 +25,7 @@ pub const Server = struct {
         settings: model.McpServerSettings,
         allowed_origins: [max_allowed_origins][]const u8,
         listener: std.Io.net.Server,
-        context: Context,
+        context: mcp.Context,
         future: ServeFuture,
     };
 
@@ -29,12 +34,17 @@ pub const Server = struct {
     }
 
     pub fn deinit(self: *Self, io: std.Io) void {
+        self.queue.close(io);
         if (self.running != null) {
             std.log.debug("Stopping MCP server...", .{});
             self.stop(io);
             std.log.info("MCP server stopped.", .{});
         }
         self.applied_settings = null;
+    }
+
+    pub fn processCalls(self: *Self, io: std.Io, game_context: *mcp.GameContext) void {
+        self.queue.process(io, game_context);
     }
 
     pub fn update(self: *Self, io: std.Io, settings: *const model.McpServerSettings) void {
@@ -89,7 +99,7 @@ pub const Server = struct {
             .settings = settings.*,
             .allowed_origins = undefined,
             .listener = listener,
-            .context = .{},
+            .context = .{ .io = io, .queue = &self.queue },
             .future = undefined,
         };
         const running = &self.running.?;
@@ -103,7 +113,7 @@ pub const Server = struct {
         const http_server = HttpServer{
             .server = .{
                 .info = .{ .name = build_info.display_name, .version = build_info.version },
-                .tools = &.{},
+                .tools = &tools,
             },
             .options = .{
                 .path = path,
