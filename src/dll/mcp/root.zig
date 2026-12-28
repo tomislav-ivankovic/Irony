@@ -1,5 +1,7 @@
 pub const list_characters = @import("catalog.zig").list_characters;
 pub const list_stages = @import("catalog.zig").list_stages;
+pub const get_frame = @import("frames.zig").get_frame;
+pub const get_frames = @import("frames.zig").get_frames;
 pub const Context = @import("misc.zig").Context;
 pub const GameContext = @import("misc.zig").GameContext;
 pub const GameQueue = @import("misc.zig").GameQueue;

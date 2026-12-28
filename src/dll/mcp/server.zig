@@ -9,6 +9,8 @@ const mcp = @import("root.zig");
 const tools = [_]sdk.mcp.Tool(mcp.Context){
     mcp.list_characters,
     mcp.list_stages,
+    mcp.get_frame,
+    mcp.get_frames,
     mcp.get_recording_state,
     mcp.start_recording,
     mcp.play_recording,

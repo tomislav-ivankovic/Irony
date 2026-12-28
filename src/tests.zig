@@ -128,6 +128,7 @@ test {
     _ = @import("dll/game/types.zig");
 
     _ = @import("dll/mcp/catalog.zig");
+    _ = @import("dll/mcp/frames.zig");
     _ = @import("dll/mcp/misc.zig");
     _ = @import("dll/mcp/recording.zig");
     _ = @import("dll/mcp/server.zig");
