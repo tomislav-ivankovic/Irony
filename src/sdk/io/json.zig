@@ -230,6 +230,19 @@ pub const JsonSelection = struct {
                 }
                 return .{ .index = index };
             },
+            .slice => |*slice| {
+                if (slice.is_string) {
+                    misc.error_context.new("Can not select a part of a string: \"{s}\"", .{token});
+                    return error.NotSelectable;
+                }
+                if (is_wildcard) {
+                    return .every;
+                }
+                return .{ .index = parseIndex(token) catch |err| {
+                    misc.error_context.append("Failed to parse array index.", .{});
+                    return err;
+                } };
+            },
             .enum_array => |*array| {
                 if (is_wildcard) {
                     return .every;
@@ -278,6 +291,7 @@ pub const JsonSelection = struct {
             .index, .every => switch (info.kind) {
                 .array => |*array| array.element,
                 .bounded_array => |*array| array.element,
+                .slice => |*slice| slice.element,
                 .enum_array => |*array| array.value,
                 else => unreachable,
             },
@@ -456,6 +470,7 @@ pub fn readJsonValue(
     default: ?*const Type,
     options: *const JsonReadOptions,
 ) !Type {
+    comptime assertReadable(Type);
     var buffer: [buffer_size]u8 = undefined;
     var allocator = std.heap.FixedBufferAllocator.init(&buffer);
     var json_reader = std.json.Reader.init(allocator.allocator(), reader);
@@ -493,6 +508,7 @@ pub fn readJsonValueInner(
     default: ?*const Type,
     options: *const JsonReadOptions,
 ) !void {
+    comptime assertReadable(Type);
     readValue(reader, allocator, TypeInfo.fromType(Type), value, default, options) catch |err| {
         misc.error_context.append("Failed to read inner value.", .{});
         return err;
@@ -518,6 +534,7 @@ pub fn readLargeJsonArray(
     default_element: ?*const Element,
     options: *const JsonReadOptions,
 ) !std.ArrayList(Element) {
+    comptime assertReadable(Element);
     var buffer: [buffer_size]u8 = undefined;
     var buffer_allocator = std.heap.FixedBufferAllocator.init(&buffer);
     var json_reader = std.json.Reader.init(buffer_allocator.allocator(), reader);
@@ -561,6 +578,7 @@ pub fn readLargeJsonArrayInner(
     default_element: ?*const Element,
     options: *const JsonReadOptions,
 ) !std.ArrayList(Element) {
+    comptime assertReadable(Element);
     return readLargeArray(Element, allocator, reader, scratch_allocator, default_element, options) catch |err| {
         misc.error_context.append("Failed to read inner array.", .{});
         return err;
@@ -846,6 +864,13 @@ fn writeSelectedValue(
             const len = array.ops.getLen(value_pointer);
             writeSelectedElements(writer, selection, array.element, buffer_pointer, len, whitespace, node_indexes) catch |err| {
                 misc.error_context.append("Failed to write selected bounded array.", .{});
+                return err;
+            };
+        },
+        .slice => |*slice| {
+            const items = slice.ops.getItems(value_pointer);
+            writeSelectedElements(writer, selection, slice.element, items.pointer, items.len, whitespace, node_indexes) catch |err| {
+                misc.error_context.append("Failed to write selected slice.", .{});
                 return err;
             };
         },
@@ -1287,6 +1312,52 @@ fn writeValue(
                 return err;
             };
         },
+        .slice => |*slice| {
+            const items = slice.ops.getItems(value_pointer);
+            if (slice.is_string) {
+                const string = @as([*]const u8, @ptrCast(items.pointer))[0..items.len];
+                std.json.Stringify.encodeJsonString(string, .{}, writer) catch |err| {
+                    misc.error_context.new("Failed to write string slice value: {s}", .{string});
+                    return err;
+                };
+                return;
+            }
+            const indented_whitespace = whitespace.indented();
+            writer.writeByte('[') catch |err| {
+                misc.error_context.new("Failed to write slice begin token.", .{});
+                return err;
+            };
+            indented_whitespace.write(writer) catch |err| {
+                misc.error_context.append("Failed to write first element whitespace.", .{});
+                return err;
+            };
+            for (0..items.len) |index| {
+                errdefer misc.error_context.append("Failed to write slice element: {}", .{index});
+                const element_pointer = offsetConstPointer(items.pointer, index * slice.element.size);
+                writeValue(writer, slice.element, element_pointer, &indented_whitespace) catch |err| {
+                    misc.error_context.append("Failed to write element value.", .{});
+                    return err;
+                };
+                if (index < items.len - 1) {
+                    writer.writeByte(',') catch |err| {
+                        misc.error_context.new("Failed to write next element separator.", .{});
+                        return err;
+                    };
+                    indented_whitespace.write(writer) catch |err| {
+                        misc.error_context.append("Failed to write next element whitespace.", .{});
+                        return err;
+                    };
+                }
+            }
+            whitespace.write(writer) catch |err| {
+                misc.error_context.append("Failed to write slice end token whitespace.", .{});
+                return err;
+            };
+            writer.writeByte(']') catch |err| {
+                misc.error_context.new("Failed to write slice end token.", .{});
+                return err;
+            };
+        },
         .enum_array => |*array| {
             const indented_whitespace = whitespace.indented();
             writer.writeByte('{') catch |err| {
@@ -1565,6 +1636,7 @@ const SchemaDefinitions = struct {
             .@"struct" => |*@"struct"| for (@"struct".fields) |*field| self.collect(field.info),
             .@"union" => |*@"union"| for (@"union".variants) |variant| self.collect(variant),
             .bounded_array => |*array| if (!array.is_string) self.collect(array.element),
+            .slice => |*slice| if (!slice.is_string) self.collect(slice.element),
             .enum_array => |*array| for (array.entries) |_| self.collect(array.value),
         }
     }
@@ -1809,6 +1881,19 @@ fn writeSchemaKeywords(
             };
             try object.integerKeyword("maxItems", array.max_len);
         },
+        .slice => |*slice| {
+            errdefer misc.error_context.append("Failed to write slice schema.", .{});
+            if (slice.is_string) {
+                try object.stringKeyword("type", "string");
+                return;
+            }
+            try object.stringKeyword("type", "array");
+            try object.key("items");
+            writeSchema(writer, slice.element, inner_whitespace, null, false, options, definitions) catch |err| {
+                misc.error_context.append("Failed to write slice element schema.", .{});
+                return err;
+            };
+        },
         .enum_array => |*array| {
             errdefer misc.error_context.append("Failed to write enum array schema.", .{});
             try object.stringKeyword("type", "object");
@@ -2044,6 +2129,7 @@ fn readValueWithoutFallback(
     options: *const JsonReadOptions,
 ) anyerror!void {
     switch (info.kind) {
+        .slice => unreachable,
         .void => readVoid(reader) catch |err| {
             misc.error_context.append("Failed to read void.", .{});
             return err;
@@ -2698,6 +2784,41 @@ fn freeIfAllocated(allocator: std.mem.Allocator, token: std.json.Token) void {
     }
 }
 
+// Reading a slice would need memory that outlives the read, which reading never allocates.
+fn assertReadable(comptime Type: type) void {
+    if (containsSlice(Type)) {
+        @compileError("Values that contain slices can only be written to JSON: " ++ @typeName(Type));
+    }
+}
+
+fn containsSlice(comptime Type: type) bool {
+    if (hasCustomJson(Type)) {
+        return false;
+    }
+    if (isBoundedArray(Type) or isBoundedString(Type)) {
+        return containsSlice(Type.Child);
+    }
+    if (isEnumArray(Type)) {
+        return containsSlice(Type.Value);
+    }
+    return switch (@typeInfo(Type)) {
+        .pointer => true,
+        .optional => |*optional| containsSlice(optional.child),
+        .array => |*array| containsSlice(array.child),
+        .@"struct" => |*@"struct"| for (@"struct".field_types) |Field| {
+            if (containsSlice(Field)) {
+                break true;
+            }
+        } else false,
+        .@"union" => |*@"union"| for (@"union".field_types) |Field| {
+            if (containsSlice(Field)) {
+                break true;
+            }
+        } else false,
+        else => false,
+    };
+}
+
 inline fn hasCustomJson(Type: type) bool {
     comptime {
         switch (@typeInfo(Type)) {
@@ -2761,6 +2882,7 @@ const TypeInfo = struct {
         @"union": Union,
         @"packed": *const PackedOps,
         bounded_array: BoundedArray,
+        slice: Slice,
         enum_array: EnumArray,
         custom: *const CustomOps,
     };
@@ -2776,6 +2898,11 @@ const TypeInfo = struct {
     pub const Array = struct {
         len: usize,
         element: *const TypeInfo,
+    };
+    pub const Slice = struct {
+        is_string: bool,
+        element: *const TypeInfo,
+        ops: *const SliceOps,
     };
     pub const Tuple = struct {
         fields: []const TupleField,
@@ -2924,6 +3051,19 @@ const TypeInfo = struct {
                     .element = fromType(info.child),
                 } },
             },
+            .pointer => |*info| switch (info.size) {
+                .slice => return .{
+                    .size = @sizeOf(Type),
+                    .schema_name = schemaName(Type),
+                    .sanitize = null,
+                    .kind = .{ .slice = .{
+                        .is_string = info.child == u8,
+                        .element = fromType(info.child),
+                        .ops = SliceOps.fromType(Type),
+                    } },
+                },
+                else => @compileError("Unsupported pointer type: " ++ @typeName(Type)),
+            },
             .@"struct" => |*info| {
                 if (info.layout == .@"packed") {
                     return .{
@@ -2998,6 +3138,7 @@ const TypeInfo = struct {
             return switch (@typeInfo(Type)) {
                 .optional => |*optional| "Optional_" ++ schemaName(optional.child),
                 .array => |*array| std.fmt.comptimePrint("Array_{}_", .{array.len}) ++ schemaName(array.child),
+                .pointer => |*pointer| "Slice_" ++ schemaName(pointer.child),
                 else => shortenTypeName(@typeName(Type)),
             };
         }
@@ -3200,6 +3341,25 @@ const UnionOps = struct {
             .getFieldPointer = Impl.getFieldPointer,
             .setActiveField = Impl.setActiveField,
         };
+    }
+};
+
+const SliceOps = struct {
+    getItems: *const fn (slice_pointer: *const anyopaque) Items,
+
+    const Items = struct {
+        pointer: *const anyopaque,
+        len: usize,
+    };
+
+    pub fn fromType(Slice: type) *const SliceOps {
+        const Impl = struct {
+            fn getItems(slice_pointer: *const anyopaque) Items {
+                const typed_slice_pointer: *const Slice = @ptrCast(@alignCast(slice_pointer));
+                return .{ .pointer = @ptrCast(typed_slice_pointer.ptr), .len = typed_slice_pointer.len };
+            }
+        };
+        return &.{ .getItems = Impl.getItems };
     }
 };
 
@@ -3817,6 +3977,8 @@ test "writeJsonSchema should write schema of every kind of value" {
         struct_of_array: struct { a: [2]bool, b: [2]bool },
         bounded_array: misc.BoundedArray(4, bool, false, false),
         bounded_string: misc.BoundedString(4),
+        slice: []const bool,
+        string_slice: []const u8,
         enum_array: std.EnumArray(enum { a, b }, bool),
         vector: math.Vec2,
         matrix: math.Mat2,
@@ -4058,6 +4220,15 @@ test "writeJsonSchema should write schema of every kind of value" {
         \\      "type": "string",
         \\      "maxLength": 4
         \\    },
+        \\    "slice": {
+        \\      "type": "array",
+        \\      "items": {
+        \\        "type": "boolean"
+        \\      }
+        \\    },
+        \\    "string_slice": {
+        \\      "type": "string"
+        \\    },
         \\    "enum_array": {
         \\      "type": "object",
         \\      "properties": {
@@ -4142,6 +4313,8 @@ test "writeJsonSchema should write schema of every kind of value" {
         \\    "struct_of_array",
         \\    "bounded_array",
         \\    "bounded_string",
+        \\    "slice",
+        \\    "string_slice",
         \\    "enum_array",
         \\    "vector",
         \\    "matrix",
@@ -5119,13 +5292,45 @@ test "writeJsonValue should not write new lines around union tag when whitespace
     , buffer[0..writer.end]);
 }
 
-test "writeJsonValue should write bounded string as JSON string and bounded array of bytes as JSON array" {
-    const Value = struct { a: misc.BoundedString(4), b: misc.BoundedArray(4, u8, 0, true) };
-    const value = Value{ .a = .fromArray("ab".*), .b = .fromArray("ab".*) };
-    var buffer: [64]u8 = undefined;
+test "writeJsonValue should write bounded strings and byte slices as JSON strings and other arrays and slices as JSON arrays" {
+    const Value = struct {
+        a: misc.BoundedString(4),
+        b: misc.BoundedArray(4, u8, 0, true),
+        c: []const u8,
+        d: [:0]const u8,
+        e: []const u16,
+        f: []const []const u8,
+    };
+    const value = Value{
+        .a = .fromArray("ab".*),
+        .b = .fromArray("ab".*),
+        .c = "cd",
+        .d = "ef",
+        .e = &.{ 97, 98 },
+        .f = &.{ "gh", "ij" },
+    };
+    var buffer: [256]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
-    try writeJsonValue(Value, &value, &writer, &.none, null);
-    try testing.expectEqualStrings("{\"a\":\"ab\",\"b\":[97,98]}", buffer[0..writer.end]);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, null);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "a": "ab",
+        \\  "b": [
+        \\    97,
+        \\    98
+        \\  ],
+        \\  "c": "cd",
+        \\  "d": "ef",
+        \\  "e": [
+        \\    97,
+        \\    98
+        \\  ],
+        \\  "f": [
+        \\    "gh",
+        \\    "ij"
+        \\  ]
+        \\}
+    , writer.buffered());
 }
 
 test "writeJsonValue should write field names and not aliases" {
@@ -5451,9 +5656,9 @@ test "writeJsonSchema should number definitions of different types that have the
     , writer.buffered());
 }
 
-test "writeJsonSchema should define repeated optionals and numbers by their type names" {
-    const Value = struct { a: ?u32, b: ?u32, c: f32, d: f32 };
-    var buffer: [2048]u8 = undefined;
+test "writeJsonSchema should define repeated optionals, numbers and slices by their type names" {
+    const Value = struct { a: ?u32, b: ?u32, c: f32, d: f32, e: []const u16, f: []const u16 };
+    var buffer: [4096]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
     try writeJsonSchema(Value, &writer, &.{ .new_line = .{} }, &.output);
     try testing.expectEqualStrings(
@@ -5471,13 +5676,21 @@ test "writeJsonSchema should define repeated optionals and numbers by their type
         \\    },
         \\    "d": {
         \\      "$ref": "#/$defs/f32"
+        \\    },
+        \\    "e": {
+        \\      "$ref": "#/$defs/Slice_u16"
+        \\    },
+        \\    "f": {
+        \\      "$ref": "#/$defs/Slice_u16"
         \\    }
         \\  },
         \\  "required": [
         \\    "a",
         \\    "b",
         \\    "c",
-        \\    "d"
+        \\    "d",
+        \\    "e",
+        \\    "f"
         \\  ],
         \\  "$defs": {
         \\    "Optional_u32": {
@@ -5505,6 +5718,14 @@ test "writeJsonSchema should define repeated optionals and numbers by their type
         \\          ]
         \\        }
         \\      ]
+        \\    },
+        \\    "Slice_u16": {
+        \\      "type": "array",
+        \\      "items": {
+        \\        "type": "integer",
+        \\        "minimum": 0,
+        \\        "maximum": 65535
+        \\      }
         \\    }
         \\  }
         \\}
@@ -5699,11 +5920,14 @@ test "writeJsonValue should write null optionals and select inside optionals tha
     , writer.buffered());
 }
 
-test "writeJsonValue should only write the elements that a bounded array contains" {
+test "writeJsonValue should only write the elements that bounded arrays and slices contain" {
     const Point = struct { x: u8, y: u8 };
     const Points = misc.BoundedArray(4, Point, .{ .x = 0, .y = 0 }, false);
-    const Value = struct { points: Points = .fromArray(.{ Point{ .x = 1, .y = 2 }, Point{ .x = 3, .y = 4 } }) };
-    const selection = try JsonSelection.fromJsonPointers(Value, &.{ "/points/3/x", "/points/0/x" });
+    const Value = struct {
+        points: Points = .fromArray(.{ Point{ .x = 1, .y = 2 }, Point{ .x = 3, .y = 4 } }),
+        slice: []const Point = &.{ .{ .x = 5, .y = 6 }, .{ .x = 7, .y = 8 } },
+    };
+    const selection = try JsonSelection.fromJsonPointers(Value, &.{ "/points/3/x", "/points/0/x", "/slice/3/x", "/slice/0/x" });
     const value = Value{};
     var buffer: [1024]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
@@ -5713,6 +5937,12 @@ test "writeJsonValue should only write the elements that a bounded array contain
         \\  "points": [
         \\    {
         \\      "x": 1
+        \\    },
+        \\    {}
+        \\  ],
+        \\  "slice": [
+        \\    {
+        \\      "x": 5
         \\    },
         \\    {}
         \\  ]

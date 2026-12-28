@@ -157,10 +157,7 @@ pub fn Server(comptime Context: type) type {
             }
             if (!std.mem.eql(u8, requested_version.asSlice(), protocol_version)) {
                 misc.error_context.new("Unsupported protocol version: {s}", .{requested_version.asSlice()});
-                const data = UnsupportedVersionData{
-                    .supported = .{.fromArray(protocol_version.*)},
-                    .requested = requested_version.*,
-                };
+                const data = UnsupportedVersionData{ .requested = requested_version.* };
                 return writeErrorResponseWithData(
                     UnsupportedVersionData,
                     writer,
@@ -272,7 +269,7 @@ const CallParams = struct {
 };
 
 const UnsupportedVersionData = struct {
-    supported: [1]misc.BoundedString(protocol_version.len),
+    supported: []const []const u8 = &.{protocol_version},
     requested: misc.BoundedString(32),
 };
 
