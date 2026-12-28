@@ -17,6 +17,10 @@ pub const Settings = struct {
     measure_tool: MeasureToolSettings = .{},
     match_bar: MatchBarSettings = .{},
     details: DetailsSettings = .{},
+    mcp_server: std.EnumArray(model.Game, McpServerSettings) = .init(.{
+        .t7 = .{ .port = 33137 },
+        .t8 = .{ .port = 33138 },
+    }),
 
     const Self = @This();
     pub const file_name = "settings.json";
@@ -95,6 +99,17 @@ pub const AutomationSettings = struct {
         only_record,
         record_and_save,
     };
+};
+
+pub const McpServerSettings = struct {
+    enabled: bool = false,
+    address: Address = .fromArray("127.0.0.1".*),
+    port: u16,
+    allowed_origins: AllowedOrigins = .empty,
+
+    pub const Address = sdk.misc.BoundedString(64);
+    pub const Origin = sdk.misc.BoundedString(128);
+    pub const AllowedOrigins = sdk.misc.BoundedArray(16, Origin, .empty, false);
 };
 
 pub const HitLinesSettings = struct {

@@ -7,6 +7,7 @@ const ui = @import("root.zig");
 pub const Settings = struct {
     navigation_layout: ui.NavigationLayout,
     general_settings: GeneralSettings,
+    mcp_server_settings: McpServerSettings,
     save_button: SaveButton,
 
     const Self = @This();
@@ -16,6 +17,7 @@ pub const Settings = struct {
         return .{
             .navigation_layout = .{},
             .general_settings = .init(allocator),
+            .mcp_server_settings = .{},
             .save_button = .init(allocator),
         };
     }
@@ -178,6 +180,14 @@ pub const Settings = struct {
                     }
                 }.call,
             },
+            .{
+                .name = "MCP Server",
+                .content = struct {
+                    fn call(c: *const Context) void {
+                        c.self.mcp_server_settings.draw(&c.settings.mcp_server, &default_settings.mcp_server);
+                    }
+                }.call,
+            },
         });
     }
 };
@@ -310,6 +320,175 @@ const UiFontSizeInput = struct {
         if (imgui.igIsItemDeactivatedAfterEdit()) {
             value.* = std.math.clamp(self.input_value, min_value, max_value);
         }
+    }
+};
+
+const McpServerSettings = struct {
+    games: std.EnumArray(model.Game, GameInputs) = .initFill(.{}),
+
+    const Self = @This();
+    const GameInputs = struct {
+        address_input: StringInput(model.McpServerSettings.Address) = .{},
+        port_input: PortInput = .{},
+        allowed_origins_input: AllowedOriginsInput = .{},
+    };
+
+    pub fn draw(
+        self: *Self,
+        value: *std.EnumArray(model.Game, model.McpServerSettings),
+        default: *const std.EnumArray(model.Game, model.McpServerSettings),
+    ) void {
+        const game_names = std.EnumArray(model.Game, [:0]const u8).init(.{ .t7 = "T7", .t8 = "T8" });
+        for (std.enums.values(model.Game)) |game| {
+            drawGame(
+                self.games.getPtr(game),
+                game_names.get(game),
+                value.getPtr(game),
+                default.getPtrConst(game),
+            );
+        }
+    }
+
+    fn drawGame(
+        inputs: *GameInputs,
+        label: [:0]const u8,
+        value: *model.McpServerSettings,
+        default: *const model.McpServerSettings,
+    ) void {
+        imgui.igText("%s", label.ptr);
+        imgui.igPushID_Str(label);
+        defer imgui.igPopID();
+        imgui.igIndent(0);
+        defer imgui.igUnindent(0);
+
+        drawBool("Enabled", &value.enabled, &default.enabled);
+        inputs.address_input.draw("Address", &value.address, &default.address);
+        if (imgui.igIsItemHovered(0)) {
+            imgui.igSetTooltip(
+                \\IP address to listen on.
+                \\127.0.0.1 only accepts connections from this computer.
+                \\0.0.0.0 accepts connections from all computers.
+                \\There is no authentication. Anyone who can reach this port can use the server.
+            );
+        }
+        inputs.port_input.draw("Port", &value.port, &default.port);
+        inputs.allowed_origins_input.draw("Allowed Origins", &value.allowed_origins, &default.allowed_origins);
+        if (imgui.igIsItemHovered(0)) {
+            imgui.igSetTooltip(
+                \\Web page origins allowed to connect, one per line. Example: https://example.com
+                \\Requests without an origin and local origins (localhost, 127.0.0.1, [::1]) are always allowed.
+            );
+        }
+    }
+};
+
+fn StringInput(comptime String: type) type {
+    return struct {
+        previous_frame_value: String = .empty,
+        buffer: [String.buffer_len]u8 = String.empty.buffer,
+
+        const Self = @This();
+
+        pub fn draw(self: *Self, label: [:0]const u8, value: *String, default: *const String) void {
+            if (!std.meta.eql(self.previous_frame_value, value.*)) {
+                self.buffer = value.buffer;
+            }
+            self.previous_frame_value = value.*;
+
+            imgui.igPushID_Str(label);
+            drawDefaultButton(value, default);
+            imgui.igPopID();
+            imgui.igSameLine(0, -1);
+            _ = imgui.igInputText(label, &self.buffer, self.buffer.len, 0, null, null);
+            if (imgui.igIsItemDeactivatedAfterEdit()) {
+                value.* = .fromUntrusted(std.mem.sliceTo(&self.buffer, 0));
+            }
+        }
+    };
+}
+
+const PortInput = struct {
+    previous_frame_value: u16 = 0,
+    input_value: u16 = 0,
+
+    const Self = @This();
+
+    pub fn draw(self: *Self, label: [:0]const u8, value: *u16, default: *const u16) void {
+        if (self.previous_frame_value != value.*) {
+            self.input_value = value.*;
+        }
+        self.previous_frame_value = value.*;
+
+        imgui.igPushID_Str(label);
+        drawDefaultButton(value, default);
+        imgui.igPopID();
+        imgui.igSameLine(0, -1);
+        _ = imgui.igInputScalar(label, imgui.ImGuiDataType_U16, &self.input_value, null, null, "%u", 0);
+        if (imgui.igIsItemDeactivatedAfterEdit()) {
+            value.* = self.input_value;
+        }
+    }
+};
+
+const AllowedOriginsInput = struct {
+    previous_frame_value: AllowedOrigins = .empty,
+    buffer: [buffer_len]u8 = @splat(0),
+
+    const Self = @This();
+    const AllowedOrigins = model.McpServerSettings.AllowedOrigins;
+    const Origin = model.McpServerSettings.Origin;
+    const buffer_len = AllowedOrigins.max_len * (Origin.max_len + 1) + 1;
+
+    pub fn draw(self: *Self, label: [:0]const u8, value: *AllowedOrigins, default: *const AllowedOrigins) void {
+        if (!std.meta.eql(self.previous_frame_value, value.*)) {
+            self.buffer = joinLines(value);
+        }
+        self.previous_frame_value = value.*;
+
+        imgui.igPushID_Str(label);
+        drawDefaultButton(value, default);
+        imgui.igPopID();
+        imgui.igSameLine(0, -1);
+        const height = 4 * imgui.igGetTextLineHeight() + 2 * imgui.igGetStyle().*.FramePadding.y;
+        _ = imgui.igInputTextMultiline(label, &self.buffer, self.buffer.len, .{ .y = height }, 0, null, null);
+        if (imgui.igIsItemDeactivatedAfterEdit()) {
+            value.* = splitLines(std.mem.sliceTo(&self.buffer, 0));
+        }
+    }
+
+    fn joinLines(origins: *const AllowedOrigins) [buffer_len]u8 {
+        var buffer: [buffer_len]u8 = @splat(0);
+        var writer = std.Io.Writer.fixed(buffer[0..(buffer_len - 1)]);
+        for (origins.asSlice(), 0..) |*origin, index| {
+            if (index != 0) {
+                writer.writeByte('\n') catch unreachable;
+            }
+            writer.writeAll(origin.asSlice()) catch unreachable;
+        }
+        return buffer;
+    }
+
+    fn splitLines(text: []const u8) AllowedOrigins {
+        var origins = AllowedOrigins.empty;
+        var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+        while (lines.next()) |line| {
+            const trimmed = std.mem.trim(u8, line, " \t");
+            if (trimmed.len == 0) {
+                continue;
+            }
+            const origin = Origin.fromSlice(trimmed) catch |err| {
+                sdk.misc.error_context.append("Failed to add allowed origin: {s}", .{trimmed});
+                sdk.misc.error_context.logWarning(err);
+                continue;
+            };
+            origins.append(origin) catch |err| {
+                sdk.misc.error_context.new("Allowed origin limit of {} reached.", .{AllowedOrigins.max_len});
+                sdk.misc.error_context.append("Failed to add allowed origin: {s}", .{trimmed});
+                sdk.misc.error_context.logWarning(err);
+                break;
+            };
+        }
+        return origins;
     }
 };
 
@@ -2554,6 +2733,65 @@ test "details table settings should function correctly" {
             }
             ctx.itemClick("Enabled Rows/Reset All To Default Value", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(default.rows_enabled, current.rows_enabled);
+        }
+    };
+    Test.ui_settings = .init(testing.allocator);
+    defer Test.ui_settings.deinit();
+    const context = try sdk.ui.getTestingContext();
+    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
+}
+
+test "MCP server settings should function correctly" {
+    const Test = struct {
+        const default_settings = model.Settings{};
+        var settings = default_settings;
+        var ui_settings: Settings = undefined;
+
+        fn guiFunction(_: sdk.ui.TestContext) !void {
+            imgui.igSetNextWindowSize(.{ .x = 720, .y = 480 }, imgui.ImGuiCond_Always);
+            _ = imgui.igBegin("Window", null, 0);
+            defer imgui.igEnd();
+            ui_settings.draw(testing.io, &settings);
+        }
+
+        fn testFunction(ctx: sdk.ui.TestContext) !void {
+            const current = &settings.mcp_server;
+            const default = &default_settings.mcp_server;
+
+            ctx.setRef("Window");
+            ctx.itemClick("**/MCP Server", imgui.ImGuiMouseButton_Left, 0);
+            ctx.setRef(ctx.windowInfo("layout/content", 0).Window);
+
+            ctx.itemCheck("T7/Enabled", 0);
+            try testing.expectEqual(true, current.get(.t7).enabled);
+            try testing.expectEqual(false, current.get(.t8).enabled);
+            ctx.itemClick("T7/Enabled/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.get(.t7).enabled, current.get(.t7).enabled);
+
+            ctx.itemClick("T8/Address", imgui.ImGuiMouseButton_Left, 0);
+            ctx.keyCharsReplace("0.0.0.0");
+            try testing.expectEqualStrings("127.0.0.1", current.get(.t8).address.asSlice());
+            ctx.keyPress(imgui.ImGuiKey_Enter, 1);
+            try testing.expectEqualStrings("0.0.0.0", current.get(.t8).address.asSlice());
+            try testing.expectEqualStrings("127.0.0.1", current.get(.t7).address.asSlice());
+            ctx.itemClick("T8/Address/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.get(.t8).address, current.get(.t8).address);
+
+            ctx.itemInputValueInt("T7/Port", 1234);
+            try testing.expectEqual(1234, current.get(.t7).port);
+            ctx.itemClick("T7/Port/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.get(.t7).port, current.get(.t7).port);
+
+            ctx.itemClick("T7/Allowed Origins", imgui.ImGuiMouseButton_Left, 0);
+            ctx.keyCharsReplace(" https://a.com \n\nhttps://b.com:8080\n");
+            try testing.expectEqual(0, current.get(.t7).allowed_origins.len);
+            ctx.itemClick("T7/Port", imgui.ImGuiMouseButton_Left, 0);
+            const origins = current.get(.t7).allowed_origins.asSlice();
+            try testing.expectEqual(2, origins.len);
+            try testing.expectEqualStrings("https://a.com", origins[0].asSlice());
+            try testing.expectEqualStrings("https://b.com:8080", origins[1].asSlice());
+            ctx.itemClick("T7/Allowed Origins/###default", imgui.ImGuiMouseButton_Left, 0);
+            try testing.expectEqual(default.get(.t7).allowed_origins, current.get(.t7).allowed_origins);
         }
     };
     Test.ui_settings = .init(testing.allocator);

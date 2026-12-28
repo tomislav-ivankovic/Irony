@@ -73,6 +73,7 @@ pub const FreeLookCameraSettings = @import("settings.zig").FreeLookCameraSetting
 pub const MeasureToolSettings = @import("settings.zig").MeasureToolSettings;
 pub const MatchBarSettings = @import("settings.zig").MatchBarSettings;
 pub const DetailsSettings = @import("settings.zig").DetailsSettings;
+pub const McpServerSettings = @import("settings.zig").McpServerSettings;
 pub const PlayerSettingsMode = @import("settings.zig").PlayerSettingsMode;
 pub const PlayerSettings = @import("settings.zig").PlayerSettings;
 pub const AutomationSettings = @import("settings.zig").AutomationSettings;

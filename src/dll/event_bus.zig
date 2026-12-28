@@ -8,6 +8,7 @@ const model = @import("model/root.zig");
 const ui = @import("ui/root.zig");
 const rendering = @import("rendering/root.zig");
 const game = @import("game/root.zig");
+const mcp = @import("mcp/root.zig");
 
 const rendering_api = build_info.rendering_api;
 const dx = switch (rendering_api) {
@@ -22,10 +23,15 @@ pub const EventBus = struct {
     settings_task: SettingsTask,
     latest_version_task: LatestVersionTask,
     core: core.Core,
+    mcp_server: mcp.Server,
     ui: ui.Ui,
     rendering: rendering.Rendering,
 
     const Self = @This();
+    const host_game: model.Game = switch (build_info.game) {
+        .t7 => .t7,
+        .t8 => .t8,
+    };
     const SettingsTask = sdk.misc.Task(model.Settings);
     const LatestVersionTask = sdk.misc.Task(?sdk.misc.Version);
     const UiContext = sdk.ui.Context(rendering_api);
@@ -116,6 +122,10 @@ pub const EventBus = struct {
         const core_instance = core.Core.init(allocator);
         std.log.info("Core initialized.", .{});
 
+        std.log.debug("Initializing MCP server...", .{});
+        const mcp_server = mcp.Server.init(allocator);
+        std.log.info("MCP server initialized.", .{});
+
         std.log.debug("Initializing UI...", .{});
         const ui_instance = ui.Ui.init(allocator);
         std.log.info("UI initialized.", .{});
@@ -134,6 +144,7 @@ pub const EventBus = struct {
             .settings_task = settings_task,
             .latest_version_task = latest_version_task,
             .core = core_instance,
+            .mcp_server = mcp_server,
             .ui = ui_instance,
             .rendering = rendering_instance,
         };
@@ -145,7 +156,6 @@ pub const EventBus = struct {
         host_dx_context: *const dx.HostContext,
         game_memory_maybe: ?*game.Memory(build_info.game),
     ) void {
-        _ = io;
         const dx_context = if (self.managed_dx_context) |*mdxc| block: {
             break :block dx.Context.fromHostAndManaged(host_dx_context, mdxc);
         } else null;
@@ -157,6 +167,10 @@ pub const EventBus = struct {
         std.log.debug("De-initializing UI...", .{});
         self.ui.deinit();
         std.log.info("UI de-initialized.", .{});
+
+        std.log.debug("De-initializing MCP server...", .{});
+        self.mcp_server.deinit(io);
+        std.log.info("MCP server de-initialized.", .{});
 
         std.log.debug("Joining latest version fetching task...", .{});
         _ = self.latest_version_task.join();
@@ -250,6 +264,9 @@ pub const EventBus = struct {
         const frame_context = FrameContext{ .event_bus = self, .catalog = catalog };
         self.core.update(delta_time, game_memory_maybe, camera_override, frame_context, processFrame);
         self.ui.update(io, delta_time, &self.core.controller);
+        if (self.settings_task.peek()) |settings| {
+            self.mcp_server.update(io, settings.mcp_server.getPtrConst(host_game));
+        }
 
         const managed_dx_context = if (self.managed_dx_context) |*context| context else return;
         var dx_context = dx.Context.fromHostAndManaged(host_dx_context, managed_dx_context);

@@ -272,7 +272,12 @@ pub fn main() void {
 
     std.log.debug("Initializing main IO...", .{});
     var main_win_io = WinIo.init(allocator, .{});
-    const main_io = main_win_io.ioWithFeatures(.{ .fs = true, .fs_modify = true, .concurrency = true });
+    const main_io = main_win_io.ioWithFeatures(.{
+        .fs = true,
+        .fs_modify = true,
+        .net = true,
+        .concurrency = true,
+    });
     std.log.info("Main IO initialized.", .{});
     defer {
         std.log.debug("De-initializing main IO...", .{});
