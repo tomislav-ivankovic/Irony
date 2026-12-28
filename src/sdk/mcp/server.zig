@@ -40,6 +40,13 @@ pub const ToolAnnotations = struct {
         .idempotent = true,
         .open_world = false,
     };
+
+    pub const idempotent_change = ToolAnnotations{
+        .read_only = false,
+        .destructive = false,
+        .idempotent = true,
+        .open_world = false,
+    };
 };
 
 pub fn Tool(comptime Context: type) type {

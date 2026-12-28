@@ -7,6 +7,14 @@ const mcp = @import("root.zig");
 const tools = [_]sdk.mcp.Tool(mcp.Context){
     mcp.list_characters,
     mcp.list_stages,
+    mcp.get_recording_state,
+    mcp.start_recording,
+    mcp.play_recording,
+    mcp.pause_recording,
+    mcp.go_live,
+    mcp.go_to_frame,
+    mcp.set_playback_speed,
+    mcp.clear_recording,
 };
 
 const HttpServer = sdk.mcp.HttpServer(mcp.Context);
