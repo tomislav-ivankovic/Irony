@@ -23,6 +23,9 @@ const tools = [_]sdk.mcp.Tool(mcp.Context){
     mcp.save_recording,
     mcp.load_recording,
     mcp.delete_recording,
+    mcp.get_simulation_state,
+    mcp.set_simulation_mode,
+    mcp.advance_simulation,
 };
 
 const HttpServer = sdk.mcp.HttpServer(mcp.Context);

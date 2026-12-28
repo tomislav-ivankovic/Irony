@@ -132,6 +132,7 @@ test {
     _ = @import("dll/mcp/misc.zig");
     _ = @import("dll/mcp/recording.zig");
     _ = @import("dll/mcp/server.zig");
+    _ = @import("dll/mcp/simulation.zig");
 
     _ = @import("dll/model/camera.zig");
     _ = @import("dll/model/floor_gimmicks.zig");

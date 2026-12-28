@@ -19,3 +19,6 @@ pub const save_recording = @import("recording.zig").save_recording;
 pub const load_recording = @import("recording.zig").load_recording;
 pub const delete_recording = @import("recording.zig").delete_recording;
 pub const Server = @import("server.zig").Server;
+pub const get_simulation_state = @import("simulation.zig").get_simulation_state;
+pub const set_simulation_mode = @import("simulation.zig").set_simulation_mode;
+pub const advance_simulation = @import("simulation.zig").advance_simulation;
