@@ -26,6 +26,7 @@ pub const ToolMetadata = struct {
     title: ?[:0]const u8 = null,
     description: [:0]const u8,
     annotations: ToolAnnotations = .{},
+    selectable: bool = false,
 };
 
 pub const ToolAnnotations = struct {
@@ -70,13 +71,17 @@ pub fn Tool(comptime Context: type) type {
                         misc.error_context.append("Invalid arguments of tool {s}. ({s})", .{ metadata.name, @errorName(err) });
                         return error.InvalidArguments;
                     };
+                    const selection = readToolSelection(metadata, Output, body) catch |err| {
+                        const failure: anyerror!Output = err;
+                        return writeToolCallResponse(Output, writer, id, &failure, null);
+                    };
                     const result = function(context, &arguments);
-                    return writeToolCallResponse(Output, writer, id, &result);
+                    return writeToolCallResponse(Output, writer, id, &result, if (selection) |*value| value else null);
                 }
             };
-            const Schemas = ToolSchemas(Arguments, Output);
+            const Schemas = ToolSchemas(InputArguments(metadata, Arguments), Output);
             return .{
-                .metadata = metadata,
+                .metadata = selectableMetadata(metadata),
                 .writeInputSchema = Schemas.writeInput,
                 .writeOutputSchema = Schemas.writeOutput,
                 .call = Impl.call,
@@ -91,17 +96,21 @@ pub fn Tool(comptime Context: type) type {
         ) Self {
             const Impl = struct {
                 fn call(context: *Context, body: []const u8, id: *const mcp.json_rpc.Id, writer: *std.Io.Writer) anyerror!void {
+                    const selection = readToolSelection(metadata, Output, body) catch |err| {
+                        const failure: anyerror!Output = err;
+                        return writeToolCallResponse(Output, writer, id, &failure, null);
+                    };
                     const result = function(context, body);
                     if (result == error.InvalidArguments) {
                         misc.error_context.append("Invalid arguments of tool: {s}", .{metadata.name});
                         return error.InvalidArguments;
                     }
-                    return writeToolCallResponse(Output, writer, id, &result);
+                    return writeToolCallResponse(Output, writer, id, &result, if (selection) |*value| value else null);
                 }
             };
-            const Schemas = ToolSchemas(Arguments, Output);
+            const Schemas = ToolSchemas(InputArguments(metadata, Arguments), Output);
             return .{
-                .metadata = metadata,
+                .metadata = selectableMetadata(metadata),
                 .writeInputSchema = Schemas.writeInput,
                 .writeOutputSchema = Schemas.writeOutput,
                 .call = Impl.call,
@@ -269,6 +278,76 @@ const UnsupportedVersionData = struct {
 
 const Message = misc.BoundedString(max_message_size);
 
+const max_selection_json_pointers = 32;
+const max_selection_json_pointer_len = 256;
+
+const SelectionJsonPointers = misc.BoundedArray(
+    max_selection_json_pointers,
+    misc.BoundedString(max_selection_json_pointer_len),
+    .empty,
+    false,
+);
+
+const SelectionArguments = struct {
+    selection: ?SelectionJsonPointers = null,
+};
+
+const selection_description =
+    \\
+    \\Optional selection is a list of JSON pointers (RFC 6901) to the parts of the output to return,
+    \\where * matches every element of an array or every key of an object with fixed keys.
+    \\Selected parts keep their nesting. Array elements and union variants that are not selected are written as {}.
+    \\Without selection, the whole output is returned.
+;
+
+fn selectableMetadata(comptime metadata: ToolMetadata) ToolMetadata {
+    if (!metadata.selectable) {
+        return metadata;
+    }
+    var result = metadata;
+    result.description = metadata.description ++ selection_description;
+    return result;
+}
+
+fn InputArguments(comptime metadata: ToolMetadata, comptime Arguments: type) type {
+    if (!metadata.selectable) {
+        return Arguments;
+    }
+    const info = @typeInfo(Arguments).@"struct";
+    for (info.field_names) |field_name| {
+        if (std.mem.eql(u8, field_name, "selection")) {
+            @compileError("Arguments of a selectable tool can not have a field named selection: " ++ @typeName(Arguments));
+        }
+    }
+    const selection_info = @typeInfo(SelectionArguments).@"struct";
+    return @Struct(
+        .auto,
+        null,
+        info.field_names ++ selection_info.field_names,
+        info.field_types ++ selection_info.field_types,
+        info.field_attrs ++ selection_info.field_attrs,
+    );
+}
+
+fn readToolSelection(comptime metadata: ToolMetadata, comptime Output: type, body: []const u8) !?io.JsonSelection {
+    if (!metadata.selectable) {
+        return null;
+    }
+    const arguments = readArguments(SelectionArguments, body) catch |err| {
+        misc.error_context.append("Failed to read selection of tool: {s}", .{metadata.name});
+        return err;
+    };
+    const json_pointers = if (arguments.selection) |*json_pointers| json_pointers else return null;
+    var slices: [max_selection_json_pointers][]const u8 = undefined;
+    for (json_pointers.asSlice(), 0..) |*json_pointer, index| {
+        slices[index] = json_pointer.asSlice();
+    }
+    return io.JsonSelection.fromJsonPointers(Output, slices[0..json_pointers.len]) catch |err| {
+        misc.error_context.append("Invalid selection.", .{});
+        return err;
+    };
+}
+
 fn ToolSchemas(comptime Arguments: type, comptime Output: type) type {
     return struct {
         fn writeInput(writer: *std.Io.Writer) anyerror!void {
@@ -314,30 +393,36 @@ fn readArguments(Arguments: type, body: []const u8) !Arguments {
     return arguments;
 }
 
-fn writeToolCallResponse(Output: type, writer: *std.Io.Writer, id: *const mcp.json_rpc.Id, result: *const anyerror!Output) !void {
+fn writeToolCallResponse(
+    Output: type,
+    writer: *std.Io.Writer,
+    id: *const mcp.json_rpc.Id,
+    result: *const anyerror!Output,
+    selection: ?*const io.JsonSelection,
+) !void {
     errdefer misc.error_context.append("Failed to write tool call response.", .{});
     try mcp.json_rpc.beginResult(writer, id);
     if (result.*) |*value| {
-        try writeToolResult(Output, writer, value);
+        try writeToolResult(Output, writer, value, selection);
     } else |err| {
         try writeToolError(writer, err);
     }
     try mcp.json_rpc.endResult(writer);
 }
 
-fn writeToolResult(Output: type, writer: *std.Io.Writer, output: *const Output) !void {
+fn writeToolResult(Output: type, writer: *std.Io.Writer, output: *const Output, selection: ?*const io.JsonSelection) !void {
     errdefer misc.error_context.append("Failed to write tool result.", .{});
     try writeAll(writer, "{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":\"");
     var text_buffer: [text_buffer_size]u8 = undefined;
     var string_writer = io.JsonStringWriter.fromWriter(writer, &text_buffer);
     var text_writer = string_writer.writer();
-    try io.writeJsonValueInner(Output, output, &text_writer, &.none, null);
+    try io.writeJsonValueInner(Output, output, &text_writer, &.none, selection);
     text_writer.flush() catch |err| {
         misc.error_context.new("Failed to flush text content.", .{});
         return err;
     };
     try writeAll(writer, "\"}],\"structuredContent\":");
-    try io.writeJsonValueInner(Output, output, writer, &.none, null);
+    try io.writeJsonValueInner(Output, output, writer, &.none, selection);
     try writeAll(writer, "}");
 }
 
@@ -1232,4 +1317,282 @@ test "should return error when response can't be written" {
         \\}
     , &response.writer);
     try testing.expectError(error.WriteFailed, result);
+}
+
+test "should return only the selected parts of the output when a selectable tool is called with a selection" {
+    const Context = struct {};
+    const Arguments = struct { value: u8 };
+    const Output = struct { a: u8, inner: struct { x: u8, y: u8 } };
+    const server = Server(Context){
+        .info = .{ .name = "test server", .version = "1.2.3" },
+        .tools = &.{.from(
+            .{ .name = "value", .description = "Returns value.", .selectable = true },
+            Arguments,
+            Output,
+            struct {
+                fn call(_: *Context, arguments: *const Arguments) !Output {
+                    return .{ .a = arguments.value, .inner = .{ .x = 1, .y = 2 } };
+                }
+            }.call,
+        )},
+    };
+    var context = Context{};
+    var response = std.Io.Writer.Allocating.init(testing.allocator);
+    defer response.deinit();
+    const status = try server.handle(
+        &context,
+        &.{ .protocol_version = "2026-07-28", .method = "tools/call", .name = "value" },
+        \\{
+        \\  "jsonrpc": "2.0",
+        \\  "id": 1,
+        \\  "method": "tools/call",
+        \\  "params": {
+        \\    "name": "value",
+        \\    "arguments": { "value": 3, "selection": ["/inner/x"] },
+        \\    "_meta": {
+        \\      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        \\      "io.modelcontextprotocol/clientCapabilities": {}
+        \\    }
+        \\  }
+        \\}
+    ,
+        &response.writer,
+    );
+    try testing.expectEqual(.ok, status);
+    try expectEqualJson(
+        \\{
+        \\  "jsonrpc": "2.0",
+        \\  "id": 1,
+        \\  "result": {
+        \\    "resultType": "complete",
+        \\    "content": [
+        \\      {
+        \\        "type": "text",
+        \\        "text": "{\"inner\":{\"x\":1}}"
+        \\      }
+        \\    ],
+        \\    "structuredContent": {
+        \\      "inner": {
+        \\        "x": 1
+        \\      }
+        \\    }
+        \\  }
+        \\}
+    , response.written());
+}
+
+test "should respond with an error result without calling the tool when the selection is invalid" {
+    const Context = struct { call_count: usize = 0 };
+    const Empty = struct {};
+    const Output = struct { a: u8, inner: struct { x: u8, y: u8 } };
+    const server = Server(Context){
+        .info = .{ .name = "test server", .version = "1.2.3" },
+        .tools = &.{.from(
+            .{ .name = "value", .description = "Returns value.", .selectable = true },
+            Empty,
+            Output,
+            struct {
+                fn call(context: *Context, _: *const Empty) !Output {
+                    context.call_count += 1;
+                    return .{ .a = 0, .inner = .{ .x = 1, .y = 2 } };
+                }
+            }.call,
+        )},
+    };
+    var context = Context{};
+    var response = std.Io.Writer.Allocating.init(testing.allocator);
+    defer response.deinit();
+    defer misc.error_context.clear();
+    const status = try server.handle(
+        &context,
+        &.{ .protocol_version = "2026-07-28", .method = "tools/call", .name = "value" },
+        \\{
+        \\  "jsonrpc": "2.0",
+        \\  "id": 1,
+        \\  "method": "tools/call",
+        \\  "params": {
+        \\    "name": "value",
+        \\    "arguments": { "selection": ["/b"] },
+        \\    "_meta": {
+        \\      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        \\      "io.modelcontextprotocol/clientCapabilities": {}
+        \\    }
+        \\  }
+        \\}
+    ,
+        &response.writer,
+    );
+    try testing.expectEqual(.ok, status);
+    try testing.expectEqual(0, context.call_count);
+    try expectEqualJson(
+        \\{
+        \\  "jsonrpc": "2.0",
+        \\  "id": 1,
+        \\  "result": {
+        \\    "resultType": "complete",
+        \\    "content": [
+        \\      {
+        \\        "type": "text",
+        \\        "text": "UnknownField: 1) Invalid selection.\n2) Failed to select JSON pointer: /b\n3) Failed to resolve JSON pointer token: b\n4) Unknown field \"b\". Known fields: a, inner"
+        \\      }
+        \\    ],
+        \\    "isError": true
+        \\  }
+        \\}
+    , response.written());
+}
+
+test "should add the selection argument and its description to selectable tools" {
+    const Context = struct {};
+    const Arguments = struct { value: u8 };
+    const Output = struct { a: u8 };
+    const tool = Tool(Context).from(
+        .{ .name = "value", .description = "Returns value.", .selectable = true },
+        Arguments,
+        Output,
+        struct {
+            fn call(_: *Context, arguments: *const Arguments) !Output {
+                return .{ .a = arguments.value };
+            }
+        }.call,
+    );
+    var schema = std.Io.Writer.Allocating.init(testing.allocator);
+    defer schema.deinit();
+    try tool.writeInputSchema(&schema.writer);
+    try expectEqualJson(
+        \\{
+        \\  "type": "object",
+        \\  "properties": {
+        \\    "value": {
+        \\      "type": "integer",
+        \\      "minimum": 0,
+        \\      "maximum": 255
+        \\    },
+        \\    "selection": {
+        \\      "anyOf": [
+        \\        {
+        \\          "type": "array",
+        \\          "items": {
+        \\            "type": "string",
+        \\            "maxLength": 256
+        \\          },
+        \\          "maxItems": 32
+        \\        },
+        \\        {
+        \\          "type": "null"
+        \\        }
+        \\      ],
+        \\      "default": null
+        \\    }
+        \\  },
+        \\  "required": [
+        \\    "value"
+        \\  ]
+        \\}
+    , schema.written());
+    try testing.expectStringStartsWith(tool.metadata.description, "Returns value.\nOptional selection is a list of JSON pointers");
+    try testing.expectStringEndsWith(tool.metadata.description, "Without selection, the whole output is returned.");
+}
+
+test "should ignore the selection argument of tools that are not selectable" {
+    const Context = struct {};
+    const Empty = struct {};
+    const Output = struct { a: u8, b: u8 };
+    const server = Server(Context){
+        .info = .{ .name = "test server", .version = "1.2.3" },
+        .tools = &.{.from(.{ .name = "value", .description = "Returns value." }, Empty, Output, struct {
+            fn call(_: *Context, _: *const Empty) !Output {
+                return .{ .a = 1, .b = 2 };
+            }
+        }.call)},
+    };
+    var context = Context{};
+    var response = std.Io.Writer.Allocating.init(testing.allocator);
+    defer response.deinit();
+    const status = try server.handle(&context, &.{ .protocol_version = "2026-07-28", .method = "tools/call", .name = "value" },
+        \\{
+        \\  "jsonrpc": "2.0",
+        \\  "id": 1,
+        \\  "method": "tools/call",
+        \\  "params": {
+        \\    "name": "value",
+        \\    "arguments": { "selection": ["/a"] },
+        \\    "_meta": {
+        \\      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        \\      "io.modelcontextprotocol/clientCapabilities": {}
+        \\    }
+        \\  }
+        \\}
+    , &response.writer);
+    try testing.expectEqual(.ok, status);
+    try expectEqualJson(
+        \\{
+        \\  "jsonrpc": "2.0",
+        \\  "id": 1,
+        \\  "result": {
+        \\    "resultType": "complete",
+        \\    "content": [
+        \\      {
+        \\        "type": "text",
+        \\        "text": "{\"a\":1,\"b\":2}"
+        \\      }
+        \\    ],
+        \\    "structuredContent": {
+        \\      "a": 1,
+        \\      "b": 2
+        \\    }
+        \\  }
+        \\}
+    , response.written());
+}
+
+test "should return only the selected parts of the output when a selectable raw tool is called with a selection" {
+    const Context = struct {};
+    const Empty = struct {};
+    const Output = struct { a: u8, b: u8 };
+    const server = Server(Context){
+        .info = .{ .name = "test server", .version = "1.2.3" },
+        .tools = &.{.fromRaw(.{ .name = "value", .description = "Returns value.", .selectable = true }, Empty, Output, struct {
+            fn call(_: *Context, _: []const u8) !Output {
+                return .{ .a = 1, .b = 2 };
+            }
+        }.call)},
+    };
+    var context = Context{};
+    var response = std.Io.Writer.Allocating.init(testing.allocator);
+    defer response.deinit();
+    const status = try server.handle(&context, &.{ .protocol_version = "2026-07-28", .method = "tools/call", .name = "value" },
+        \\{
+        \\  "jsonrpc": "2.0",
+        \\  "id": 1,
+        \\  "method": "tools/call",
+        \\  "params": {
+        \\    "name": "value",
+        \\    "arguments": { "selection": ["/b"] },
+        \\    "_meta": {
+        \\      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        \\      "io.modelcontextprotocol/clientCapabilities": {}
+        \\    }
+        \\  }
+        \\}
+    , &response.writer);
+    try testing.expectEqual(.ok, status);
+    try expectEqualJson(
+        \\{
+        \\  "jsonrpc": "2.0",
+        \\  "id": 1,
+        \\  "result": {
+        \\    "resultType": "complete",
+        \\    "content": [
+        \\      {
+        \\        "type": "text",
+        \\        "text": "{\"b\":2}"
+        \\      }
+        \\    ],
+        \\    "structuredContent": {
+        \\      "b": 2
+        \\    }
+        \\  }
+        \\}
+    , response.written());
 }
