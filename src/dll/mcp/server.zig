@@ -15,6 +15,10 @@ const tools = [_]sdk.mcp.Tool(mcp.Context){
     mcp.go_to_frame,
     mcp.set_playback_speed,
     mcp.clear_recording,
+    mcp.list_recordings,
+    mcp.save_recording,
+    mcp.load_recording,
+    mcp.delete_recording,
 };
 
 const HttpServer = sdk.mcp.HttpServer(mcp.Context);
@@ -107,7 +111,7 @@ pub const Server = struct {
             .settings = settings.*,
             .allowed_origins = undefined,
             .listener = listener,
-            .context = .{ .io = io, .queue = &self.queue },
+            .context = .{ .io = io, .allocator = self.allocator, .queue = &self.queue },
             .future = undefined,
         };
         const running = &self.running.?;

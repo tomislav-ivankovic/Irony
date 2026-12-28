@@ -5,6 +5,7 @@ const core = @import("../core/root.zig");
 const game = @import("../game/root.zig");
 
 pub const GameContext = struct {
+    io: std.Io,
     core: *core.Core,
     game_memory: *const game.Memory(build_info.game),
 };
@@ -13,6 +14,7 @@ pub const GameQueue = sdk.misc.CallQueue(GameContext, 16);
 
 pub const Context = struct {
     io: std.Io,
+    allocator: std.mem.Allocator,
     queue: *GameQueue,
 };
 
@@ -89,9 +91,9 @@ test "gameTool should return output of function called on the thread that proces
     const game_memory = game.Memory(build_info.game).testingInit(.{});
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var game_context = GameContext{ .core = &core_instance, .game_memory = &game_memory };
+    var game_context = GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
     var queue = GameQueue.empty;
-    var context = Context{ .io = testing.io, .queue = &queue };
+    var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
     var is_done = std.atomic.Value(bool).init(false);
     var future = try testing.io.concurrent(Functions.call, .{ &context, &is_done });
     while (!is_done.load(.acquire)) {
@@ -123,9 +125,9 @@ test "gameTool should return error and error context of function called on the t
     const game_memory = game.Memory(build_info.game).testingInit(.{});
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var game_context = GameContext{ .core = &core_instance, .game_memory = &game_memory };
+    var game_context = GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
     var queue = GameQueue.empty;
-    var context = Context{ .io = testing.io, .queue = &queue };
+    var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
     var message = std.Io.Writer.Allocating.init(testing.allocator);
     defer message.deinit();
     var is_done = std.atomic.Value(bool).init(false);
@@ -154,9 +156,9 @@ test "gameTool should keep error context of the thread that processes the queue 
     const game_memory = game.Memory(build_info.game).testingInit(.{});
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var game_context = GameContext{ .core = &core_instance, .game_memory = &game_memory };
+    var game_context = GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
     var queue = GameQueue.empty;
-    var context = Context{ .io = testing.io, .queue = &queue };
+    var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
     sdk.misc.error_context.new("Unrelated error.", .{});
     defer sdk.misc.error_context.clear();
     var is_done = std.atomic.Value(bool).init(false);
@@ -180,7 +182,7 @@ test "gameTool should return queue error when the queue is closed" {
     };
     var queue = GameQueue.empty;
     queue.close(testing.io);
-    var context = Context{ .io = testing.io, .queue = &queue };
+    var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.QueueClosed, gameTool(Functions.succeed)(&context, &.{}));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});

@@ -73,7 +73,7 @@ test "listCharacters should return the character list from game memory" {
     const game_memory = game.Memory(build_info.game).testingInit(.{ .catalog = .{ .characters = characters } });
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var context = mcp.GameContext{ .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
     const output = try listCharacters(&context, &.{});
     try testing.expectEqual(characters, output.characters);
 }
@@ -82,7 +82,7 @@ test "listCharacters should fail when game memory has no character list" {
     const game_memory = game.Memory(build_info.game).testingInit(.{ .catalog = .{ .characters = null } });
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var context = mcp.GameContext{ .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.CatalogNotLoaded, listCharacters(&context, &.{}));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
@@ -98,7 +98,7 @@ test "listStages should return the stage list from game memory" {
     const game_memory = game.Memory(build_info.game).testingInit(.{ .catalog = .{ .stages = stages } });
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var context = mcp.GameContext{ .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
     const output = try listStages(&context, &.{});
     try testing.expectEqual(stages, output.stages);
 }
@@ -107,7 +107,7 @@ test "listStages should fail when game memory has no stage list" {
     const game_memory = game.Memory(build_info.game).testingInit(.{ .catalog = .{ .stages = null } });
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var context = mcp.GameContext{ .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.CatalogNotLoaded, listStages(&context, &.{}));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
