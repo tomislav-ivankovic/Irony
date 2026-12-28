@@ -10,7 +10,31 @@ pub const ErrorContextConfig = struct {
 
 pub const ErrorContextMessage = union(enum) {
     compile_time: []const u8,
-    runtime: []u8,
+    runtime: ErrorContextBufferRegion,
+
+    const Self = @This();
+
+    pub fn toSlice(self: *const Self, buffer: []const u8) []const u8 {
+        return switch (self.*) {
+            .compile_time => |message| message,
+            .runtime => |*region| region.toSlice(buffer),
+        };
+    }
+};
+
+pub const ErrorContextBufferRegion = struct {
+    start: usize,
+    len: usize,
+
+    const Self = @This();
+
+    pub fn fromSlice(buffer: []const u8, slice: []const u8) Self {
+        return .{ .start = @intFromPtr(slice.ptr) - @intFromPtr(buffer.ptr), .len = slice.len };
+    }
+
+    pub fn toSlice(self: *const Self, buffer: []const u8) []const u8 {
+        return buffer[self.start..][0..self.len];
+    }
 };
 
 pub const ErrorContextItem = struct {
@@ -18,10 +42,10 @@ pub const ErrorContextItem = struct {
 
     const Self = @This();
 
-    pub fn getBufferRegion(self: *const Self) ?[]const u8 {
+    pub fn getBufferRegion(self: *const Self) ?ErrorContextBufferRegion {
         return switch (self.message) {
             .compile_time => null,
-            .runtime => |msg| msg,
+            .runtime => |region| region,
         };
     }
 };
@@ -68,7 +92,7 @@ pub fn ErrorContext(comptime config: ErrorContextConfig) type {
         }
 
         fn runtimeAppendOpaque(self: *Self, print: Print, args: *const anyopaque) void {
-            var last_buffer_region: ?[]const u8 = null;
+            var last_buffer_region: ?ErrorContextBufferRegion = null;
             var index = self.items.len;
             while (index > 0 and last_buffer_region == null) {
                 index -= 1;
@@ -76,7 +100,7 @@ pub fn ErrorContext(comptime config: ErrorContextConfig) type {
                 last_buffer_region = item.getBufferRegion();
             }
             if (last_buffer_region) |region| {
-                const start_index = (&region[0] - &self.buffer[0]) + region.len;
+                const start_index = region.start + region.len;
                 if (self.addRuntimeItem(self.buffer[start_index..], print, args) catch null) |_| {
                     return;
                 }
@@ -93,8 +117,12 @@ pub fn ErrorContext(comptime config: ErrorContextConfig) type {
                 self.clearBufferRegion(write_region);
                 return err;
             };
+            if (message.len == 0) {
+                self.addItem(.{ .message = .{ .compile_time = "" } });
+                return;
+            }
             self.clearBufferRegion(message);
-            self.addItem(.{ .message = .{ .runtime = message } });
+            self.addItem(.{ .message = .{ .runtime = .fromSlice(&self.buffer, message) } });
         }
 
         fn addItem(self: *Self, item: ErrorContextItem) void {
@@ -109,7 +137,7 @@ pub fn ErrorContext(comptime config: ErrorContextConfig) type {
             for (0..self.items.len) |index| {
                 const item = self.items.get(index) catch unreachable;
                 const item_region = item.getBufferRegion() orelse continue;
-                if (math.doSlicesIntersect(u8, item_region, region)) {
+                if (math.doSlicesIntersect(u8, item_region.toSlice(&self.buffer), region)) {
                     elements_to_remove = index + 1;
                 } else {
                     break;
@@ -137,10 +165,7 @@ pub fn ErrorContext(comptime config: ErrorContextConfig) type {
 
         pub fn logError(self: *const Self, err: anyerror) void {
             if (self.items.getLast() catch null) |last_item| {
-                const message = switch (last_item.message) {
-                    .compile_time => |msg| msg,
-                    .runtime => |msg| msg,
-                };
+                const message = last_item.message.toSlice(&self.buffer);
                 std.log.err("{s} [{}]\nCausation chain:\n{f}", .{ message, err, self });
             } else {
                 std.log.err("No items inside the error context. [{}]", .{err});
@@ -149,10 +174,7 @@ pub fn ErrorContext(comptime config: ErrorContextConfig) type {
 
         pub fn logWarning(self: *const Self, err: anyerror) void {
             if (self.items.getLast() catch null) |last_item| {
-                const message = switch (last_item.message) {
-                    .compile_time => |msg| msg,
-                    .runtime => |msg| msg,
-                };
+                const message = last_item.message.toSlice(&self.buffer);
                 std.log.warn("{s} [{}]\nCausation chain:\n{f}", .{ message, err, self });
             } else {
                 std.log.warn("No items inside the error context. [{}]", .{err});
@@ -166,11 +188,7 @@ pub fn ErrorContext(comptime config: ErrorContextConfig) type {
             }
             for (1..(self.items.len + 1)) |ordinal_number| {
                 const item = self.items.get(self.items.len - ordinal_number) catch unreachable;
-                const message = switch (item.message) {
-                    .compile_time => |msg| msg,
-                    .runtime => |msg| msg,
-                };
-                try writer.print("{}) {s}\n", .{ ordinal_number, message });
+                try writer.print("{}) {s}\n", .{ ordinal_number, item.message.toSlice(&self.buffer) });
             }
         }
     };
@@ -227,6 +245,74 @@ test "restore should bring back the state captured by save" {
     const message = try testing.allocator.print("{f}", .{context});
     defer testing.allocator.free(message);
     try testing.expectEqualStrings("1) Error: 2\n2) Comptime error.\n3) Error: 1\n", message);
+}
+
+test "restore should bring back the state captured by save after the snapshot was moved to another context" {
+    const Context = ErrorContext(.{
+        .buffer_size = 32,
+        .max_items = 64,
+    });
+    var number: i32 = 0;
+    var source = Context{};
+
+    number = 1;
+    source.new("Error: {}", .{number});
+    source.append("Comptime error.", .{});
+    number = 2;
+    source.append("Error: {}", .{number});
+    const saved = source.save();
+    var moved = saved;
+
+    number = 3;
+    source.new("Error: {}", .{number});
+    number = 4;
+    source.append("Error: {}", .{number});
+    var destination = Context{};
+    destination.restore(&moved);
+
+    const message = try testing.allocator.print("{f}", .{destination});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings("1) Error: 2\n2) Comptime error.\n3) Error: 1\n", message);
+}
+
+test "should format empty runtime message" {
+    var context = ErrorContext(.{
+        .buffer_size = 32,
+        .max_items = 64,
+    }){};
+    var number: i32 = 0;
+    var empty: []const u8 = "";
+    _ = &empty;
+
+    number = 1;
+    context.new("Error: {}", .{number});
+    context.append("{s}", .{empty});
+    number = 2;
+    context.append("Error: {}", .{number});
+
+    const message = try testing.allocator.print("{f}", .{context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings("1) Error: 2\n2) \n3) Error: 1\n", message);
+}
+
+test "should discard items overwritten after an empty runtime message when exceeding buffer size" {
+    var context = ErrorContext(.{
+        .buffer_size = 16,
+        .max_items = 64,
+    }){};
+    var number: i32 = 0;
+    var empty: []const u8 = "";
+    _ = &empty;
+
+    context.new("{s}", .{empty});
+    number = 1;
+    context.append("Error: {}", .{number});
+    number = 22;
+    context.append("Error: {}", .{number});
+
+    const message = try testing.allocator.print("{f}", .{context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings("1) Error: 22\n", message);
 }
 
 test "should discard earliest items when exceeding max items" {

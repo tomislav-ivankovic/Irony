@@ -5,6 +5,7 @@ pub const BoundedString = @import("bounded_string.zig").BoundedString;
 pub const CallCompletion = @import("call_queue.zig").CallCompletion;
 pub const CallQueue = @import("call_queue.zig").CallQueue;
 pub const CircularBuffer = @import("circular_buffer.zig").CircularBuffer;
+pub const ErrorContextBufferRegion = @import("error_context.zig").ErrorContextBufferRegion;
 pub const ErrorContextConfig = @import("error_context.zig").ErrorContextConfig;
 pub const ErrorContextItem = @import("error_context.zig").ErrorContextItem;
 pub const ErrorContextMessage = @import("error_context.zig").ErrorContextMessage;
