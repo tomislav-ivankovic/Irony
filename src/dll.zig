@@ -207,7 +207,7 @@ pub fn main() void {
     defer std.log.info("Main thread stopped.", .{});
 
     std.log.debug("Finding base directory...", .{});
-    var virtual_cwd_io = if (sdk.io.VirtualCwdIo.initFromModule(global_io, &dll_module)) |vio| block: {
+    var logging_virtual_cwd_io = if (sdk.io.VirtualCwdIo.initFromModule(global_io, &dll_module)) |vio| block: {
         std.log.info("Base directory found: {s}", .{vio.path.asSlice()});
         break :block vio;
     } else |err| block: {
@@ -215,21 +215,21 @@ pub fn main() void {
         sdk.misc.error_context.logError(err);
         break :block null;
     };
-    defer if (virtual_cwd_io) |*vio| {
+    defer if (logging_virtual_cwd_io) |*vio| {
         vio.deinit();
     };
 
-    const io = if (virtual_cwd_io) |*vio| vio.io() else global_io;
+    const logging_io = if (logging_virtual_cwd_io) |*vio| vio.io() else global_io;
 
-    buffer_logger.setIo(io);
-    sdk.ui.toasts.setIo(io);
+    buffer_logger.setIo(logging_io);
+    sdk.ui.toasts.setIo(logging_io);
     defer {
         sdk.ui.toasts.setIo(global_io);
         buffer_logger.setIo(global_io);
     }
 
     std.log.debug("Starting file logging...", .{});
-    if (file_logger.start(io, log_file_name)) {
+    if (file_logger.start(logging_io, log_file_name)) {
         std.log.info("File logging started.", .{});
     } else |err| {
         sdk.misc.error_context.append("Failed to start file logging.", .{});
@@ -269,6 +269,37 @@ pub fn main() void {
             std.log.err("Main allocator detected memory leaks of {} bytes.", .{leaked_bytes});
         }
     }
+
+    std.log.debug("Initializing main IO...", .{});
+    var main_win_io = WinIo.init(allocator, .{});
+    const main_io = main_win_io.ioWithFeatures(.{ .fs = true, .fs_modify = true, .concurrency = true });
+    std.log.info("Main IO initialized.", .{});
+    defer {
+        std.log.debug("De-initializing main IO...", .{});
+        // Winsock cleanup can take the loader lock, which DllMain holds while waiting for this thread to stop.
+        main_win_io.deinitWithOptions(.{ .cleanup_winsock = false });
+        std.log.info("Main IO de-initialized.", .{});
+    }
+
+    var virtual_cwd_io = if (logging_virtual_cwd_io) |*logging_vio| block: {
+        std.log.debug("Opening base directory with main IO...", .{});
+        if (sdk.io.VirtualCwdIo.init(main_io, logging_vio.path.asSlice())) |vio| {
+            std.log.info("Base directory opened with main IO.", .{});
+            break :block vio;
+        } else |err| {
+            sdk.misc.error_context.append(
+                "Failed to open base directory with main IO. Using working directory instead.",
+                .{},
+            );
+            sdk.misc.error_context.logError(err);
+            break :block null;
+        }
+    } else null;
+    defer if (virtual_cwd_io) |*vio| {
+        vio.deinit();
+    };
+
+    const io = if (virtual_cwd_io) |*vio| vio.io() else main_io;
 
     std.log.debug("Initializing hooking...", .{});
     sdk.memory.hooking.init() catch |err| {
