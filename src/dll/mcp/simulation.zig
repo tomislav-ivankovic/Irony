@@ -1,5 +1,4 @@
 const std = @import("std");
-const build_info = @import("build_info");
 const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
 const game = @import("../game/root.zig");
@@ -146,7 +145,7 @@ fn expectAllowed(simulation: *const core.Simulation) !void {
 const testing = std.testing;
 
 test "getSimulationState should return the state of the simulation" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     core_instance.simulation.update(.practice, false);
@@ -156,7 +155,7 @@ test "getSimulationState should return the state of the simulation" {
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     try testing.expectEqual(SimulationState{
         .is_allowed = true,
@@ -167,7 +166,7 @@ test "getSimulationState should return the state of the simulation" {
 }
 
 test "setSimulationMode should set the mode and the speed when given" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     core_instance.simulation.update(.practice, false);
@@ -175,7 +174,7 @@ test "setSimulationMode should set the mode and the speed when given" {
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
 
     const paused_state = try setSimulationMode(&context, &.{ .mode = .paused });
@@ -190,7 +189,7 @@ test "setSimulationMode should set the mode and the speed when given" {
 }
 
 test "setSimulationMode should cancel advancing" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     core_instance.simulation.update(.practice, false);
@@ -199,14 +198,14 @@ test "setSimulationMode should cancel advancing" {
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     const state = try setSimulationMode(&context, &.{ .mode = .paused });
     try testing.expectEqual(null, state.frames_left_to_advance);
 }
 
 test "setSimulationMode should fail when the speed is not a positive finite number" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     core_instance.simulation.update(.practice, false);
@@ -214,7 +213,7 @@ test "setSimulationMode should fail when the speed is not a positive finite numb
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.InvalidSimulationSpeed, setSimulationMode(&context, &.{ .mode = .speed, .speed = 0 }));
@@ -235,7 +234,7 @@ test "setSimulationMode should fail when the speed is not a positive finite numb
 }
 
 test "setSimulationMode should fail when controlling the simulation is not allowed" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     core_instance.simulation.update(.live_game, true);
@@ -243,7 +242,7 @@ test "setSimulationMode should fail when controlling the simulation is not allow
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.SimulationControlNotAllowed, setSimulationMode(&context, &.{ .mode = .paused }));
@@ -258,7 +257,7 @@ test "setSimulationMode should fail when controlling the simulation is not allow
 }
 
 test "startAdvancing should fail when zero frames are requested" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     core_instance.simulation.update(.practice, false);
@@ -266,7 +265,7 @@ test "startAdvancing should fail when zero frames are requested" {
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.NoFramesToAdvance, startAdvancing(&context, &.{ .frames = 0 }));
@@ -282,7 +281,7 @@ test "advanceSimulation should advance the frames and wait until advancing ends"
             return advanceSimulation(context, &.{ .frames = 3 });
         }
     };
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     core_instance.simulation.update(.practice, false);
@@ -291,7 +290,7 @@ test "advanceSimulation should advance the frames and wait until advancing ends"
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     var queue = mcp.GameQueue.empty;
     var context = mcp.Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
@@ -328,14 +327,14 @@ test "advanceSimulation should fail when controlling the simulation is not allow
             }
         }
     };
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     var game_context = mcp.GameContext{
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     var queue = mcp.GameQueue.empty;
     var context = mcp.Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };

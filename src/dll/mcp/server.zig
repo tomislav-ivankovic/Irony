@@ -66,13 +66,13 @@ pub const Server = struct {
         self: *Self,
         io: std.Io,
         core_instance: *core.Core,
-        game_memory: *const game.Memory(build_info.game),
+        catalog: *const game.Catalog,
     ) void {
         var game_context = mcp.GameContext{
             .io = io,
             .allocator = self.allocator,
             .core = core_instance,
-            .game_memory = game_memory,
+            .catalog = catalog,
         };
         self.queue.process(io, &game_context);
     }

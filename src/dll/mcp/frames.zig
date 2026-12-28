@@ -1,5 +1,4 @@
 const std = @import("std");
-const build_info = @import("build_info");
 const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
 const game = @import("../game/root.zig");
@@ -107,7 +106,7 @@ fn deinitFrames(context: *mcp.Context, output: *FramesOutput) void {
 const testing = std.testing;
 
 test "getFrame should return the frame of the recording at the frame index" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{
@@ -118,7 +117,7 @@ test "getFrame should return the frame of the recording at the frame index" {
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
 
     const frame = try getFrame(&context, &.{ .frame_index = 1 });
@@ -127,7 +126,7 @@ test "getFrame should return the frame of the recording at the frame index" {
 }
 
 test "getFrame should return the live frame when live and frame index is omitted" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     core_instance.controller.mode = .{ .live = .{ .current_frame = .{ .frames_since_round_start = 42 } } };
@@ -135,7 +134,7 @@ test "getFrame should return the live frame when live and frame index is omitted
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
 
     const frame = try getFrame(&context, &.{ .frame_index = null });
@@ -144,7 +143,7 @@ test "getFrame should return the live frame when live and frame index is omitted
 }
 
 test "getFrame should return the shown frame of the recording when paused and frame index is omitted" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{
@@ -157,7 +156,7 @@ test "getFrame should return the shown frame of the recording when paused and fr
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
 
     const frame = try getFrame(&context, &.{ .frame_index = null });
@@ -166,7 +165,7 @@ test "getFrame should return the shown frame of the recording when paused and fr
 }
 
 test "getFrame should fail when the frame index is out of range" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
@@ -174,7 +173,7 @@ test "getFrame should fail when the frame index is out of range" {
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     defer sdk.misc.error_context.clear();
 
@@ -186,14 +185,14 @@ test "getFrame should fail when the frame index is out of range" {
 }
 
 test "getFrame should fail when there is no current frame" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     var context = mcp.GameContext{
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     defer sdk.misc.error_context.clear();
 
@@ -205,7 +204,7 @@ test "getFrame should fail when there is no current frame" {
 }
 
 test "getFrames should copy at most limit frames starting at start" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{
@@ -218,7 +217,7 @@ test "getFrames should copy at most limit frames starting at start" {
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
 
     const output = try getFrames(&context, &.{ .start = 1, .limit = 2 });
@@ -231,7 +230,7 @@ test "getFrames should copy at most limit frames starting at start" {
 }
 
 test "getFrames should copy fewer frames than limit when the recording ends sooner" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{
@@ -243,7 +242,7 @@ test "getFrames should copy fewer frames than limit when the recording ends soon
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
 
     const output = try getFrames(&context, &.{ .start = 2, .limit = 60 });
@@ -254,7 +253,7 @@ test "getFrames should copy fewer frames than limit when the recording ends soon
 }
 
 test "getFrames should start at the current frame of the recording when start is omitted" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{
@@ -267,7 +266,7 @@ test "getFrames should start at the current frame of the recording when start is
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
 
     const output = try getFrames(&context, &.{ .start = null, .limit = 60 });
@@ -279,7 +278,7 @@ test "getFrames should start at the current frame of the recording when start is
 }
 
 test "getFrames should fail when start is omitted and the recording has no current frame" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
@@ -287,7 +286,7 @@ test "getFrames should fail when start is omitted and the recording has no curre
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     defer sdk.misc.error_context.clear();
 
@@ -302,7 +301,7 @@ test "getFrames should fail when start is omitted and the recording has no curre
 }
 
 test "getFrames should fail when start is out of range" {
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
@@ -310,7 +309,7 @@ test "getFrames should fail when start is out of range" {
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     defer sdk.misc.error_context.clear();
 

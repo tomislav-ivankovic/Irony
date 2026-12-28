@@ -1,5 +1,4 @@
 const std = @import("std");
-const build_info = @import("build_info");
 const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
 const game = @import("../game/root.zig");
@@ -8,7 +7,7 @@ pub const GameContext = struct {
     io: std.Io,
     allocator: std.mem.Allocator,
     core: *core.Core,
-    game_memory: *const game.Memory(build_info.game),
+    catalog: *const game.Catalog,
 };
 
 pub const GameQueue = sdk.misc.CallQueue(GameContext, 16);
@@ -19,7 +18,10 @@ pub const Context = struct {
     queue: *GameQueue,
 };
 
-pub fn onMainThread(comptime function: anytype) fn (context: *Context, arguments: *const MainThreadArguments(function)) anyerror!MainThreadOutput(function) {
+pub fn onMainThread(comptime function: anytype) fn (
+    context: *Context,
+    arguments: *const MainThreadArguments(function),
+) anyerror!MainThreadOutput(function) {
     const Arguments = MainThreadArguments(function);
     const Output = MainThreadOutput(function);
     return struct {
@@ -87,14 +89,14 @@ test "onMainThread should return output of function called on the thread that pr
             return onMainThread(increment)(context, &.{ .value = 2 });
         }
     };
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     var game_context = GameContext{
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     var queue = GameQueue.empty;
     var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
@@ -126,14 +128,14 @@ test "onMainThread should return error and error context of function called on t
             }
         }
     };
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     var game_context = GameContext{
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     var queue = GameQueue.empty;
     var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
@@ -162,14 +164,14 @@ test "onMainThread should keep error context of the thread that processes the qu
             return onMainThread(fail)(context, &.{});
         }
     };
-    const game_memory = game.Memory(build_info.game).testingInit(.{});
+    const catalog = game.Catalog{};
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     var game_context = GameContext{
         .io = testing.io,
         .allocator = testing.allocator,
         .core = &core_instance,
-        .game_memory = &game_memory,
+        .catalog = &catalog,
     };
     var queue = GameQueue.empty;
     var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
