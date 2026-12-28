@@ -195,10 +195,16 @@ pub fn CallQueue(comptime Context: type, comptime capacity: usize) type {
                             self.condition.waitUncancelable(io, &self.mutex);
                         }
                         switch (waiting_call.state) {
+                            // The result can own memory, so it goes to the caller. The cancelation stays pending.
+                            .completed => {
+                                io.recancel();
+                                return;
+                            },
                             .pending, .in_progress => self.removeCall(waiting_call),
                             .running => unreachable,
-                            .completed, .closed => {},
+                            .closed => {},
                         }
+                        misc.error_context.new("The call was canceled before it was completed.", .{});
                         return error.Canceled;
                     },
                 };
@@ -552,4 +558,63 @@ test "callLongRunning should error with queue closed when queue is closed while 
     try testing.expectError(error.QueueClosed, future.await(testing.io));
     try testing.expectEqual(false, queue.isWaiting(context_io, context.completion.?));
     queue.complete(context_io, context.completion.?, 7);
+}
+
+test "call should return result and keep cancelation pending when canceled while the function runs" {
+    const Context = struct {
+        allocator: std.mem.Allocator,
+        is_running: std.atomic.Value(bool) = .init(false),
+    };
+    const Arguments = struct {};
+    const Queue = CallQueue(Context, 4);
+    const Outcome = struct {
+        call_error: ?anyerror = null,
+        result: ?[]const u8 = null,
+        next_cancelation_point_error: ?anyerror = null,
+    };
+    const Functions = struct {
+        fn allocate(context: *Context, _: *const Arguments) ![]u8 {
+            context.is_running.store(true, .release);
+            // Gives the cancelation time to reach the waiting caller while this function still runs.
+            WinIo.global_single_threaded.io().sleep(.fromMilliseconds(200), .awake) catch {};
+            return context.allocator.dupe(u8, "result");
+        }
+        fn callAllocate(queue: *Queue, outcome: *Outcome) !void {
+            const result = queue.call(testing.io, allocate, &.{}) catch |err| {
+                outcome.call_error = err;
+                return;
+            };
+            outcome.result = result;
+            testing.io.sleep(.fromSeconds(10), .awake) catch |err| {
+                outcome.next_cancelation_point_error = err;
+            };
+        }
+        fn cancelWhenRunning(
+            future: *std.Io.Future(@typeInfo(@TypeOf(callAllocate)).@"fn".return_type.?),
+            context: *Context,
+            is_done: *std.atomic.Value(bool),
+        ) !void {
+            defer is_done.store(true, .release);
+            while (!context.is_running.load(.acquire)) {
+                std.Thread.yield() catch {};
+            }
+            try future.cancel(testing.io);
+        }
+    };
+    const context_io = WinIo.global_single_threaded.io();
+    var queue = Queue.empty;
+    var context = Context{ .allocator = testing.allocator };
+    var outcome = Outcome{};
+    var future = try testing.io.concurrent(Functions.callAllocate, .{ &queue, &outcome });
+    var is_done = std.atomic.Value(bool).init(false);
+    var canceler = try testing.io.concurrent(Functions.cancelWhenRunning, .{ &future, &context, &is_done });
+    while (!is_done.load(.acquire)) {
+        queue.process(context_io, &context);
+        std.Thread.yield() catch {};
+    }
+    try canceler.await(testing.io);
+    defer if (outcome.result) |result| testing.allocator.free(result);
+    try testing.expectEqual(@as(?anyerror, null), outcome.call_error);
+    try testing.expectEqualStrings("result", outcome.result orelse return error.TestUnexpectedResult);
+    try testing.expectEqual(@as(?anyerror, error.Canceled), outcome.next_cancelation_point_error);
 }
