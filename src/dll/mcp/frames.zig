@@ -21,7 +21,7 @@ pub const get_frame = sdk.mcp.Tool(mcp.Context).from(GetFrameArguments, model.Fr
         .annotations = .query,
         .selectable = true,
     },
-    .function = mcp.gameTool(getFrame),
+    .function = mcp.onMainThread(getFrame),
 });
 
 pub const get_frames = sdk.mcp.Tool(mcp.Context).from(GetFramesArguments, FramesOutput, .{
@@ -38,7 +38,7 @@ pub const get_frames = sdk.mcp.Tool(mcp.Context).from(GetFramesArguments, Frames
         .annotations = .query,
         .selectable = true,
     },
-    .function = mcp.gameTool(getFrames),
+    .function = mcp.onMainThread(getFrames),
     .deinit = deinitFrames,
 });
 

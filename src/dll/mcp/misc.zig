@@ -19,9 +19,9 @@ pub const Context = struct {
     queue: *GameQueue,
 };
 
-pub fn gameTool(comptime function: anytype) fn (context: *Context, arguments: *const GameToolArguments(function)) anyerror!GameToolOutput(function) {
-    const Arguments = GameToolArguments(function);
-    const Output = GameToolOutput(function);
+pub fn onMainThread(comptime function: anytype) fn (context: *Context, arguments: *const MainThreadArguments(function)) anyerror!MainThreadOutput(function) {
+    const Arguments = MainThreadArguments(function);
+    const Output = MainThreadOutput(function);
     return struct {
         const Result = union(enum) {
             output: Output,
@@ -44,7 +44,7 @@ pub fn gameTool(comptime function: anytype) fn (context: *Context, arguments: *c
 
         fn call(context: *Context, arguments: *const Arguments) anyerror!Output {
             const result = context.queue.call(context.io, callOnMainThread, arguments) catch |err| {
-                sdk.misc.error_context.append("Failed to call the tool on Irony's main thread.", .{});
+                sdk.misc.error_context.append("Failed to call the function on Irony's main thread.", .{});
                 return err;
             };
             switch (result) {
@@ -58,7 +58,7 @@ pub fn gameTool(comptime function: anytype) fn (context: *Context, arguments: *c
     }.call;
 }
 
-fn GameToolArguments(comptime function: anytype) type {
+fn MainThreadArguments(comptime function: anytype) type {
     const param_types = @typeInfo(@TypeOf(function)).@"fn".param_types;
     if (param_types.len != 2 or param_types[0] != *GameContext) {
         @compileError("Expected a function with parameters (*GameContext, *const Arguments).");
@@ -66,7 +66,7 @@ fn GameToolArguments(comptime function: anytype) type {
     return @typeInfo(param_types[1].?).pointer.child;
 }
 
-fn GameToolOutput(comptime function: anytype) type {
+fn MainThreadOutput(comptime function: anytype) type {
     const Return = @typeInfo(@TypeOf(function)).@"fn".return_type.?;
     return switch (@typeInfo(Return)) {
         .error_union => |error_union| error_union.payload,
@@ -76,7 +76,7 @@ fn GameToolOutput(comptime function: anytype) type {
 
 const testing = std.testing;
 
-test "gameTool should return output of function called on the thread that processes the queue" {
+test "onMainThread should return output of function called on the thread that processes the queue" {
     const Value = struct { value: u8 };
     const Functions = struct {
         fn increment(_: *GameContext, arguments: *const Value) anyerror!Value {
@@ -84,7 +84,7 @@ test "gameTool should return output of function called on the thread that proces
         }
         fn call(context: *Context, is_done: *std.atomic.Value(bool)) anyerror!Value {
             defer is_done.store(true, .release);
-            return gameTool(increment)(context, &.{ .value = 2 });
+            return onMainThread(increment)(context, &.{ .value = 2 });
         }
     };
     const game_memory = game.Memory(build_info.game).testingInit(.{});
@@ -107,7 +107,7 @@ test "gameTool should return output of function called on the thread that proces
     try testing.expectEqual(Value{ .value = 3 }, try future.await(testing.io));
 }
 
-test "gameTool should return error and error context of function called on the thread that processes the queue" {
+test "onMainThread should return error and error context of function called on the thread that processes the queue" {
     const Empty = struct {};
     const Functions = struct {
         fn fail(_: *GameContext, _: *const Empty) anyerror!Empty {
@@ -119,7 +119,7 @@ test "gameTool should return error and error context of function called on the t
         fn call(context: *Context, message: *std.Io.Writer, is_done: *std.atomic.Value(bool)) !void {
             defer is_done.store(true, .release);
             defer sdk.misc.error_context.clear();
-            if (gameTool(fail)(context, &.{})) |_| {
+            if (onMainThread(fail)(context, &.{})) |_| {
                 return error.TestUnexpectedResult;
             } else |err| {
                 try message.print("{s}: {f}", .{ @errorName(err), sdk.misc.error_context });
@@ -149,7 +149,7 @@ test "gameTool should return error and error context of function called on the t
     try testing.expectEqualStrings("Failed: 1) Failed on purpose with: 123\n", message.written());
 }
 
-test "gameTool should keep error context of the thread that processes the queue unchanged" {
+test "onMainThread should keep error context of the thread that processes the queue unchanged" {
     const Empty = struct {};
     const Functions = struct {
         fn fail(_: *GameContext, _: *const Empty) anyerror!Empty {
@@ -159,7 +159,7 @@ test "gameTool should keep error context of the thread that processes the queue 
         fn call(context: *Context, is_done: *std.atomic.Value(bool)) anyerror!Empty {
             defer is_done.store(true, .release);
             defer sdk.misc.error_context.clear();
-            return gameTool(fail)(context, &.{});
+            return onMainThread(fail)(context, &.{});
         }
     };
     const game_memory = game.Memory(build_info.game).testingInit(.{});
@@ -187,7 +187,7 @@ test "gameTool should keep error context of the thread that processes the queue 
     try testing.expectEqualStrings("1) Unrelated error.\n", message);
 }
 
-test "gameTool should return queue error when the queue is closed" {
+test "onMainThread should return queue error when the queue is closed" {
     const Empty = struct {};
     const Functions = struct {
         fn succeed(_: *GameContext, _: *const Empty) anyerror!Empty {
@@ -198,11 +198,11 @@ test "gameTool should return queue error when the queue is closed" {
     queue.close(testing.io);
     var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
     defer sdk.misc.error_context.clear();
-    try testing.expectError(error.QueueClosed, gameTool(Functions.succeed)(&context, &.{}));
+    try testing.expectError(error.QueueClosed, onMainThread(Functions.succeed)(&context, &.{}));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
     defer testing.allocator.free(message);
     try testing.expectEqualStrings(
-        \\1) Failed to call the tool on Irony's main thread.
+        \\1) Failed to call the function on Irony's main thread.
         \\2) Failed to wait for the call to complete.
         \\3) The call queue is closed.
         \\

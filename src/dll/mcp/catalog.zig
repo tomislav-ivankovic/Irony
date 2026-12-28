@@ -16,7 +16,7 @@ pub const list_characters = sdk.mcp.Tool(mcp.Context).from(NoArguments, Characte
         ,
         .annotations = .query,
     },
-    .function = mcp.gameTool(listCharacters),
+    .function = mcp.onMainThread(listCharacters),
 });
 
 pub const list_stages = sdk.mcp.Tool(mcp.Context).from(NoArguments, StagesOutput, .{
@@ -30,7 +30,7 @@ pub const list_stages = sdk.mcp.Tool(mcp.Context).from(NoArguments, StagesOutput
         ,
         .annotations = .query,
     },
-    .function = mcp.gameTool(listStages),
+    .function = mcp.onMainThread(listStages),
 });
 
 const NoArguments = struct {};

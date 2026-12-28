@@ -17,7 +17,7 @@ pub const get_simulation_state = sdk.mcp.Tool(mcp.Context).from(NoArguments, Sim
         ,
         .annotations = .query,
     },
-    .function = mcp.gameTool(getSimulationState),
+    .function = mcp.onMainThread(getSimulationState),
 });
 
 pub const set_simulation_mode = sdk.mcp.Tool(mcp.Context).from(SetSimulationModeArguments, SimulationState, .{
@@ -31,7 +31,7 @@ pub const set_simulation_mode = sdk.mcp.Tool(mcp.Context).from(SetSimulationMode
         ,
         .annotations = .idempotent_change,
     },
-    .function = mcp.gameTool(setSimulationMode),
+    .function = mcp.onMainThread(setSimulationMode),
 });
 
 pub const advance_simulation = sdk.mcp.Tool(mcp.Context).from(AdvanceSimulationArguments, SimulationState, .{
@@ -105,12 +105,12 @@ fn setSimulationMode(context: *mcp.GameContext, arguments: *const SetSimulationM
 }
 
 fn advanceSimulation(context: *mcp.Context, arguments: *const AdvanceSimulationArguments) anyerror!SimulationState {
-    mcp.gameTool(startAdvancing)(context, arguments) catch |err| {
+    mcp.onMainThread(startAdvancing)(context, arguments) catch |err| {
         sdk.misc.error_context.append("Failed to advance the simulation.", .{});
         return err;
     };
     while (true) {
-        const state = mcp.gameTool(getSimulationState)(context, &.{}) catch |err| {
+        const state = mcp.onMainThread(getSimulationState)(context, &.{}) catch |err| {
             sdk.misc.error_context.append("Failed to wait for the simulation to advance.", .{});
             return err;
         };

@@ -18,7 +18,7 @@ pub const get_recording_state = sdk.mcp.Tool(mcp.Context).from(NoArguments, Reco
         ,
         .annotations = .query,
     },
-    .function = mcp.gameTool(getRecordingState),
+    .function = mcp.onMainThread(getRecordingState),
 });
 
 pub const start_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
@@ -33,7 +33,7 @@ pub const start_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, Recordin
         ,
         .annotations = .idempotent_change,
     },
-    .function = mcp.gameTool(startRecording),
+    .function = mcp.onMainThread(startRecording),
 });
 
 pub const play_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
@@ -48,7 +48,7 @@ pub const play_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, Recording
         ,
         .annotations = .idempotent_change,
     },
-    .function = mcp.gameTool(playRecording),
+    .function = mcp.onMainThread(playRecording),
 });
 
 pub const pause_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
@@ -61,7 +61,7 @@ pub const pause_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, Recordin
         ,
         .annotations = .idempotent_change,
     },
-    .function = mcp.gameTool(pauseRecording),
+    .function = mcp.onMainThread(pauseRecording),
 });
 
 pub const go_live = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
@@ -74,7 +74,7 @@ pub const go_live = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, 
         ,
         .annotations = .idempotent_change,
     },
-    .function = mcp.gameTool(goLive),
+    .function = mcp.onMainThread(goLive),
 });
 
 pub const go_to_frame = sdk.mcp.Tool(mcp.Context).from(GoToFrameArguments, RecordingState, .{
@@ -88,7 +88,7 @@ pub const go_to_frame = sdk.mcp.Tool(mcp.Context).from(GoToFrameArguments, Recor
         ,
         .annotations = .idempotent_change,
     },
-    .function = mcp.gameTool(goToFrame),
+    .function = mcp.onMainThread(goToFrame),
 });
 
 pub const set_playback_speed = sdk.mcp.Tool(mcp.Context).from(SetPlaybackSpeedArguments, RecordingState, .{
@@ -101,7 +101,7 @@ pub const set_playback_speed = sdk.mcp.Tool(mcp.Context).from(SetPlaybackSpeedAr
         ,
         .annotations = .idempotent_change,
     },
-    .function = mcp.gameTool(setPlaybackSpeed),
+    .function = mcp.onMainThread(setPlaybackSpeed),
 });
 
 pub const clear_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
@@ -119,7 +119,7 @@ pub const clear_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, Recordin
             .open_world = false,
         },
     },
-    .function = mcp.gameTool(clearRecording),
+    .function = mcp.onMainThread(clearRecording),
 });
 
 pub const list_recordings = sdk.mcp.Tool(mcp.Context).from(ListRecordingsArguments, RecordingFiles, .{
@@ -438,7 +438,7 @@ fn listRecordings(context: *mcp.Context, arguments: *const ListRecordingsArgumen
 }
 
 fn saveRecording(context: *mcp.Context, arguments: *const SaveRecordingArguments) anyerror!RecordingState {
-    const operation_id = mcp.gameTool(startSaving)(context, arguments) catch |err| {
+    const operation_id = mcp.onMainThread(startSaving)(context, arguments) catch |err| {
         sdk.misc.error_context.append("Failed to save the recording.", .{});
         return err;
     };
@@ -478,7 +478,7 @@ fn startSaving(context: *mcp.GameContext, arguments: *const SaveRecordingArgumen
 }
 
 fn loadRecording(context: *mcp.Context, arguments: *const LoadRecordingArguments) anyerror!RecordingState {
-    const operation_id = mcp.gameTool(startLoading)(context, arguments) catch |err| {
+    const operation_id = mcp.onMainThread(startLoading)(context, arguments) catch |err| {
         sdk.misc.error_context.append("Failed to load the recording.", .{});
         return err;
     };
@@ -523,7 +523,7 @@ fn deleteRecording(context: *mcp.Context, arguments: *const FileNameArguments) a
 
 fn waitForOperation(context: *mcp.Context, operation_id: core.Controller.OperationId) !RecordingState {
     while (true) {
-        const state = mcp.gameTool(checkOperation)(context, &.{ .operation_id = operation_id }) catch |err| {
+        const state = mcp.onMainThread(checkOperation)(context, &.{ .operation_id = operation_id }) catch |err| {
             sdk.misc.error_context.append("Failed to complete the operation.", .{});
             return err;
         };
