@@ -56,7 +56,7 @@ pub fn saveRecording(
             };
         },
         .json => {
-            sdk.io.writeLargeJsonArray(model.Frame, frames, &writer.interface) catch |err| {
+            sdk.io.writeLargeJsonArray(model.Frame, frames, &writer.interface, null) catch |err| {
                 sdk.misc.error_context.append("Failed to write recording content in JSON format.", .{});
                 return err;
             };
@@ -69,7 +69,7 @@ pub fn saveRecording(
             };
             defer encoder.deinit();
             var encoder_writer = encoder.writer();
-            sdk.io.writeLargeJsonArray(model.Frame, frames, &encoder_writer) catch |err| {
+            sdk.io.writeLargeJsonArray(model.Frame, frames, &encoder_writer, null) catch |err| {
                 sdk.misc.error_context.append("Failed to write recording content in JSON format.", .{});
                 return err;
             };

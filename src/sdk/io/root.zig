@@ -5,6 +5,7 @@ pub const JsonReadOptions = @import("json.zig").JsonReadOptions;
 pub const JsonSchemaOptions = @import("json.zig").JsonSchemaOptions;
 pub const JsonStringWriter = @import("json.zig").JsonStringWriter;
 pub const writeJsonValue = @import("json.zig").writeJsonValue;
+pub const JsonSelection = @import("json.zig").JsonSelection;
 pub const readJsonValue = @import("json.zig").readJsonValue;
 pub const writeJsonValueInner = @import("json.zig").writeJsonValueInner;
 pub const readJsonValueInner = @import("json.zig").readJsonValueInner;

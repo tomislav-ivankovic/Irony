@@ -517,7 +517,7 @@ pub fn Vector(comptime size: usize, comptime Element: type) type {
         }
 
         pub fn writeJson(self: *const Self, writer: *std.Io.Writer, whitespace: *const io.JsonWhitespace) !void {
-            io.writeJsonValueInner(Array, &self.array, writer, &whitespace.singleLine()) catch |err| {
+            io.writeJsonValueInner(Array, &self.array, writer, &whitespace.singleLine(), null) catch |err| {
                 misc.error_context.append("Failed to write vector's array.", .{});
                 return err;
             };
@@ -941,7 +941,7 @@ test "writeJson should write vector as an array on a single line" {
     const value = Value{ .vector = .fromArray(.{ 1, 2 }) };
     var buffer: [64]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
-    try io.writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} });
+    try io.writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, null);
     try testing.expectEqualStrings(
         \\{
         \\  "vector": [ 1, 2 ]

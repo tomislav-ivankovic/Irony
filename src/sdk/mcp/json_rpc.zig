@@ -13,11 +13,11 @@ pub const Id = union(enum) {
 
     pub fn writeJson(self: *const Self, writer: *std.Io.Writer, whitespace: *const io.JsonWhitespace) !void {
         switch (self.*) {
-            .int => |*int| io.writeJsonValueInner(i64, int, writer, whitespace) catch |err| {
+            .int => |*int| io.writeJsonValueInner(i64, int, writer, whitespace, null) catch |err| {
                 misc.error_context.append("Failed to write integer ID.", .{});
                 return err;
             },
-            .string => |*string| io.writeJsonValueInner(String, string, writer, whitespace) catch |err| {
+            .string => |*string| io.writeJsonValueInner(String, string, writer, whitespace, null) catch |err| {
                 misc.error_context.append("Failed to write string ID.", .{});
                 return err;
             },
@@ -237,7 +237,7 @@ pub fn beginResult(writer: *std.Io.Writer, id: *const Id) !void {
         misc.error_context.new("Failed to write response begin.", .{});
         return err;
     };
-    io.writeJsonValueInner(Id, id, writer, &.none) catch |err| {
+    io.writeJsonValueInner(Id, id, writer, &.none, null) catch |err| {
         misc.error_context.append("Failed to write response ID.", .{});
         return err;
     };
@@ -271,7 +271,7 @@ pub fn writeError(
             misc.error_context.new("Failed to write ID key.", .{});
             return err;
         };
-        io.writeJsonValueInner(Id, id_pointer, writer, &.none) catch |err| {
+        io.writeJsonValueInner(Id, id_pointer, writer, &.none, null) catch |err| {
             misc.error_context.append("Failed to write response ID.", .{});
             return err;
         };
@@ -293,7 +293,7 @@ pub fn writeError(
             misc.error_context.new("Failed to write data key.", .{});
             return err;
         };
-        io.writeJsonValueInner(Data, data_pointer, writer, &.none) catch |err| {
+        io.writeJsonValueInner(Data, data_pointer, writer, &.none, null) catch |err| {
             misc.error_context.append("Failed to write error data.", .{});
             return err;
         };

@@ -33,7 +33,7 @@ pub const Settings = struct {
         defer file.close(io);
         var buffer: [1024]u8 = undefined;
         var writer = file.writer(io, &buffer);
-        sdk.io.writeJsonValue(Self, self, &writer.interface, &.{ .new_line = .{} }) catch |err| {
+        sdk.io.writeJsonValue(Self, self, &writer.interface, &.{ .new_line = .{} }, null) catch |err| {
             sdk.misc.error_context.append("Failed to write JSON file content.", .{});
             return err;
         };

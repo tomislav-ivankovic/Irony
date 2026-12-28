@@ -72,6 +72,274 @@ pub const JsonWhitespace = union(enum) {
     }
 };
 
+pub const JsonSelection = struct {
+    root_info: *const TypeInfo,
+    nodes: misc.BoundedArray(max_nodes, Node, undefined, false),
+
+    const Self = @This();
+    const max_nodes = 256;
+    const max_token_len = 128;
+    const NodeIndex = u16;
+    const Node = struct {
+        info: *const TypeInfo,
+        step: Step,
+        is_whole: bool,
+        first_child: ?NodeIndex,
+        next_sibling: ?NodeIndex,
+    };
+    const Step = union(enum) {
+        root: void,
+        field: usize,
+        index: usize,
+        every: void,
+        entry: usize,
+        variant: usize,
+    };
+
+    pub fn fromJsonPointers(comptime Type: type, json_pointers: []const []const u8) !Self {
+        const root_info = TypeInfo.fromType(Type);
+        var selection = Self{ .root_info = root_info, .nodes = .empty };
+        selection.nodes.append(.{
+            .info = root_info,
+            .step = .root,
+            .is_whole = false,
+            .first_child = null,
+            .next_sibling = null,
+        }) catch unreachable;
+        for (json_pointers) |json_pointer| {
+            selection.addJsonPointer(json_pointer) catch |err| {
+                misc.error_context.append("Failed to select JSON pointer: {s}", .{json_pointer});
+                return err;
+            };
+        }
+        return selection;
+    }
+
+    fn addJsonPointer(self: *Self, json_pointer: []const u8) !void {
+        var node_index: NodeIndex = 0;
+        if (json_pointer.len == 0) {
+            self.nodes.asSlice()[node_index].is_whole = true;
+            return;
+        }
+        if (json_pointer[0] != '/') {
+            misc.error_context.new("JSON pointer must be empty or start with \"/\".", .{});
+            return error.InvalidJsonPointer;
+        }
+        var tokens = std.mem.splitScalar(u8, json_pointer[1..], '/');
+        while (tokens.next()) |escaped_token| {
+            const node = &self.nodes.asSlice()[node_index];
+            if (node.is_whole) {
+                return;
+            }
+            var token_buffer: [max_token_len]u8 = undefined;
+            const token = try unescapeToken(&token_buffer, escaped_token);
+            const info = unwrapOptionals(node.info);
+            const step = try resolveStep(info, token);
+            node_index = try self.findOrAddChild(node_index, step, getStepInfo(info, step));
+        }
+        self.nodes.asSlice()[node_index].is_whole = true;
+    }
+
+    fn findOrAddChild(self: *Self, parent_index: NodeIndex, step: Step, info: *const TypeInfo) !NodeIndex {
+        var child_index = self.nodes.asSlice()[parent_index].first_child;
+        while (child_index) |index| {
+            const child = &self.nodes.asSlice()[index];
+            if (std.meta.eql(child.step, step)) {
+                return index;
+            }
+            child_index = child.next_sibling;
+        }
+        const new_index: NodeIndex = @intCast(self.nodes.len);
+        self.nodes.append(.{
+            .info = info,
+            .step = step,
+            .is_whole = false,
+            .first_child = null,
+            .next_sibling = self.nodes.asSlice()[parent_index].first_child,
+        }) catch |err| {
+            misc.error_context.new("Selection has more than {} parts.", .{max_nodes});
+            return err;
+        };
+        self.nodes.asSlice()[parent_index].first_child = new_index;
+        return new_index;
+    }
+
+    fn resolveStep(info: *const TypeInfo, token: []const u8) !Step {
+        const is_wildcard = std.mem.eql(u8, token, "*");
+        switch (info.kind) {
+            .@"struct" => |*@"struct"| {
+                if (is_wildcard) {
+                    misc.error_context.new("Wildcard can only select array elements and enum array keys.", .{});
+                    return error.WildcardNotAllowed;
+                }
+                for (@"struct".fields, 0..) |*field, index| {
+                    if (std.mem.eql(u8, field.name, token)) {
+                        return .{ .field = index };
+                    }
+                }
+                misc.error_context.new("Unknown field \"{s}\". Known fields: {f}", .{
+                    token,
+                    NameList{ .struct_fields = @"struct".fields },
+                });
+                return error.UnknownField;
+            },
+            .array => |*array| {
+                if (is_wildcard) {
+                    return .every;
+                }
+                const index = try parseIndex(token);
+                if (index >= array.len) {
+                    misc.error_context.new(
+                        "Index {} is out of range. The array has {} elements.",
+                        .{ index, array.len },
+                    );
+                    return error.IndexOutOfRange;
+                }
+                return .{ .index = index };
+            },
+            .bounded_array => |*array| {
+                if (array.is_string) {
+                    misc.error_context.new("Can not select a part of a string: \"{s}\"", .{token});
+                    return error.NotSelectable;
+                }
+                if (is_wildcard) {
+                    return .every;
+                }
+                const index = try parseIndex(token);
+                if (index >= array.max_len) {
+                    misc.error_context.new(
+                        "Index {} is out of range. The array has at most {} elements.",
+                        .{ index, array.max_len },
+                    );
+                    return error.IndexOutOfRange;
+                }
+                return .{ .index = index };
+            },
+            .enum_array => |*array| {
+                if (is_wildcard) {
+                    return .every;
+                }
+                for (array.entries, 0..) |*entry, index| {
+                    if (std.mem.eql(u8, entry.name, token)) {
+                        return .{ .entry = index };
+                    }
+                }
+                misc.error_context.new(
+                    "Unknown key \"{s}\". Known keys: {f}",
+                    .{ token, NameList{ .enum_array_entries = array.entries } },
+                );
+                return error.UnknownKey;
+            },
+            .@"union" => |*@"union"| {
+                if (is_wildcard) {
+                    misc.error_context.new("Wildcard can only select array elements and enum array keys.", .{});
+                    return error.WildcardNotAllowed;
+                }
+                for (@"union".names, 0..) |name, index| {
+                    if (std.mem.eql(u8, name, token)) {
+                        return .{ .variant = index };
+                    }
+                }
+                misc.error_context.new(
+                    "Unknown variant \"{s}\". Known variants: {f}",
+                    .{ token, NameList{ .names = @"union".names } },
+                );
+                return error.UnknownVariant;
+            },
+            .void, .primitive_value, .@"enum", .optional, .tuple, .@"packed", .custom => {
+                misc.error_context.new(
+                    "Can not select a part of a value that has no selectable parts: \"{s}\"",
+                    .{token},
+                );
+                return error.NotSelectable;
+            },
+        }
+    }
+
+    fn getStepInfo(info: *const TypeInfo, step: Step) *const TypeInfo {
+        return switch (step) {
+            .root => info,
+            .field => |index| info.kind.@"struct".fields[index].info,
+            .index, .every => switch (info.kind) {
+                .array => |*array| array.element,
+                .bounded_array => |*array| array.element,
+                .enum_array => |*array| array.value,
+                else => unreachable,
+            },
+            .entry => info.kind.enum_array.value,
+            .variant => |index| info.kind.@"union".variants[index],
+        };
+    }
+
+    fn parseIndex(token: []const u8) !usize {
+        const has_leading_zero = token.len > 1 and token[0] == '0';
+        const index = std.fmt.parseInt(usize, token, 10) catch null;
+        if (has_leading_zero or index == null) {
+            misc.error_context.new("Expected an array index or \"*\" but got: \"{s}\"", .{token});
+            return error.InvalidArrayIndex;
+        }
+        return index.?;
+    }
+
+    fn unescapeToken(buffer: []u8, token: []const u8) ![]const u8 {
+        var writer = std.Io.Writer.fixed(buffer);
+        var index: usize = 0;
+        while (index < token.len) : (index += 1) {
+            const character = token[index];
+            if (character != '~') {
+                writer.writeByte(character) catch {
+                    misc.error_context.new("JSON pointer token is too long: {s}", .{token});
+                    return error.TokenTooLong;
+                };
+                continue;
+            }
+            const escaped: u8 = if (index + 1 < token.len) switch (token[index + 1]) {
+                '0' => '~',
+                '1' => '/',
+                else => 0,
+            } else 0;
+            if (escaped == 0) {
+                misc.error_context.new("Invalid escape sequence in JSON pointer token: {s}", .{token});
+                return error.InvalidJsonPointer;
+            }
+            writer.writeByte(escaped) catch {
+                misc.error_context.new("JSON pointer token is too long: {s}", .{token});
+                return error.TokenTooLong;
+            };
+            index += 1;
+        }
+        return writer.buffered();
+    }
+
+    fn unwrapOptionals(info: *const TypeInfo) *const TypeInfo {
+        var current = info;
+        while (current.kind == .optional) {
+            current = current.kind.optional.payload;
+        }
+        return current;
+    }
+
+    const NameList = union(enum) {
+        struct_fields: []const TypeInfo.StructField,
+        enum_array_entries: []const TypeInfo.EnumArrayEntry,
+        names: []const [:0]const u8,
+
+        pub fn format(self: NameList, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            switch (self) {
+                .struct_fields => |fields| for (fields, 0..) |*field, index| {
+                    try writer.print("{s}{s}", .{ if (index == 0) "" else ", ", field.name });
+                },
+                .enum_array_entries => |entries| for (entries, 0..) |*entry, index| {
+                    try writer.print("{s}{s}", .{ if (index == 0) "" else ", ", entry.name });
+                },
+                .names => |names| for (names, 0..) |name, index| {
+                    try writer.print("{s}{s}", .{ if (index == 0) "" else ", ", name });
+                },
+            }
+        }
+    };
+};
+
 pub const JsonReadOptions = struct {
     invalid_value: enum { fail, use_default },
     too_short: enum { fail, use_default },
@@ -159,8 +427,9 @@ pub fn writeJsonValue(
     value: *const Type,
     writer: *std.Io.Writer,
     whitespace: *const JsonWhitespace,
+    selection: ?*const JsonSelection,
 ) !void {
-    return writeValue(writer, TypeInfo.fromType(Type), value, whitespace) catch |err| {
+    return writeValueWithSelection(writer, TypeInfo.fromType(Type), value, whitespace, selection) catch |err| {
         misc.error_context.append("Failed to write root value.", .{});
         return err;
     };
@@ -193,8 +462,9 @@ pub fn writeJsonValueInner(
     value: *const Type,
     writer: *std.Io.Writer,
     whitespace: *const JsonWhitespace,
+    selection: ?*const JsonSelection,
 ) !void {
-    return writeValue(writer, TypeInfo.fromType(Type), value, whitespace) catch |err| {
+    return writeValueWithSelection(writer, TypeInfo.fromType(Type), value, whitespace, selection) catch |err| {
         misc.error_context.append("Failed to write inner value.", .{});
         return err;
     };
@@ -218,8 +488,9 @@ pub fn writeLargeJsonArray(
     Element: type,
     slice: []const Element,
     writer: *std.Io.Writer,
+    selection: ?*const JsonSelection,
 ) !void {
-    return writeLargeArray(Element, slice, writer) catch |err| {
+    return writeLargeArray(Element, slice, writer, selection) catch |err| {
         misc.error_context.append("Failed to write root array.", .{});
         return err;
     };
@@ -259,8 +530,9 @@ pub fn writeLargeJsonArrayInner(
     Element: type,
     slice: []const Element,
     writer: *std.Io.Writer,
+    selection: ?*const JsonSelection,
 ) !void {
-    return writeLargeArray(Element, slice, writer) catch |err| {
+    return writeLargeArray(Element, slice, writer, selection) catch |err| {
         misc.error_context.append("Failed to write inner array.", .{});
         return err;
     };
@@ -353,6 +625,7 @@ fn writeLargeArray(
     Element: type,
     slice: []const Element,
     writer: *std.Io.Writer,
+    selection: ?*const JsonSelection,
 ) !void {
     writer.writeAll("[\n") catch |err| {
         misc.error_context.new("Failed to write array start token.", .{});
@@ -360,7 +633,7 @@ fn writeLargeArray(
     };
     for (slice, 0..) |*element, index| {
         errdefer misc.error_context.append("Failed to write array element at index: {}", .{index});
-        writeValue(writer, TypeInfo.fromType(Element), element, &.none) catch |err| {
+        writeValueWithSelection(writer, TypeInfo.fromType(Element), element, &.none, selection) catch |err| {
             misc.error_context.append("Failed to write element value.", .{});
             return err;
         };
@@ -446,6 +719,242 @@ fn readEndOfDocument(reader: *std.json.Reader, options: *const JsonReadOptions) 
         return error.UnexpectedToken;
     }
 }
+
+fn writeValueWithSelection(
+    writer: *std.Io.Writer,
+    info: *const TypeInfo,
+    value_pointer: *const anyopaque,
+    whitespace: *const JsonWhitespace,
+    selection: ?*const JsonSelection,
+) anyerror!void {
+    const selected = selection orelse return writeValue(writer, info, value_pointer, whitespace);
+    std.debug.assert(selected.root_info == info);
+    const root = [_]JsonSelection.NodeIndex{0};
+    return writeSelectedValue(writer, selected, info, value_pointer, whitespace, &root);
+}
+
+const max_applicable_selection_nodes = 64;
+const SelectionNodeIndexes = misc.BoundedArray(max_applicable_selection_nodes, JsonSelection.NodeIndex, 0, false);
+
+// Writes the parts of a value that are selected by any of the given selection nodes.
+fn writeSelectedValue(
+    writer: *std.Io.Writer,
+    selection: *const JsonSelection,
+    info: *const TypeInfo,
+    value_pointer: *const anyopaque,
+    whitespace: *const JsonWhitespace,
+    node_indexes: []const JsonSelection.NodeIndex,
+) anyerror!void {
+    for (node_indexes) |node_index| {
+        if (selection.nodes.asSlice()[node_index].is_whole) {
+            return writeValue(writer, info, value_pointer, whitespace);
+        }
+    }
+    switch (info.kind) {
+        .optional => |*optional| {
+            if (!optional.ops.isSome(value_pointer)) {
+                writer.writeAll("null") catch |err| {
+                    misc.error_context.new("Failed to write optional's null value.", .{});
+                    return err;
+                };
+                return;
+            }
+            const payload_pointer = optional.ops.getPayload(@constCast(value_pointer));
+            return writeSelectedValue(writer, selection, optional.payload, payload_pointer, whitespace, node_indexes);
+        },
+        .@"struct" => |*@"struct"| {
+            var object = try SelectedContainer.begin(writer, whitespace, '{', '}');
+            for (@"struct".fields, 0..) |*field, index| {
+                errdefer misc.error_context.append("Failed to write selected struct field: {s}", .{field.name});
+                const children = try collectSelectedChildren(selection, node_indexes, .{ .field = index }, null);
+                if (children.len == 0) {
+                    continue;
+                }
+                try object.key(field.name);
+                const field_pointer = offsetConstPointer(value_pointer, field.offset);
+                try writeSelectedValue(writer, selection, field.info, field_pointer, &object.inner_whitespace, children.asSlice());
+            }
+            try object.end();
+        },
+        .enum_array => |*array| {
+            var object = try SelectedContainer.begin(writer, whitespace, '{', '}');
+            for (array.entries, 0..) |*entry, index| {
+                errdefer misc.error_context.append("Failed to write selected enum array entry: {s}", .{entry.name});
+                const children = try collectSelectedChildren(selection, node_indexes, .{ .entry = index }, .every);
+                if (children.len == 0) {
+                    continue;
+                }
+                try object.key(entry.name);
+                const entry_pointer = offsetConstPointer(value_pointer, entry.offset);
+                try writeSelectedValue(writer, selection, array.value, entry_pointer, &object.inner_whitespace, children.asSlice());
+            }
+            try object.end();
+        },
+        .array => |*array| {
+            try writeSelectedElements(writer, selection, array.element, value_pointer, array.len, whitespace, node_indexes);
+        },
+        .bounded_array => |*array| {
+            const buffer_pointer = offsetConstPointer(value_pointer, array.buffer_offset);
+            const len = array.ops.getLen(value_pointer);
+            try writeSelectedElements(writer, selection, array.element, buffer_pointer, len, whitespace, node_indexes);
+        },
+        .@"union" => |*@"union"| {
+            const variant_index = @"union".ops.getActiveFieldIndex(value_pointer);
+            const children = try collectSelectedChildren(selection, node_indexes, .{ .variant = variant_index }, null);
+            if (children.len == 0) {
+                writer.writeAll("{}") catch |err| {
+                    misc.error_context.new("Failed to write unselected union variant.", .{});
+                    return err;
+                };
+                return;
+            }
+            const name = @"union".names[variant_index];
+            errdefer misc.error_context.append("Failed to write selected union variant: {s}", .{name});
+            writer.writeByte('{') catch |err| {
+                misc.error_context.new("Failed to write union begin token.", .{});
+                return err;
+            };
+            try whitespace.writeSpace(writer);
+            std.json.Stringify.encodeJsonString(name, .{}, writer) catch |err| {
+                misc.error_context.new("Failed to write union's tag.", .{});
+                return err;
+            };
+            writer.writeByte(':') catch |err| {
+                misc.error_context.new("Failed to write union's tag payload separator.", .{});
+                return err;
+            };
+            try whitespace.writeSpace(writer);
+            const payload_pointer = @"union".ops.getFieldPointer(@constCast(value_pointer), variant_index);
+            try writeSelectedValue(writer, selection, @"union".variants[variant_index], payload_pointer, whitespace, children.asSlice());
+            try whitespace.writeSpace(writer);
+            writer.writeByte('}') catch |err| {
+                misc.error_context.new("Failed to write union end token.", .{});
+                return err;
+            };
+        },
+        .void, .primitive_value, .@"enum", .tuple, .@"packed", .custom => unreachable,
+    }
+}
+
+fn writeSelectedElements(
+    writer: *std.Io.Writer,
+    selection: *const JsonSelection,
+    element_info: *const TypeInfo,
+    elements_pointer: *const anyopaque,
+    len: usize,
+    whitespace: *const JsonWhitespace,
+    node_indexes: []const JsonSelection.NodeIndex,
+) anyerror!void {
+    var array = try SelectedContainer.begin(writer, whitespace, '[', ']');
+    for (0..len) |index| {
+        errdefer misc.error_context.append("Failed to write selected array element at index: {}", .{index});
+        try array.next();
+        const children = try collectSelectedChildren(selection, node_indexes, .{ .index = index }, .every);
+        if (children.len == 0) {
+            writer.writeAll("{}") catch |err| {
+                misc.error_context.new("Failed to write unselected array element.", .{});
+                return err;
+            };
+            continue;
+        }
+        const element_pointer = offsetConstPointer(elements_pointer, index * element_info.size);
+        try writeSelectedValue(writer, selection, element_info, element_pointer, &array.inner_whitespace, children.asSlice());
+    }
+    try array.end();
+}
+
+fn collectSelectedChildren(
+    selection: *const JsonSelection,
+    node_indexes: []const JsonSelection.NodeIndex,
+    step: JsonSelection.Step,
+    alternative_step: ?JsonSelection.Step,
+) !SelectionNodeIndexes {
+    var children = SelectionNodeIndexes.empty;
+    for (node_indexes) |node_index| {
+        var child_index = selection.nodes.asSlice()[node_index].first_child;
+        while (child_index) |index| {
+            const child = &selection.nodes.asSlice()[index];
+            const matches = std.meta.eql(child.step, step) or
+                (alternative_step != null and std.meta.eql(child.step, alternative_step.?));
+            if (matches) {
+                children.append(index) catch |err| {
+                    misc.error_context.new("Selection applies more than {} parts to one value.", .{max_applicable_selection_nodes});
+                    return err;
+                };
+            }
+            child_index = child.next_sibling;
+        }
+    }
+    return children;
+}
+
+// Writes containers the same way writeValue does, but only with the members that are added.
+const SelectedContainer = struct {
+    writer: *std.Io.Writer,
+    whitespace: *const JsonWhitespace,
+    inner_whitespace: JsonWhitespace,
+    end_token: u8,
+    is_empty: bool,
+
+    const Self = @This();
+
+    fn begin(writer: *std.Io.Writer, whitespace: *const JsonWhitespace, begin_token: u8, end_token: u8) !Self {
+        writer.writeByte(begin_token) catch |err| {
+            misc.error_context.new("Failed to write begin token.", .{});
+            return err;
+        };
+        return .{
+            .writer = writer,
+            .whitespace = whitespace,
+            .inner_whitespace = whitespace.indented(),
+            .end_token = end_token,
+            .is_empty = true,
+        };
+    }
+
+    fn next(self: *Self) !void {
+        if (!self.is_empty) {
+            self.writer.writeByte(',') catch |err| {
+                misc.error_context.new("Failed to write separator.", .{});
+                return err;
+            };
+        }
+        self.inner_whitespace.write(self.writer) catch |err| {
+            misc.error_context.append("Failed to write separator whitespace.", .{});
+            return err;
+        };
+        self.is_empty = false;
+    }
+
+    fn key(self: *Self, name: []const u8) !void {
+        try self.next();
+        std.json.Stringify.encodeJsonString(name, .{}, self.writer) catch |err| {
+            misc.error_context.new("Failed to write key: {s}", .{name});
+            return err;
+        };
+        self.writer.writeByte(':') catch |err| {
+            misc.error_context.new("Failed to write key value separator.", .{});
+            return err;
+        };
+        self.inner_whitespace.writeSpace(self.writer) catch |err| {
+            misc.error_context.append("Failed to write key value whitespace.", .{});
+            return err;
+        };
+    }
+
+    fn end(self: *Self) !void {
+        if (!self.is_empty) {
+            self.whitespace.write(self.writer) catch |err| {
+                misc.error_context.append("Failed to write end token whitespace.", .{});
+                return err;
+            };
+        }
+        self.writer.writeByte(self.end_token) catch |err| {
+            misc.error_context.new("Failed to write end token.", .{});
+            return err;
+        };
+    }
+};
 
 fn writeValue(
     writer: *std.Io.Writer,
@@ -2794,7 +3303,7 @@ test "readJsonValue should read the same value that writeJsonValue wrote" {
         b = 2,
         pub fn writeJson(self: *const @This(), writer: *std.Io.Writer, whitespace: *const JsonWhitespace) !void {
             const value = @backingInt(self.*);
-            try writeJsonValueInner(i32, &value, writer, whitespace);
+            try writeJsonValueInner(i32, &value, writer, whitespace, null);
         }
         pub fn writeJsonSchema(_: *std.Io.Writer, _: *const JsonWhitespace, _: *const JsonSchemaOptions) !void {
             unreachable;
@@ -2879,7 +3388,7 @@ test "readJsonValue should read the same value that writeJsonValue wrote" {
     };
     var buffer: [1024]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
-    try writeJsonValue(Value, &write_value, &writer, &.none);
+    try writeJsonValue(Value, &write_value, &writer, &.none, null);
     var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
     const read_value = try readJsonValue(Value, &reader, &.{}, &.strict);
     try testing.expectEqual(write_value, read_value);
@@ -2977,7 +3486,7 @@ test "readLargeJsonArray should read the same value that writeLargeJsonArray wro
     };
     var buffer: [1024]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
-    try writeLargeJsonArray(Element, &array, &writer);
+    try writeLargeJsonArray(Element, &array, &writer, null);
     var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
     var list = try readLargeJsonArray(Element, testing.allocator, &reader, &.{}, &.strict);
     defer list.deinit(testing.allocator);
@@ -2990,7 +3499,7 @@ test "readJsonValueInner should read the same value that writeJsonValueInner wro
     var buffer: [1024]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
     try writer.writeAll("{\"value\":");
-    try writeJsonValueInner(Value, &value, &writer, &.none);
+    try writeJsonValueInner(Value, &value, &writer, &.none, null);
     try writer.writeAll(",\"after\":1}");
     var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
     var json_reader = std.json.Reader.init(testing.allocator, &reader);
@@ -3009,7 +3518,7 @@ test "readLargeJsonArrayInner should read the same value that writeLargeJsonArra
     var buffer: [1024]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
     try writer.writeAll("{\"array\":");
-    try writeLargeJsonArrayInner(Element, &array, &writer);
+    try writeLargeJsonArrayInner(Element, &array, &writer, null);
     try writer.writeAll(",\"after\":1}");
     var reader = std.Io.Reader.fixed(buffer[0..writer.end]);
     var json_reader = std.json.Reader.init(testing.allocator, &reader);
@@ -3095,7 +3604,7 @@ test "JsonStringWriter should write JSON value as a string that reads back as th
 
     var json_buffer: [256]u8 = undefined;
     var json_writer = std.Io.Writer.fixed(&json_buffer);
-    try writeJsonValue(Value, &value, &json_writer, &whitespace);
+    try writeJsonValue(Value, &value, &json_writer, &whitespace, null);
 
     var string_buffer: [256]u8 = undefined;
     var des_writer = std.Io.Writer.fixed(&string_buffer);
@@ -3103,7 +3612,7 @@ test "JsonStringWriter should write JSON value as a string that reads back as th
     var escape_buffer: [4]u8 = undefined;
     var string_writer = JsonStringWriter.fromWriter(&des_writer, &escape_buffer);
     var writer = string_writer.writer();
-    try writeJsonValue(Value, &value, &writer, &whitespace);
+    try writeJsonValue(Value, &value, &writer, &whitespace, null);
     try writer.flush();
     try des_writer.writeByte('"');
 
@@ -4505,7 +5014,7 @@ test "writeJsonValue should not write new lines around union tag when whitespace
     const value = Value{ .a = .{ .x = 1 }, .b = .{ .x = .{ .c = 2, .d = 3 } } };
     var buffer: [128]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
-    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} });
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, null);
     try testing.expectEqualStrings(
         \\{
         \\  "a": { "x": 1 },
@@ -4522,7 +5031,7 @@ test "writeJsonValue should write bounded string as JSON string and bounded arra
     const value = Value{ .a = .fromArray("ab".*), .b = .fromArray("ab".*) };
     var buffer: [64]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
-    try writeJsonValue(Value, &value, &writer, &.none);
+    try writeJsonValue(Value, &value, &writer, &.none, null);
     try testing.expectEqualStrings("{\"a\":\"ab\",\"b\":[97,98]}", buffer[0..writer.end]);
 }
 
@@ -4552,7 +5061,7 @@ test "writeJsonValue should write field names and not aliases" {
     const value = Value{ .a = .x, .b = .{ .x = 1 }, .c = .{ .x = 2 } };
     var buffer: [128]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
-    try writeJsonValue(Value, &value, &writer, &.none);
+    try writeJsonValue(Value, &value, &writer, &.none, null);
     try testing.expectEqualStrings(
         \\{"a":"x","b":{"x":1},"c":{"x":2}}
     , buffer[0..writer.end]);
@@ -4569,7 +5078,7 @@ test "writeJsonValue should write NaN and infinity as strings" {
     };
     var buffer: [128]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
-    try writeJsonValue(Value, &value, &writer, &.none);
+    try writeJsonValue(Value, &value, &writer, &.none, null);
     try testing.expectEqualStrings(
         \\{"a":"NaN","b":"NaN","c":"Infinity","d":"-Infinity","e":-0}
     , buffer[0..writer.end]);
@@ -4602,7 +5111,7 @@ test "writeJsonValue should use writeJson when the type declares it" {
         b = 2,
         pub fn writeJson(self: *const @This(), writer: *std.Io.Writer, whitespace: *const JsonWhitespace) !void {
             const value = @backingInt(self.*);
-            try writeJsonValueInner(i32, &value, writer, whitespace);
+            try writeJsonValueInner(i32, &value, writer, whitespace, null);
         }
         pub fn writeJsonSchema(_: *std.Io.Writer, _: *const JsonWhitespace, _: *const JsonSchemaOptions) !void {
             unreachable;
@@ -4621,7 +5130,7 @@ test "writeJsonValue should use writeJson when the type declares it" {
     const value = Value{ .first = .a, .second = .b };
     var buffer: [64]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
-    try writeJsonValue(Value, &value, &writer, &.none);
+    try writeJsonValue(Value, &value, &writer, &.none, null);
     try testing.expectEqualStrings("{\"first\":1,\"second\":2}", buffer[0..writer.end]);
 }
 
@@ -4947,5 +5456,319 @@ test "writeJsonSchema should not define types when the schema depends on default
         \\    "b"
         \\  ]
         \\}
+    , writer.buffered());
+}
+
+test "writeJsonValue should write only the selected values in their original nesting" {
+    const Inner = struct { x: u8 = 1, y: u8 = 2 };
+    const Value = struct { a: u8 = 3, inner: Inner = .{}, b: bool = true };
+    const selection = try JsonSelection.fromJsonPointers(Value, &.{ "/inner/x", "/b" });
+    const value = Value{};
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, &selection);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "inner": {
+        \\    "x": 1
+        \\  },
+        \\  "b": true
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonValue should write the whole value when selected by an empty JSON pointer" {
+    const Inner = struct { x: u8 = 1, y: u8 = 2 };
+    const Value = struct { a: u8 = 3, inner: Inner = .{}, b: bool = true };
+    const selection = try JsonSelection.fromJsonPointers(Value, &.{""});
+    const value = Value{};
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, &selection);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "a": 3,
+        \\  "inner": {
+        \\    "x": 1,
+        \\    "y": 2
+        \\  },
+        \\  "b": true
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonValue should write unselected array elements as empty objects" {
+    const Point = struct { x: u8, y: u8 };
+    const Value = struct { points: [3]Point = .{ .{ .x = 1, .y = 2 }, .{ .x = 3, .y = 4 }, .{ .x = 5, .y = 6 } } };
+    const selection = try JsonSelection.fromJsonPointers(Value, &.{"/points/1/y"});
+    const value = Value{};
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, &selection);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "points": [
+        \\    {},
+        \\    {
+        \\      "y": 4
+        \\    },
+        \\    {}
+        \\  ]
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonValue should apply wildcard to every array element together with selections of single elements" {
+    const Point = struct { x: u8, y: u8 };
+    const Value = struct { points: [3]Point = .{ .{ .x = 1, .y = 2 }, .{ .x = 3, .y = 4 }, .{ .x = 5, .y = 6 } } };
+    const selection = try JsonSelection.fromJsonPointers(Value, &.{ "/points/*/x", "/points/0/y" });
+    const value = Value{};
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, &selection);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "points": [
+        \\    {
+        \\      "x": 1,
+        \\      "y": 2
+        \\    },
+        \\    {
+        \\      "x": 3
+        \\    },
+        \\    {
+        \\      "x": 5
+        \\    }
+        \\  ]
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonValue should write unselected elements of arrays of plain values as empty objects" {
+    const Value = struct { values: [3]f32 = .{ 1, 2, 3 }, other: bool = true };
+    const selection = try JsonSelection.fromJsonPointers(Value, &.{"/values/1"});
+    const value = Value{};
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, &selection);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "values": [
+        \\    {},
+        \\    2,
+        \\    {}
+        \\  ]
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonValue should select enum array entries by key and by wildcard" {
+    const Point = struct { x: u8, y: u8 };
+    const Key = enum { left, right };
+    const Value = struct {
+        points: std.EnumArray(Key, Point) = .init(.{ .left = .{ .x = 1, .y = 2 }, .right = .{ .x = 3, .y = 4 } }),
+    };
+    const selection = try JsonSelection.fromJsonPointers(Value, &.{ "/points/right/x", "/points/*/y" });
+    const value = Value{};
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, &selection);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "points": {
+        \\    "left": {
+        \\      "y": 2
+        \\    },
+        \\    "right": {
+        \\      "x": 3,
+        \\      "y": 4
+        \\    }
+        \\  }
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonValue should write null optionals and select inside optionals that have a value" {
+    const Point = struct { x: u8, y: u8 };
+    const Value = struct { some: ?Point = .{ .x = 1, .y = 2 }, none: ?Point = null };
+    const selection = try JsonSelection.fromJsonPointers(Value, &.{ "/some/x", "/none/x" });
+    const value = Value{};
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, &selection);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "some": {
+        \\    "x": 1
+        \\  },
+        \\  "none": null
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonValue should only write the elements that a bounded array contains" {
+    const Point = struct { x: u8, y: u8 };
+    const Points = misc.BoundedArray(4, Point, .{ .x = 0, .y = 0 }, false);
+    const Value = struct { points: Points = .fromArray(.{ Point{ .x = 1, .y = 2 }, Point{ .x = 3, .y = 4 } }) };
+    const selection = try JsonSelection.fromJsonPointers(Value, &.{ "/points/3/x", "/points/0/x" });
+    const value = Value{};
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, &selection);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "points": [
+        \\    {
+        \\      "x": 1
+        \\    },
+        \\    {}
+        \\  ]
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonValue should write an empty object for a union whose active variant is not selected" {
+    const Point = struct { x: u8, y: u8 };
+    const Variant = union(enum) { a: Point, b: Point };
+    const Value = struct { first: Variant = .{ .a = .{ .x = 1, .y = 2 } }, second: Variant = .{ .b = .{ .x = 3, .y = 4 } } };
+    const selection = try JsonSelection.fromJsonPointers(Value, &.{ "/first/a/x", "/second/a/x" });
+    const value = Value{};
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, &selection);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "first": { "a": {
+        \\    "x": 1
+        \\  } },
+        \\  "second": {}
+        \\}
+    , writer.buffered());
+}
+
+test "writeJsonValue should unescape JSON pointer tokens" {
+    const Value = struct { @"a/b": u8 = 1, @"c~d": u8 = 2, e: u8 = 3 };
+    const selection = try JsonSelection.fromJsonPointers(Value, &.{ "/a~1b", "/c~0d" });
+    const value = Value{};
+    var buffer: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, &selection);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "a/b": 1,
+        \\  "c~d": 2
+        \\}
+    , writer.buffered());
+}
+
+test "JsonSelection.fromJsonPointers should fail with known field names when a field is unknown" {
+    const Point = struct { x: u8, y: u8 };
+    const Value = struct { a: u8, point: Point, points: [3]Point };
+    defer misc.error_context.clear();
+    try testing.expectError(error.UnknownField, JsonSelection.fromJsonPointers(Value, &.{"/point/z"}));
+    const message = try testing.allocator.print("{f}", .{misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        \\1) Failed to select JSON pointer: /point/z
+        \\2) Unknown field "z". Known fields: x, y
+        \\
+    , message);
+}
+
+test "JsonSelection.fromJsonPointers should fail when a wildcard selects struct fields" {
+    const Point = struct { x: u8, y: u8 };
+    const Value = struct { a: u8, point: Point, points: [3]Point };
+    defer misc.error_context.clear();
+    try testing.expectError(error.WildcardNotAllowed, JsonSelection.fromJsonPointers(Value, &.{"/point/*"}));
+    const message = try testing.allocator.print("{f}", .{misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        \\1) Failed to select JSON pointer: /point/*
+        \\2) Wildcard can only select array elements and enum array keys.
+        \\
+    , message);
+}
+
+test "JsonSelection.fromJsonPointers should fail when an array index is out of range" {
+    const Point = struct { x: u8, y: u8 };
+    const Value = struct { a: u8, point: Point, points: [3]Point };
+    defer misc.error_context.clear();
+    try testing.expectError(error.IndexOutOfRange, JsonSelection.fromJsonPointers(Value, &.{"/points/3/x"}));
+    const message = try testing.allocator.print("{f}", .{misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        \\1) Failed to select JSON pointer: /points/3/x
+        \\2) Index 3 is out of range. The array has 3 elements.
+        \\
+    , message);
+}
+
+test "JsonSelection.fromJsonPointers should fail when an array index is not a number" {
+    const Point = struct { x: u8, y: u8 };
+    const Value = struct { a: u8, point: Point, points: [3]Point };
+    defer misc.error_context.clear();
+    try testing.expectError(error.InvalidArrayIndex, JsonSelection.fromJsonPointers(Value, &.{"/points/01/x"}));
+    const message = try testing.allocator.print("{f}", .{misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        \\1) Failed to select JSON pointer: /points/01/x
+        \\2) Expected an array index or "*" but got: "01"
+        \\
+    , message);
+}
+
+test "JsonSelection.fromJsonPointers should fail when selecting a part of a plain value" {
+    const Point = struct { x: u8, y: u8 };
+    const Value = struct { a: u8, point: Point, points: [3]Point };
+    defer misc.error_context.clear();
+    try testing.expectError(error.NotSelectable, JsonSelection.fromJsonPointers(Value, &.{"/a/b"}));
+    const message = try testing.allocator.print("{f}", .{misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        \\1) Failed to select JSON pointer: /a/b
+        \\2) Can not select a part of a value that has no selectable parts: "b"
+        \\
+    , message);
+}
+
+test "JsonSelection.fromJsonPointers should fail when JSON pointer does not start with a slash" {
+    const Point = struct { x: u8, y: u8 };
+    const Value = struct { a: u8, point: Point, points: [3]Point };
+    defer misc.error_context.clear();
+    try testing.expectError(error.InvalidJsonPointer, JsonSelection.fromJsonPointers(Value, &.{"a"}));
+    const message = try testing.allocator.print("{f}", .{misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        \\1) Failed to select JSON pointer: a
+        \\2) JSON pointer must be empty or start with "/".
+        \\
+    , message);
+}
+
+test "JsonSelection.fromJsonPointers should fail on invalid escape sequences" {
+    const Point = struct { x: u8, y: u8 };
+    const Value = struct { a: u8, point: Point, points: [3]Point };
+    defer misc.error_context.clear();
+    try testing.expectError(error.InvalidJsonPointer, JsonSelection.fromJsonPointers(Value, &.{"/a~2"}));
+    const message = try testing.allocator.print("{f}", .{misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        \\1) Failed to select JSON pointer: /a~2
+        \\2) Invalid escape sequence in JSON pointer token: a~2
+        \\
+    , message);
+}
+
+test "writeLargeJsonArray should write only the selected values of every element" {
+    const Point = struct { x: u8, y: u8 };
+    const points = [_]Point{ .{ .x = 1, .y = 2 }, .{ .x = 3, .y = 4 } };
+    const selection = try JsonSelection.fromJsonPointers(Point, &.{"/x"});
+    var buffer: [256]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeLargeJsonArray(Point, &points, &writer, &selection);
+    try testing.expectEqualStrings(
+        \\[
+        \\{"x":1},
+        \\{"x":3}]
     , writer.buffered());
 }

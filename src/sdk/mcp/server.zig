@@ -325,13 +325,13 @@ fn writeToolResult(Output: type, writer: *std.Io.Writer, output: *const Output) 
     var text_buffer: [text_buffer_size]u8 = undefined;
     var string_writer = io.JsonStringWriter.fromWriter(writer, &text_buffer);
     var text_writer = string_writer.writer();
-    try io.writeJsonValueInner(Output, output, &text_writer, &.none);
+    try io.writeJsonValueInner(Output, output, &text_writer, &.none, null);
     text_writer.flush() catch |err| {
         misc.error_context.new("Failed to flush text content.", .{});
         return err;
     };
     try writeAll(writer, "\"}],\"structuredContent\":");
-    try io.writeJsonValueInner(Output, output, writer, &.none);
+    try io.writeJsonValueInner(Output, output, writer, &.none, null);
     try writeAll(writer, "}");
 }
 
