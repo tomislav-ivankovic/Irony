@@ -609,7 +609,7 @@ test "getRecordingState should return the state of the controller" {
     controller.playback_speed = 2;
     controller.file_path = try .fromSlice("recording.irony");
     controller.contains_unsaved_changes = true;
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     const state = try getRecordingState(&context, &.{});
     try testing.expectEqual(.paused, state.mode);
     try testing.expectEqual(3, state.total_frames);
@@ -623,7 +623,7 @@ test "getRecordingState should return no current frame and no file path when liv
     const game_memory = game.Memory(build_info.game).testingInit(.{});
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     const state = try getRecordingState(&context, &.{});
     try testing.expectEqual(.live, state.mode);
     try testing.expectEqual(0, state.total_frames);
@@ -635,7 +635,7 @@ test "startRecording should start recording" {
     const game_memory = game.Memory(build_info.game).testingInit(.{});
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     const state = try startRecording(&context, &.{});
     try testing.expectEqual(.recording, state.mode);
 }
@@ -645,7 +645,7 @@ test "playRecording should play the recording when it has frames" {
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     const state = try playRecording(&context, &.{});
     try testing.expectEqual(.playing, state.mode);
     try testing.expectEqual(0, state.current_frame_index);
@@ -655,7 +655,7 @@ test "playRecording should fail when the recording is empty" {
     const game_memory = game.Memory(build_info.game).testingInit(.{});
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.ActionNotAvailable, playRecording(&context, &.{}));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
@@ -670,7 +670,7 @@ test "pauseRecording should pause the recording at the current frame when playin
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{}, .{} });
     core_instance.controller.play();
     core_instance.controller.setCurrentFrameIndex(2);
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     const state = try pauseRecording(&context, &.{});
     try testing.expectEqual(.paused, state.mode);
     try testing.expectEqual(2, state.current_frame_index);
@@ -680,7 +680,7 @@ test "pauseRecording should fail when the recording is empty" {
     const game_memory = game.Memory(build_info.game).testingInit(.{});
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.ActionNotAvailable, pauseRecording(&context, &.{}));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
@@ -694,7 +694,7 @@ test "goLive should go live and keep the frames" {
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
     core_instance.controller.pause();
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     const state = try goLive(&context, &.{});
     try testing.expectEqual(.live, state.mode);
     try testing.expectEqual(2, state.total_frames);
@@ -705,7 +705,7 @@ test "goToFrame should pause at the frame when live" {
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{}, .{} });
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     const state = try goToFrame(&context, &.{ .frame_index = 1 });
     try testing.expectEqual(.paused, state.mode);
     try testing.expectEqual(1, state.current_frame_index);
@@ -716,7 +716,7 @@ test "goToFrame should fail when the frame index is out of range" {
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{}, .{} });
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.FrameIndexOutOfRange, goToFrame(&context, &.{ .frame_index = 3 }));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
@@ -728,7 +728,7 @@ test "setPlaybackSpeed should set the playback speed" {
     const game_memory = game.Memory(build_info.game).testingInit(.{});
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     const state = try setPlaybackSpeed(&context, &.{ .speed = 0.5 });
     try testing.expectEqual(0.5, state.playback_speed);
     try testing.expectEqual(0.5, core_instance.controller.playback_speed);
@@ -738,7 +738,7 @@ test "setPlaybackSpeed should set negative and large playback speeds" {
     const game_memory = game.Memory(build_info.game).testingInit(.{});
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     const negative_state = try setPlaybackSpeed(&context, &.{ .speed = -2 });
     try testing.expectEqual(-2, negative_state.playback_speed);
     const large_state = try setPlaybackSpeed(&context, &.{ .speed = 100 });
@@ -749,7 +749,7 @@ test "setPlaybackSpeed should fail when the speed is not finite" {
     const game_memory = game.Memory(build_info.game).testingInit(.{});
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.PlaybackSpeedNotFinite, setPlaybackSpeed(&context, &.{ .speed = std.math.inf(f32) }));
     try testing.expectError(error.PlaybackSpeedNotFinite, setPlaybackSpeed(&context, &.{ .speed = std.math.nan(f32) }));
@@ -765,7 +765,7 @@ test "clearRecording should delete all frames and go live" {
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
     core_instance.controller.pause();
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     const state = try clearRecording(&context, &.{});
     try testing.expectEqual(.live, state.mode);
     try testing.expectEqual(0, state.total_frames);
@@ -932,7 +932,7 @@ test "startSaving should fail when the file exists and overwrite is false" {
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.append(testing.allocator, .{});
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     defer sdk.misc.error_context.clear();
 
     try testing.expectError(
@@ -954,7 +954,7 @@ test "startLoading should fail when the recording has unsaved changes and discar
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     core_instance.controller.contains_unsaved_changes = true;
-    var context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     defer sdk.misc.error_context.clear();
 
     try testing.expectError(
@@ -986,7 +986,7 @@ test "saveRecording and loadRecording should save and load the recording and wai
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{}, .{} });
-    var game_context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var game_context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     var queue = mcp.GameQueue.empty;
     var context = mcp.Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
     defer std.Io.Dir.cwd().deleteFile(testing.io, "recordings\\save_and_load.irony") catch {};
@@ -1030,7 +1030,7 @@ test "loadRecording should fail with the error context of the failed load" {
     const game_memory = game.Memory(build_info.game).testingInit(.{});
     var core_instance = core.Core.init(testing.allocator);
     defer core_instance.deinit(null);
-    var game_context = mcp.GameContext{ .io = testing.io, .core = &core_instance, .game_memory = &game_memory };
+    var game_context = mcp.GameContext{ .io = testing.io, .allocator = testing.allocator, .core = &core_instance, .game_memory = &game_memory };
     var queue = mcp.GameQueue.empty;
     var context = mcp.Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
     var message = std.Io.Writer.Allocating.init(testing.allocator);

@@ -1,6 +1,8 @@
 const std = @import("std");
 const build_info = @import("build_info");
 const sdk = @import("../../sdk/root.zig");
+const core = @import("../core/root.zig");
+const game = @import("../game/root.zig");
 const model = @import("../model/root.zig");
 const mcp = @import("root.zig");
 
@@ -55,8 +57,19 @@ pub const Server = struct {
         self.applied_settings = null;
     }
 
-    pub fn processCalls(self: *Self, io: std.Io, game_context: *mcp.GameContext) void {
-        self.queue.process(io, game_context);
+    pub fn processCalls(
+        self: *Self,
+        io: std.Io,
+        core_instance: *core.Core,
+        game_memory: *const game.Memory(build_info.game),
+    ) void {
+        var game_context = mcp.GameContext{
+            .io = io,
+            .allocator = self.allocator,
+            .core = core_instance,
+            .game_memory = game_memory,
+        };
+        self.queue.process(io, &game_context);
     }
 
     pub fn update(self: *Self, io: std.Io, settings: *const model.McpServerSettings) void {

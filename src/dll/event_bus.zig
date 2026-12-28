@@ -222,8 +222,7 @@ pub const EventBus = struct {
 
     pub fn afterEngineTick(self: *Self, io: std.Io, game_memory: *game.Memory(build_info.game)) void {
         self.core.afterEngineTick(game_memory);
-        var game_context = mcp.GameContext{ .io = io, .core = &self.core, .game_memory = game_memory };
-        self.mcp_server.processCalls(io, &game_context);
+        self.mcp_server.processCalls(io, &self.core, game_memory);
     }
 
     pub fn beforeGameplayTick(
