@@ -11,7 +11,8 @@ pub const Controller = struct {
     playback_speed: f32,
     file_path: FilePath,
     contains_unsaved_changes: bool,
-    did_last_save_or_load_succeed: bool,
+    recent_operations: sdk.misc.CircularBuffer(max_recent_operations, Operation),
+    next_operation_id: OperationId,
 
     const Self = @This();
     pub const FilePath = sdk.misc.BoundedArray(sdk.os.max_file_path_length, u8, 0, true);
@@ -54,15 +55,41 @@ pub const Controller = struct {
             task: Task,
             file_path: FilePath,
             frame_index: ?usize,
+            operation_id: OperationId,
 
-            pub const Task = sdk.misc.Task(?model.Recording);
+            pub const Task = sdk.misc.Task(Result);
+            pub const Result = union(enum) {
+                recording: model.Recording,
+                failure: OperationFailure,
+            };
         };
         pub const Save = struct {
             task: Task,
             file_path: FilePath,
             frame_index: ?usize,
+            operation_id: OperationId,
 
-            pub const Task = sdk.misc.Task(?void);
+            pub const Task = sdk.misc.Task(?OperationFailure);
+        };
+    };
+    pub const OperationId = u64;
+    pub const OperationStatus = union(enum) {
+        in_progress,
+        succeeded,
+        failed: *const OperationFailure,
+        expired,
+    };
+    pub const OperationFailure = struct {
+        err: anyerror,
+        error_context: @TypeOf(sdk.misc.error_context),
+    };
+    const Operation = struct {
+        id: OperationId,
+        outcome: ?Outcome,
+
+        const Outcome = union(enum) {
+            succeeded,
+            failed: OperationFailure,
         };
     };
 
@@ -71,6 +98,7 @@ pub const Controller = struct {
     pub const max_scrub_speed = 6.0;
     pub const scrub_ramp_up_time = 10.0;
     pub const max_number_of_unprocessed_frames = 300;
+    pub const max_recent_operations = 8;
 
     pub fn init(allocator: std.mem.Allocator) Self {
         return .{
@@ -80,7 +108,8 @@ pub const Controller = struct {
             .playback_speed = 1.0,
             .file_path = .empty,
             .contains_unsaved_changes = false,
-            .did_last_save_or_load_succeed = false,
+            .recent_operations = .{},
+            .next_operation_id = 0,
         };
     }
 
@@ -173,7 +202,7 @@ pub const Controller = struct {
                 self.applyFrameProgress(&state.frame_progress, &state.frame_index, context, onFrameChange);
             },
             .load => |*state| if (state.task.peek()) |task_result| {
-                if (task_result.* != null) {
+                if (task_result.* == .recording) {
                     self.cleanUpModeState();
                     self.mode = .{ .pause = .{
                         .frame_index = self.recording.items.len -| 1,
@@ -414,83 +443,117 @@ pub const Controller = struct {
         self.mode = .{ .live = .{} };
     }
 
-    pub fn load(self: *Self, io: std.Io, file_path: []const u8) void {
+    pub fn load(self: *Self, io: std.Io, file_path: []const u8) !OperationId {
         if (self.mode == .load or self.mode == .save) {
-            return;
+            sdk.misc.error_context.new("Another recording is already being loaded or saved.", .{});
+            return error.OperationInProgress;
         }
-        std.log.info("Loading recording... {s}", .{file_path});
+        std.log.debug("Loading recording... {s}", .{file_path});
         const bounded_path = FilePath.fromSlice(file_path) catch |err| {
             sdk.misc.error_context.append("Failed to make a copy of file path: {s}", .{file_path});
-            sdk.misc.error_context.append("Failed to load recording: {s}", .{file_path});
-            sdk.misc.error_context.logError(err);
-            return;
+            return err;
         };
         std.log.debug("Spawning load recording task...", .{});
         const task = Mode.Load.Task.spawn(self.allocator, struct {
-            fn call(allocator: std.mem.Allocator, io_copy: std.Io, path: FilePath) ?model.Recording {
+            fn call(allocator: std.mem.Allocator, io_copy: std.Io, path: FilePath) Mode.Load.Result {
                 std.log.debug("Load recording task spawned.", .{});
-                if (model.loadRecording(allocator, io_copy, path.asSlice())) |frames| {
-                    std.log.info("Recording loaded.", .{});
-                    sdk.ui.toasts.send(.success, null, "Recording loaded successfully.", .{});
-                    return frames;
-                } else |err| {
+                const recording = model.loadRecording(allocator, io_copy, path.asSlice()) catch |err| {
                     sdk.misc.error_context.append("Failed to load recording: {s}", .{path.asSlice()});
-                    sdk.misc.error_context.logError(err);
-                    return null;
-                }
+                    return .{ .failure = .{ .err = err, .error_context = sdk.misc.error_context.save() } };
+                };
+                return .{ .recording = recording };
             }
         }.call, .{ self.allocator, io, bounded_path }) catch |err| {
             sdk.misc.error_context.append("Failed to spawn load recording task.", .{});
-            sdk.misc.error_context.append("Failed to load recording: {s}", .{file_path});
-            sdk.misc.error_context.logError(err);
-            return;
+            return err;
         };
         const frame_index = self.getCurrentFrameIndex();
         self.cleanUpModeState();
+        const operation_id = self.startOperation();
         self.mode = .{ .load = .{
             .task = task,
             .file_path = bounded_path,
             .frame_index = frame_index,
+            .operation_id = operation_id,
         } };
+        return operation_id;
     }
 
-    pub fn save(self: *Self, io: std.Io, file_path: []const u8) void {
+    pub fn save(self: *Self, io: std.Io, file_path: []const u8) !OperationId {
         if (self.mode == .load or self.mode == .save) {
-            return;
+            sdk.misc.error_context.new("Another recording is already being loaded or saved.", .{});
+            return error.OperationInProgress;
         }
-        std.log.info("Saving recording... {s}", .{file_path});
+        std.log.debug("Saving recording... {s}", .{file_path});
         const bounded_path = FilePath.fromSlice(file_path) catch |err| {
             sdk.misc.error_context.append("Failed to make a copy of file path: {s}", .{file_path});
-            sdk.misc.error_context.append("Failed to save recording: {s}", .{file_path});
-            sdk.misc.error_context.logError(err);
-            return;
+            return err;
         };
+        const frame_index = self.getCurrentFrameIndex();
+        self.cleanUpModeState();
+        self.mode = if (frame_index) |index| .{ .pause = .{
+            .frame_index = index,
+            .unprocessed_frames_start = index,
+        } } else .{ .live = .{} };
         std.log.debug("Spawning save recording task...", .{});
-        self.cleanUpModeState(); // Called here to ensure the recorded segment gets flushed before spawning the task.
         const task = Mode.Save.Task.spawn(self.allocator, struct {
-            fn call(allocator: std.mem.Allocator, io_copy: std.Io, path: FilePath, frames: []const model.Frame) ?void {
+            fn call(
+                allocator: std.mem.Allocator,
+                io_copy: std.Io,
+                path: FilePath,
+                frames: []const model.Frame,
+            ) ?OperationFailure {
                 std.log.debug("Save recording task spawned.", .{});
-                if (model.saveRecording(allocator, io_copy, path.asSlice(), frames)) {
-                    std.log.info("Recording saved.", .{});
-                    sdk.ui.toasts.send(.success, null, "Recording saved successfully.", .{});
-                } else |err| {
+                model.saveRecording(allocator, io_copy, path.asSlice(), frames) catch |err| {
                     sdk.misc.error_context.append("Failed to save recording: {s}", .{path.asSlice()});
-                    sdk.misc.error_context.logError(err);
-                    return null;
-                }
+                    return .{ .err = err, .error_context = sdk.misc.error_context.save() };
+                };
+                return null;
             }
         }.call, .{ self.allocator, io, bounded_path, self.recording.items }) catch |err| {
             sdk.misc.error_context.append("Failed to spawn save recording task.", .{});
-            sdk.misc.error_context.append("Failed to save recording: {s}", .{file_path});
-            sdk.misc.error_context.logError(err);
-            return;
+            return err;
         };
-        const frame_index = self.getCurrentFrameIndex();
+        const operation_id = self.startOperation();
         self.mode = .{ .save = .{
             .task = task,
             .file_path = bounded_path,
             .frame_index = frame_index,
+            .operation_id = operation_id,
         } };
+        return operation_id;
+    }
+
+    pub fn getOperationStatus(self: *const Self, id: OperationId) OperationStatus {
+        for (0..self.recent_operations.len) |index| {
+            const operation = self.recent_operations.get(index) catch unreachable;
+            if (operation.id != id) {
+                continue;
+            }
+            const outcome = if (operation.outcome) |*outcome| outcome else return .in_progress;
+            return switch (outcome.*) {
+                .succeeded => .succeeded,
+                .failed => |*failure| .{ .failed = failure },
+            };
+        }
+        return .expired;
+    }
+
+    fn startOperation(self: *Self) OperationId {
+        const id = self.next_operation_id;
+        self.next_operation_id += 1;
+        _ = self.recent_operations.addToBack(.{ .id = id, .outcome = null });
+        return id;
+    }
+
+    fn finishOperation(self: *Self, id: OperationId, outcome: Operation.Outcome) void {
+        for (0..self.recent_operations.len) |index| {
+            const operation = self.recent_operations.get(index) catch unreachable;
+            if (operation.id == id) {
+                operation.outcome = outcome;
+                return;
+            }
+        }
     }
 
     fn cleanUpModeState(self: *Self) void {
@@ -503,24 +566,23 @@ pub const Controller = struct {
                 };
                 state.segment.deinit(self.allocator);
             },
-            .load => |*state| {
-                if (state.task.join().*) |recording| {
+            .load => |*state| switch (state.task.join().*) {
+                .recording => |recording| {
                     self.recording.clearAndFree(self.allocator);
                     self.recording = recording;
                     self.file_path = state.file_path;
                     self.contains_unsaved_changes = false;
-                    self.did_last_save_or_load_succeed = true;
-                } else {
-                    self.did_last_save_or_load_succeed = false;
-                }
+                    self.finishOperation(state.operation_id, .succeeded);
+                },
+                .failure => |*failure| self.finishOperation(state.operation_id, .{ .failed = failure.* }),
             },
             .save => |*state| {
-                if (state.task.join().* != null) {
+                if (state.task.join().*) |*failure| {
+                    self.finishOperation(state.operation_id, .{ .failed = failure.* });
+                } else {
                     self.file_path = state.file_path;
                     self.contains_unsaved_changes = false;
-                    self.did_last_save_or_load_succeed = true;
-                } else {
-                    self.did_last_save_or_load_succeed = false;
+                    self.finishOperation(state.operation_id, .succeeded);
                 }
             },
         }
@@ -1858,23 +1920,23 @@ test "should load the same frames that were previously saved" {
     controller.processFrame(&frame_3, {}, Callback.call);
     controller.processFrame(&frame_4, {}, Callback.call);
 
-    controller.save(testing.io, "recording.irony");
+    const save_id = try controller.save(testing.io, "recording.irony");
     while (controller.mode == .save) {
         controller.update(Controller.frame_time, {}, Callback.call);
         std.Thread.yield() catch {};
     }
-    try testing.expectEqual(true, controller.did_last_save_or_load_succeed);
+    try testing.expectEqual(.succeeded, controller.getOperationStatus(save_id));
     defer std.Io.Dir.cwd().deleteFile(testing.io, "recording.irony") catch {
         @panic("Failed to clean up test file.");
     };
 
     controller.clear();
-    controller.load(testing.io, "recording.irony");
+    const load_id = try controller.load(testing.io, "recording.irony");
     while (controller.mode == .load) {
         controller.update(Controller.frame_time, {}, Callback.call);
         std.Thread.yield() catch {};
     }
-    try testing.expectEqual(true, controller.did_last_save_or_load_succeed);
+    try testing.expectEqual(.succeeded, controller.getOperationStatus(load_id));
 
     try testing.expectEqual(4, controller.getTotalFrames());
     try testing.expect(controller.getFrameAt(0) != null);
@@ -1914,12 +1976,12 @@ test "should pause at the previously current frame after recording save complete
     controller.setCurrentFrameIndex(2);
     controller.play();
 
-    controller.save(testing.io, "recording.irony");
+    const save_id = try controller.save(testing.io, "recording.irony");
     while (controller.mode == .save) {
         controller.update(Controller.frame_time, {}, Callback.call);
         std.Thread.yield() catch {};
     }
-    try testing.expectEqual(true, controller.did_last_save_or_load_succeed);
+    try testing.expectEqual(.succeeded, controller.getOperationStatus(save_id));
     defer std.Io.Dir.cwd().deleteFile(testing.io, "recording.irony") catch {
         @panic("Failed to clean up test file.");
     };
@@ -1955,23 +2017,23 @@ test "should pause at the last frame of the recording after recording load compl
     controller.setCurrentFrameIndex(2);
     controller.play();
 
-    controller.save(testing.io, "recording.irony");
+    const save_id = try controller.save(testing.io, "recording.irony");
     while (controller.mode == .save) {
         controller.update(Controller.frame_time, {}, Callback.call);
         std.Thread.yield() catch {};
     }
-    try testing.expectEqual(true, controller.did_last_save_or_load_succeed);
+    try testing.expectEqual(.succeeded, controller.getOperationStatus(save_id));
     defer std.Io.Dir.cwd().deleteFile(testing.io, "recording.irony") catch {
         @panic("Failed to clean up test file.");
     };
 
     controller.clear();
-    controller.load(testing.io, "recording.irony");
+    const load_id = try controller.load(testing.io, "recording.irony");
     while (controller.mode == .load) {
         controller.update(Controller.frame_time, {}, Callback.call);
         std.Thread.yield() catch {};
     }
-    try testing.expectEqual(true, controller.did_last_save_or_load_succeed);
+    try testing.expectEqual(.succeeded, controller.getOperationStatus(load_id));
 
     try testing.expect(controller.mode == .pause);
     try testing.expectEqual(3, controller.getCurrentFrameIndex());
@@ -2004,12 +2066,12 @@ test "should keep track of file path and unsaved changes correctly while recordi
     try testing.expectEqual(null, controller.getFilePath());
     try testing.expectEqual(true, controller.contains_unsaved_changes);
 
-    controller.save(testing.io, "recording.irony");
+    const save_id = try controller.save(testing.io, "recording.irony");
     while (controller.mode == .save) {
         controller.update(Controller.frame_time, {}, Callback.call);
         std.Thread.yield() catch {};
     }
-    try testing.expectEqual(true, controller.did_last_save_or_load_succeed);
+    try testing.expectEqual(.succeeded, controller.getOperationStatus(save_id));
     defer std.Io.Dir.cwd().deleteFile(testing.io, "recording.irony") catch {
         @panic("Failed to clean up test file.");
     };
@@ -2023,14 +2085,94 @@ test "should keep track of file path and unsaved changes correctly while recordi
     try testing.expectEqual(null, controller.getFilePath());
     try testing.expectEqual(false, controller.contains_unsaved_changes);
 
-    controller.load(testing.io, "recording.irony");
+    const load_id = try controller.load(testing.io, "recording.irony");
     while (controller.mode == .load) {
         controller.update(Controller.frame_time, {}, Callback.call);
         std.Thread.yield() catch {};
     }
-    try testing.expectEqual(true, controller.did_last_save_or_load_succeed);
+    try testing.expectEqual(.succeeded, controller.getOperationStatus(load_id));
 
     try testing.expect(controller.getFilePath() != null);
     try testing.expectEqualStrings("recording.irony", controller.getFilePath().?);
     try testing.expectEqual(false, controller.contains_unsaved_changes);
+}
+
+test "getOperationStatus should return in progress until the controller notices that the operation completed" {
+    var controller = Controller.init(testing.allocator);
+    defer controller.deinit();
+    try controller.recording.append(testing.allocator, .{ .frames_since_round_start = 1 });
+
+    const save_id = try controller.save(testing.io, "recording.irony");
+    defer std.Io.Dir.cwd().deleteFile(testing.io, "recording.irony") catch {
+        @panic("Failed to clean up test file.");
+    };
+    try testing.expectEqual(.in_progress, controller.getOperationStatus(save_id));
+    while (controller.mode == .save) {
+        controller.update(Controller.frame_time, {}, null);
+        std.Thread.yield() catch {};
+    }
+    try testing.expectEqual(.succeeded, controller.getOperationStatus(save_id));
+}
+
+test "getOperationStatus should return the error and error context of a failed operation" {
+    var controller = Controller.init(testing.allocator);
+    defer controller.deinit();
+
+    const load_id = try controller.load(testing.io, "missing.irony");
+    while (controller.mode == .load) {
+        controller.update(Controller.frame_time, {}, null);
+        std.Thread.yield() catch {};
+    }
+
+    const failure = switch (controller.getOperationStatus(load_id)) {
+        .failed => |failure| failure,
+        else => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(error.FileNotFound, failure.err);
+    const message = try testing.allocator.print("{f}", .{failure.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectStringStartsWith(message, "1) Failed to load recording: missing.irony\n");
+    try testing.expect(controller.mode == .live);
+}
+
+test "load and save should fail without starting an operation when another operation is in progress" {
+    var controller = Controller.init(testing.allocator);
+    defer controller.deinit();
+    try controller.recording.append(testing.allocator, .{ .frames_since_round_start = 1 });
+
+    const save_id = try controller.save(testing.io, "recording.irony");
+    defer std.Io.Dir.cwd().deleteFile(testing.io, "recording.irony") catch {
+        @panic("Failed to clean up test file.");
+    };
+    defer sdk.misc.error_context.clear();
+    try testing.expectError(error.OperationInProgress, controller.load(testing.io, "recording.irony"));
+    try testing.expectError(error.OperationInProgress, controller.save(testing.io, "other.irony"));
+    const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings("1) Another recording is already being loaded or saved.\n", message);
+
+    while (controller.mode == .save) {
+        controller.update(Controller.frame_time, {}, null);
+        std.Thread.yield() catch {};
+    }
+    try testing.expectEqual(.succeeded, controller.getOperationStatus(save_id));
+}
+
+test "getOperationStatus should return expired for operations older than the recent operations" {
+    var controller = Controller.init(testing.allocator);
+    defer controller.deinit();
+
+    var operation_ids: [Controller.max_recent_operations + 1]Controller.OperationId = undefined;
+    for (&operation_ids) |*operation_id| {
+        operation_id.* = try controller.load(testing.io, "missing.irony");
+        while (controller.mode == .load) {
+            controller.update(Controller.frame_time, {}, null);
+            std.Thread.yield() catch {};
+        }
+    }
+
+    try testing.expectEqual(.expired, controller.getOperationStatus(operation_ids[0]));
+    for (operation_ids[1..]) |operation_id| {
+        try testing.expect(controller.getOperationStatus(operation_id) == .failed);
+    }
 }

@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
 const model = @import("../model/root.zig");
@@ -17,14 +18,14 @@ pub fn Automation(comptime config: AutomationConfig) type {
         const State = union(enum) {
             idle: void,
             recording: model.Source,
-            saving: void,
+            saving: config.Controller.OperationId,
         };
         const directory_name = "recordings";
 
         pub fn update(self: *Self, controller: *config.Controller) void {
             switch (self.state) {
                 .idle, .recording => {},
-                .saving => self.updateSavingState(controller),
+                .saving => |operation_id| self.updateSavingState(controller, operation_id),
             }
         }
 
@@ -39,7 +40,7 @@ pub fn Automation(comptime config: AutomationConfig) type {
             switch (self.state) {
                 .idle => self.processIdleFrame(settings, controller, frame),
                 .recording => |source| self.processRecordingFrame(io, settings, controller, frame, source),
-                .saving => self.updateSavingState(controller),
+                .saving => |operation_id| self.updateSavingState(controller, operation_id),
             }
         }
 
@@ -112,12 +113,20 @@ pub fn Automation(comptime config: AutomationConfig) type {
                 .record_and_save => {
                     const last_frame = controller.getFrameAt(controller.getTotalFrames() -| 1) orelse frame;
                     var buffer: [config.Controller.FilePath.max_len]u8 = undefined;
-                    if (constructSaveFilePath(&buffer, io, last_frame, settings.save_format)) |path| {
-                        controller.save(io, path);
-                        self.state = .saving;
-                    } else |err| {
+                    const path = constructSaveFilePath(&buffer, io, last_frame, settings.save_format) catch |err| {
                         sdk.misc.error_context.append("Failed to construct save file path.", .{});
                         sdk.misc.error_context.logError(err);
+                        controller.stop();
+                        self.state = .idle;
+                        return;
+                    };
+                    if (controller.save(io, path)) |operation_id| {
+                        self.state = .{ .saving = operation_id };
+                    } else |err| {
+                        sdk.misc.error_context.append("Failed to save recording: {s}", .{path});
+                        if (!builtin.is_test) {
+                            sdk.misc.error_context.logError(err);
+                        }
                         controller.stop();
                         self.state = .idle;
                     }
@@ -125,9 +134,24 @@ pub fn Automation(comptime config: AutomationConfig) type {
             }
         }
 
-        fn updateSavingState(self: *Self, controller: *config.Controller) void {
-            if (controller.mode == .save) {
-                return;
+        fn updateSavingState(
+            self: *Self,
+            controller: *config.Controller,
+            operation_id: config.Controller.OperationId,
+        ) void {
+            switch (controller.getOperationStatus(operation_id)) {
+                .in_progress => return,
+                .succeeded => {
+                    std.log.info("Recording saved.", .{});
+                    sdk.ui.toasts.send(.success, null, "Recording saved successfully.", .{});
+                },
+                .failed => |failure| if (!builtin.is_test) {
+                    failure.error_context.logError(failure.err);
+                },
+                .expired => if (!builtin.is_test) {
+                    sdk.misc.error_context.new("The outcome of saving the recording is no longer available.", .{});
+                    sdk.misc.error_context.logError(error.OperationExpired);
+                },
             }
             controller.stop();
             self.state = .idle;
@@ -257,8 +281,11 @@ const MockController = struct {
     last_save_io: ?std.Io = null,
     last_save_path: ?FilePath = null,
     stop_call_count: usize = 0,
+    operation_status: OperationStatus = .in_progress,
 
     pub const FilePath = sdk.misc.BoundedArray(sdk.os.max_file_path_length, u8, 0, true);
+    pub const OperationId = core.Controller.OperationId;
+    pub const OperationStatus = core.Controller.OperationStatus;
 
     const Self = @This();
     pub const Mode = enum {
@@ -285,11 +312,16 @@ const MockController = struct {
         self.mode = .record;
     }
 
-    pub fn save(self: *Self, io: std.Io, path: []const u8) void {
+    pub fn save(self: *Self, io: std.Io, path: []const u8) !OperationId {
         self.save_call_count += 1;
         self.last_save_io = io;
         self.last_save_path = .fromSliceTrimmed(path);
         self.mode = .save;
+        return self.save_call_count;
+    }
+
+    pub fn getOperationStatus(self: *const Self, _: OperationId) OperationStatus {
+        return self.operation_status;
     }
 
     pub fn stop(self: *Self) void {
@@ -670,7 +702,57 @@ test "should call stop on the controller after the save is complete" {
         });
         try testing.expectEqual(0, controller.stop_call_count);
         try testing.expectEqual(1, controller.save_call_count);
-        controller.mode = .pause;
+        controller.operation_status = .succeeded;
+        automation.processFrame(testing.io, &settings, &controller, &.{
+            .source = source,
+            .match_phase = .not_in_a_match,
+        });
+        try testing.expectEqual(1, controller.stop_call_count);
+        try testing.expectEqual(1, controller.save_call_count);
+        automation.processFrame(testing.io, &settings, &controller, &.{
+            .source = source,
+            .match_phase = .not_in_a_match,
+        });
+        try testing.expectEqual(1, controller.stop_call_count);
+        try testing.expectEqual(1, controller.save_call_count);
+    }
+}
+
+test "should call stop on the controller after the save fails" {
+    const settings_cases = [_]model.AutomationSettings{
+        .{ .enabled = true, .live_games = .record_and_save, .replays = .do_not_record },
+        .{ .enabled = true, .live_games = .do_not_record, .replays = .record_and_save },
+    };
+    const sources = [_]model.Source{ .live_game, .replay_loading };
+    const failure = core.Controller.OperationFailure{ .err = error.Test, .error_context = .{} };
+    for (settings_cases, sources) |settings, source| {
+        var controller = MockController{ .mode = .live };
+        var automation = Automation(.{ .Controller = MockController }){};
+        automation.processFrame(testing.io, &settings, &controller, &.{
+            .source = source,
+            .match_phase = .intro,
+        });
+        automation.processFrame(testing.io, &settings, &controller, &.{
+            .source = source,
+            .match_phase = .round_start,
+        });
+        automation.processFrame(testing.io, &settings, &controller, &.{
+            .source = source,
+            .match_phase = .round_end,
+        });
+        automation.processFrame(testing.io, &settings, &controller, &.{
+            .source = source,
+            .match_phase = .outro,
+        });
+        try testing.expectEqual(0, controller.stop_call_count);
+        try testing.expectEqual(1, controller.save_call_count);
+        automation.processFrame(testing.io, &settings, &controller, &.{
+            .source = source,
+            .match_phase = .not_in_a_match,
+        });
+        try testing.expectEqual(0, controller.stop_call_count);
+        try testing.expectEqual(1, controller.save_call_count);
+        controller.operation_status = .{ .failed = &failure };
         automation.processFrame(testing.io, &settings, &controller, &.{
             .source = source,
             .match_phase = .not_in_a_match,

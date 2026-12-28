@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const imgui = @import("imgui");
 const build_info = @import("build_info");
 const dll = @import("../../dll.zig");
@@ -21,6 +22,7 @@ pub fn FileMenu(comptime config: FileMenuConfig) type {
         save_dialog: FileDialog = .{ .type = .save },
         confirm_overwrite_dialog: ConfirmOverwriteDialog = .{},
         open_dialog: FileDialog = .{ .type = .open },
+        operation_id: ?config.Controller.OperationId = null,
 
         const Self = @This();
         const Action = enum {
@@ -112,21 +114,42 @@ pub fn FileMenu(comptime config: FileMenuConfig) type {
 
             if (self.progress != .save_in_progress and progress == .save_in_progress) {
                 const path = self.save_dialog.getLastSelectedPath() orelse file_path orelse unreachable;
-                controller.save(io, path);
-            }
-
-            if (progress == .save_in_progress and controller.mode != .save) {
-                if (controller.did_last_save_or_load_succeed) {
-                    switch (action) {
-                        .idle => unreachable,
-                        .new, .save, .save_as, .exit => progress = .finish,
-                        .open => progress = .open_dialog,
+                if (controller.save(io, path)) |operation_id| {
+                    self.operation_id = operation_id;
+                } else |err| {
+                    sdk.misc.error_context.append("Failed to save recording: {s}", .{path});
+                    if (!builtin.is_test) {
+                        sdk.misc.error_context.logError(err);
                     }
-                } else {
                     action = .idle;
                     progress = .start;
+                    self.save_dialog.last_selected_path = .empty;
                 }
-                self.save_dialog.last_selected_path = .empty;
+            }
+
+            if (progress == .save_in_progress) {
+                const status = controller.getOperationStatus(self.operation_id orelse unreachable);
+                switch (status) {
+                    .in_progress => {},
+                    .succeeded => {
+                        std.log.info("Recording saved.", .{});
+                        sdk.ui.toasts.send(.success, null, "Recording saved successfully.", .{});
+                        switch (action) {
+                            .idle => unreachable,
+                            .new, .save, .save_as, .exit => progress = .finish,
+                            .open => progress = .open_dialog,
+                        }
+                    },
+                    .failed, .expired => {
+                        logFailedOperation(status, "saving");
+                        action = .idle;
+                        progress = .start;
+                    },
+                }
+                if (status != .in_progress) {
+                    self.operation_id = null;
+                    self.save_dialog.last_selected_path = .empty;
+                }
             }
 
             if (progress == .open_dialog) {
@@ -142,17 +165,38 @@ pub fn FileMenu(comptime config: FileMenuConfig) type {
 
             if (self.progress != .open_in_progress and progress == .open_in_progress) {
                 const path = self.open_dialog.getLastSelectedPath() orelse unreachable;
-                controller.load(io, path);
-            }
-
-            if (progress == .open_in_progress and controller.mode != .load) {
-                if (controller.did_last_save_or_load_succeed) {
-                    progress = .finish;
-                } else {
+                if (controller.load(io, path)) |operation_id| {
+                    self.operation_id = operation_id;
+                } else |err| {
+                    sdk.misc.error_context.append("Failed to load recording: {s}", .{path});
+                    if (!builtin.is_test) {
+                        sdk.misc.error_context.logError(err);
+                    }
                     action = .idle;
                     progress = .start;
+                    self.open_dialog.last_selected_path = .empty;
                 }
-                self.open_dialog.last_selected_path = .empty;
+            }
+
+            if (progress == .open_in_progress) {
+                const status = controller.getOperationStatus(self.operation_id orelse unreachable);
+                switch (status) {
+                    .in_progress => {},
+                    .succeeded => {
+                        std.log.info("Recording loaded.", .{});
+                        sdk.ui.toasts.send(.success, null, "Recording loaded successfully.", .{});
+                        progress = .finish;
+                    },
+                    .failed, .expired => {
+                        logFailedOperation(status, "loading");
+                        action = .idle;
+                        progress = .start;
+                    },
+                }
+                if (status != .in_progress) {
+                    self.operation_id = null;
+                    self.open_dialog.last_selected_path = .empty;
+                }
             }
 
             if (progress == .finish) {
@@ -606,13 +650,27 @@ const FileDialog = struct {
     }
 };
 
+fn logFailedOperation(status: core.Controller.OperationStatus, comptime operation: []const u8) void {
+    if (builtin.is_test) {
+        return;
+    }
+    switch (status) {
+        .failed => |failure| failure.error_context.logError(failure.err),
+        .expired => {
+            sdk.misc.error_context.new("The outcome of " ++ operation ++ " the recording is no longer available.", .{});
+            sdk.misc.error_context.logError(error.OperationExpired);
+        },
+        .in_progress, .succeeded => unreachable,
+    }
+}
+
 const testing = std.testing;
 
 const MockController = struct {
     mode: Mode = .live,
     file_path: FilePath = .empty,
     contains_unsaved_changes: bool = false,
-    did_last_save_or_load_succeed: bool = false,
+    operation_status: OperationStatus = .in_progress,
     total_frames: usize = 100,
     clear_call_count: usize = 0,
     save_call_count: usize = 0,
@@ -633,24 +691,34 @@ const MockController = struct {
         save,
     };
     pub const FilePath = sdk.misc.BoundedArray(sdk.os.max_file_path_length, u8, 0, true);
+    pub const OperationId = core.Controller.OperationId;
+    pub const OperationStatus = core.Controller.OperationStatus;
 
     pub fn clear(self: *Self) void {
         self.clear_call_count += 1;
         self.mode = .live;
     }
 
-    pub fn save(self: *Self, io: std.Io, path: []const u8) void {
+    pub fn save(self: *Self, io: std.Io, path: []const u8) !OperationId {
         self.save_call_count += 1;
         self.last_save_io = io;
         self.last_save_path = .fromSliceTrimmed(path);
         self.mode = .save;
+        self.operation_status = .in_progress;
+        return self.save_call_count + self.load_call_count;
     }
 
-    pub fn load(self: *Self, io: std.Io, path: []const u8) void {
+    pub fn load(self: *Self, io: std.Io, path: []const u8) !OperationId {
         self.load_call_count += 1;
         self.last_load_io = io;
         self.last_load_path = .fromSliceTrimmed(path);
         self.mode = .load;
+        self.operation_status = .in_progress;
+        return self.save_call_count + self.load_call_count;
+    }
+
+    pub fn getOperationStatus(self: *const Self, _: OperationId) OperationStatus {
+        return self.operation_status;
     }
 
     pub fn getTotalFrames(self: *const Self) usize {
@@ -802,8 +870,7 @@ test "should show correctly working unsaved changes dialog when new is clicked w
             try testing.expectEqual(1, controller.clear_call_count);
             try testing.expectStringEndsWith(controller.last_save_path.?.asSlice(), "test.irony");
             try testing.expectEqual(testing.io, controller.last_save_io);
-            controller.mode = .live;
-            controller.did_last_save_or_load_succeed = true;
+            controller.operation_status = .succeeded;
             ctx.yield(1);
             try testing.expectEqual(1, controller.save_call_count);
             try testing.expectEqual(2, controller.clear_call_count);
@@ -859,8 +926,7 @@ test "unsaved changes dialog should react to keyboard shortcuts" {
             try testing.expectEqual(1, controller.save_call_count);
             try testing.expectEqual(1, controller.clear_call_count);
             try testing.expectStringEndsWith(controller.last_save_path.?.asSlice(), "test.irony");
-            controller.mode = .live;
-            controller.did_last_save_or_load_succeed = true;
+            controller.operation_status = .succeeded;
             ctx.yield(3); // Test engine caches item lookups for 2 frames.
             try testing.expectEqual(1, controller.save_call_count);
             try testing.expectEqual(2, controller.clear_call_count);
@@ -980,8 +1046,7 @@ test "open dialog should focus file name input when opened" {
                 ctx.yield(1);
                 ctx.keyChars("test");
                 ctx.keyPress(imgui.ImGuiKey_Enter, 1);
-                controller.mode = .live;
-                controller.did_last_save_or_load_succeed = true;
+                controller.operation_status = .succeeded;
                 ctx.yield(1);
             }
             try testing.expectEqual(2, controller.load_call_count);
@@ -1326,6 +1391,7 @@ test "should show correctly working unsaved changes dialog when open is clicked 
             .contains_unsaved_changes = true,
             .file_path = .empty,
         };
+        const failure = core.Controller.OperationFailure{ .err = error.Test, .error_context = .{} };
         var is_ui_open: bool = true;
         var file_menu: FileMenu(.{ .Controller = MockController, .selfShutDown = selfShutdown }) = .{};
 
@@ -1380,8 +1446,7 @@ test "should show correctly working unsaved changes dialog when open is clicked 
             try testing.expectEqual(1, controller.load_call_count);
             try testing.expectStringEndsWith(controller.last_load_path.?.asSlice(), "test.irony");
             try testing.expectEqual(testing.io, controller.last_load_io);
-            controller.mode = .live;
-            controller.did_last_save_or_load_succeed = false;
+            controller.operation_status = .{ .failed = &failure };
             ctx.yield(1);
 
             ctx.setRef("Window");
@@ -1411,8 +1476,7 @@ test "should show correctly working unsaved changes dialog when open is clicked 
             try testing.expectEqual(1, controller.load_call_count);
             try testing.expectStringEndsWith(controller.last_save_path.?.asSlice(), "test1.irony");
             try testing.expectEqual(testing.io, controller.last_save_io);
-            controller.mode = .live;
-            controller.did_last_save_or_load_succeed = true;
+            controller.operation_status = .succeeded;
             controller.file_path = .fromArray("./test.irony".*); // Makes the next save without a file dialog.
             ctx.yield(1);
             try testing.expectEqual(1, controller.save_call_count);
@@ -1430,8 +1494,7 @@ test "should show correctly working unsaved changes dialog when open is clicked 
             ctx.itemClick("Save", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(2, controller.save_call_count); // No file dialog for saving this time.
             try testing.expectEqual(1, controller.load_call_count);
-            controller.mode = .live;
-            controller.did_last_save_or_load_succeed = true;
+            controller.operation_status = .succeeded;
             ctx.yield(1);
             try testing.expectEqual(2, controller.save_call_count);
             try testing.expectEqual(1, controller.load_call_count);
@@ -1487,8 +1550,7 @@ test "should call save on controller when save is clicked and file is selected" 
             try testing.expectEqual(1, controller.save_call_count);
             try testing.expectStringEndsWith(controller.last_save_path.?.asSlice(), "test.irony");
             try testing.expectEqual(testing.io, controller.last_save_io);
-            controller.mode = .live;
-            controller.did_last_save_or_load_succeed = true;
+            controller.operation_status = .succeeded;
             controller.file_path = .fromArray("./test.irony".*); // Makes the next save without a file dialog.
             ctx.yield(1);
 
@@ -1572,8 +1634,7 @@ test "should call save on controller when save as is clicked and file is selecte
             try testing.expectEqual(1, controller.save_call_count);
             try testing.expectStringEndsWith(controller.last_save_path.?.asSlice(), "test1.irony");
             try testing.expectEqual(testing.io, controller.last_save_io);
-            controller.mode = .live;
-            controller.did_last_save_or_load_succeed = true;
+            controller.operation_status = .succeeded;
             controller.file_path = .fromArray("./test.irony".*); // Would make the next save without a file dialog.
             ctx.yield(1);
 
@@ -1688,8 +1749,7 @@ test "should trigger file menu actions with keyboard shortcuts while menu is clo
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_S, 1);
             try testing.expectEqual(1, controller.save_call_count);
             try testing.expectEqualStrings("./test.irony", controller.last_save_path.?.asSlice());
-            controller.mode = .live;
-            controller.did_last_save_or_load_succeed = true;
+            controller.operation_status = .succeeded;
             // Frame 1: file menu becomes idle. Frame 2: shortcut routes get registered again.
             // Routes only take effect on the frame after they get registered, so the key press comes on frame 3.
             ctx.yield(2);
@@ -1915,8 +1975,7 @@ test "should show correctly working unsaved changes dialog when exit is clicked 
             try testing.expectEqual(1, shutdown_call_count);
             try testing.expectStringEndsWith(controller.last_save_path.?.asSlice(), "test.irony");
             try testing.expectEqual(testing.io, controller.last_save_io);
-            controller.mode = .live;
-            controller.did_last_save_or_load_succeed = true;
+            controller.operation_status = .succeeded;
             ctx.yield(1);
             try testing.expectEqual(1, controller.save_call_count);
             try testing.expectEqual(2, shutdown_call_count);
