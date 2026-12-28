@@ -462,19 +462,34 @@ fn listRecordings(context: *mcp.Context, arguments: *const ListRecordingsArgumen
 }
 
 fn saveRecording(context: *mcp.Context, arguments: *const SaveRecordingArguments) anyerror!RecordingState {
-    const operation_id = try mcp.gameTool(startSaving)(context, arguments);
-    return waitForOperation(context, operation_id);
+    const operation_id = mcp.gameTool(startSaving)(context, arguments) catch |err| {
+        sdk.misc.error_context.append("Failed to save the recording.", .{});
+        return err;
+    };
+    return waitForOperation(context, operation_id) catch |err| {
+        sdk.misc.error_context.append("Failed to save the recording.", .{});
+        return err;
+    };
 }
 
 fn startSaving(context: *mcp.GameContext, arguments: *const SaveRecordingArguments) anyerror!core.Controller.OperationId {
     var buffer: PathBuffer = undefined;
-    const path = try getRecordingPath(&buffer, arguments.file_name.asSlice());
-    if (!arguments.overwrite and try fileExists(context.io, path)) {
-        sdk.misc.error_context.new(
-            "Recording {s} already exists. Set overwrite to true to replace it.",
-            .{arguments.file_name.asSlice()},
-        );
-        return error.RecordingAlreadyExists;
+    const path = getRecordingPath(&buffer, arguments.file_name.asSlice()) catch |err| {
+        sdk.misc.error_context.append("Failed to get the path of the recording.", .{});
+        return err;
+    };
+    if (!arguments.overwrite) {
+        const exists = fileExists(context.io, path) catch |err| {
+            sdk.misc.error_context.append("Failed to check if the recording already exists.", .{});
+            return err;
+        };
+        if (exists) {
+            sdk.misc.error_context.new(
+                "Recording {s} already exists. Set overwrite to true to replace it.",
+                .{arguments.file_name.asSlice()},
+            );
+            return error.RecordingAlreadyExists;
+        }
     }
     std.Io.Dir.cwd().createDirPath(context.io, recordings_directory) catch |err| {
         sdk.misc.error_context.new("Failed to create directory: {s}", .{recordings_directory});
@@ -487,8 +502,14 @@ fn startSaving(context: *mcp.GameContext, arguments: *const SaveRecordingArgumen
 }
 
 fn loadRecording(context: *mcp.Context, arguments: *const LoadRecordingArguments) anyerror!RecordingState {
-    const operation_id = try mcp.gameTool(startLoading)(context, arguments);
-    return waitForOperation(context, operation_id);
+    const operation_id = mcp.gameTool(startLoading)(context, arguments) catch |err| {
+        sdk.misc.error_context.append("Failed to load the recording.", .{});
+        return err;
+    };
+    return waitForOperation(context, operation_id) catch |err| {
+        sdk.misc.error_context.append("Failed to load the recording.", .{});
+        return err;
+    };
 }
 
 fn startLoading(context: *mcp.GameContext, arguments: *const LoadRecordingArguments) anyerror!core.Controller.OperationId {
@@ -501,7 +522,10 @@ fn startLoading(context: *mcp.GameContext, arguments: *const LoadRecordingArgume
         return error.UnsavedChanges;
     }
     var buffer: PathBuffer = undefined;
-    const path = try getRecordingPath(&buffer, arguments.file_name.asSlice());
+    const path = getRecordingPath(&buffer, arguments.file_name.asSlice()) catch |err| {
+        sdk.misc.error_context.append("Failed to get the path of the recording.", .{});
+        return err;
+    };
     return controller.load(context.io, path) catch |err| {
         sdk.misc.error_context.append("Failed to load recording: {s}", .{path});
         return err;
@@ -510,7 +534,10 @@ fn startLoading(context: *mcp.GameContext, arguments: *const LoadRecordingArgume
 
 fn deleteRecording(context: *mcp.Context, arguments: *const FileNameArguments) anyerror!FileNameArguments {
     var buffer: PathBuffer = undefined;
-    const path = try getRecordingPath(&buffer, arguments.file_name.asSlice());
+    const path = getRecordingPath(&buffer, arguments.file_name.asSlice()) catch |err| {
+        sdk.misc.error_context.append("Failed to get the path of the recording.", .{});
+        return err;
+    };
     std.Io.Dir.cwd().deleteFile(context.io, path) catch |err| {
         sdk.misc.error_context.new("Failed to delete file: {s}", .{path});
         return err;
@@ -520,7 +547,10 @@ fn deleteRecording(context: *mcp.Context, arguments: *const FileNameArguments) a
 
 fn waitForOperation(context: *mcp.Context, operation_id: core.Controller.OperationId) !RecordingState {
     while (true) {
-        const state = try mcp.gameTool(checkOperation)(context, &.{ .operation_id = operation_id });
+        const state = mcp.gameTool(checkOperation)(context, &.{ .operation_id = operation_id }) catch |err| {
+            sdk.misc.error_context.append("Failed to complete the operation.", .{});
+            return err;
+        };
         if (state) |completed_state| {
             return completed_state;
         }
@@ -1038,5 +1068,10 @@ test "loadRecording should fail with the error context of the failed load" {
         std.Thread.yield() catch {};
     }
     try loading.await(testing.io);
-    try testing.expectStringStartsWith(message.written(), "FileNotFound: 1) Failed to load recording: recordings\\missing.irony\n");
+    try testing.expectStringStartsWith(message.written(),
+        \\FileNotFound: 1) Failed to load the recording.
+        \\2) Failed to complete the operation.
+        \\3) Failed to load recording: recordings\missing.irony
+        \\
+    );
 }

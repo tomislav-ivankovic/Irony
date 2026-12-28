@@ -132,10 +132,19 @@ pub const JsonSelection = struct {
                 return;
             }
             var token_buffer: [max_token_len]u8 = undefined;
-            const token = try unescapeToken(&token_buffer, escaped_token);
+            const token = unescapeToken(&token_buffer, escaped_token) catch |err| {
+                misc.error_context.append("Failed to read JSON pointer token: {s}", .{escaped_token});
+                return err;
+            };
             const info = unwrapOptionals(node.info);
-            const step = try resolveStep(info, token);
-            node_index = try self.findOrAddChild(node_index, step, getStepInfo(info, step));
+            const step = resolveStep(info, token) catch |err| {
+                misc.error_context.append("Failed to resolve JSON pointer token: {s}", .{token});
+                return err;
+            };
+            node_index = self.findOrAddChild(node_index, step, getStepInfo(info, step)) catch |err| {
+                misc.error_context.append("Failed to add selected part: {s}", .{token});
+                return err;
+            };
         }
         self.nodes.asSlice()[node_index].is_whole = true;
     }
@@ -187,7 +196,10 @@ pub const JsonSelection = struct {
                 if (is_wildcard) {
                     return .every;
                 }
-                const index = try parseIndex(token);
+                const index = parseIndex(token) catch |err| {
+                    misc.error_context.append("Failed to parse array index.", .{});
+                    return err;
+                };
                 if (index >= array.len) {
                     misc.error_context.new(
                         "Index {} is out of range. The array has {} elements.",
@@ -205,7 +217,10 @@ pub const JsonSelection = struct {
                 if (is_wildcard) {
                     return .every;
                 }
-                const index = try parseIndex(token);
+                const index = parseIndex(token) catch |err| {
+                    misc.error_context.append("Failed to parse array index.", .{});
+                    return err;
+                };
                 if (index >= array.max_len) {
                     misc.error_context.new(
                         "Index {} is out of range. The array has at most {} elements.",
@@ -763,44 +778,84 @@ fn writeSelectedValue(
             return writeSelectedValue(writer, selection, optional.payload, payload_pointer, whitespace, node_indexes);
         },
         .@"struct" => |*@"struct"| {
-            var object = try SelectedContainer.begin(writer, whitespace, '{', '}');
+            var object = SelectedContainer.begin(writer, whitespace, '{', '}') catch |err| {
+                misc.error_context.append("Failed to begin selected struct.", .{});
+                return err;
+            };
             for (@"struct".fields, 0..) |*field, index| {
-                errdefer misc.error_context.append("Failed to write selected struct field: {s}", .{field.name});
-                const children = try collectSelectedChildren(selection, node_indexes, .{ .field = index }, null);
+                const children = collectSelectedChildren(selection, node_indexes, .{ .field = index }, null) catch |err| {
+                    misc.error_context.append("Failed to collect selection of struct field: {s}", .{field.name});
+                    return err;
+                };
                 if (children.len == 0) {
                     continue;
                 }
-                try object.key(field.name);
+                object.key(field.name) catch |err| {
+                    misc.error_context.append("Failed to write selected struct field name: {s}", .{field.name});
+                    return err;
+                };
                 const field_pointer = offsetConstPointer(value_pointer, field.offset);
-                try writeSelectedValue(writer, selection, field.info, field_pointer, &object.inner_whitespace, children.asSlice());
+                const field_whitespace = &object.inner_whitespace;
+                writeSelectedValue(writer, selection, field.info, field_pointer, field_whitespace, children.asSlice()) catch |err| {
+                    misc.error_context.append("Failed to write selected struct field: {s}", .{field.name});
+                    return err;
+                };
             }
-            try object.end();
+            object.end() catch |err| {
+                misc.error_context.append("Failed to end selected struct.", .{});
+                return err;
+            };
         },
         .enum_array => |*array| {
-            var object = try SelectedContainer.begin(writer, whitespace, '{', '}');
+            var object = SelectedContainer.begin(writer, whitespace, '{', '}') catch |err| {
+                misc.error_context.append("Failed to begin selected enum array.", .{});
+                return err;
+            };
             for (array.entries, 0..) |*entry, index| {
-                errdefer misc.error_context.append("Failed to write selected enum array entry: {s}", .{entry.name});
-                const children = try collectSelectedChildren(selection, node_indexes, .{ .entry = index }, .every);
+                const children = collectSelectedChildren(selection, node_indexes, .{ .entry = index }, .every) catch |err| {
+                    misc.error_context.append("Failed to collect selection of enum array entry: {s}", .{entry.name});
+                    return err;
+                };
                 if (children.len == 0) {
                     continue;
                 }
-                try object.key(entry.name);
+                object.key(entry.name) catch |err| {
+                    misc.error_context.append("Failed to write selected enum array entry key: {s}", .{entry.name});
+                    return err;
+                };
                 const entry_pointer = offsetConstPointer(value_pointer, entry.offset);
-                try writeSelectedValue(writer, selection, array.value, entry_pointer, &object.inner_whitespace, children.asSlice());
+                const entry_whitespace = &object.inner_whitespace;
+                writeSelectedValue(writer, selection, array.value, entry_pointer, entry_whitespace, children.asSlice()) catch |err| {
+                    misc.error_context.append("Failed to write selected enum array entry: {s}", .{entry.name});
+                    return err;
+                };
             }
-            try object.end();
+            object.end() catch |err| {
+                misc.error_context.append("Failed to end selected enum array.", .{});
+                return err;
+            };
         },
         .array => |*array| {
-            try writeSelectedElements(writer, selection, array.element, value_pointer, array.len, whitespace, node_indexes);
+            writeSelectedElements(writer, selection, array.element, value_pointer, array.len, whitespace, node_indexes) catch |err| {
+                misc.error_context.append("Failed to write selected array.", .{});
+                return err;
+            };
         },
         .bounded_array => |*array| {
             const buffer_pointer = offsetConstPointer(value_pointer, array.buffer_offset);
             const len = array.ops.getLen(value_pointer);
-            try writeSelectedElements(writer, selection, array.element, buffer_pointer, len, whitespace, node_indexes);
+            writeSelectedElements(writer, selection, array.element, buffer_pointer, len, whitespace, node_indexes) catch |err| {
+                misc.error_context.append("Failed to write selected bounded array.", .{});
+                return err;
+            };
         },
         .@"union" => |*@"union"| {
             const variant_index = @"union".ops.getActiveFieldIndex(value_pointer);
-            const children = try collectSelectedChildren(selection, node_indexes, .{ .variant = variant_index }, null);
+            const name = @"union".names[variant_index];
+            const children = collectSelectedChildren(selection, node_indexes, .{ .variant = variant_index }, null) catch |err| {
+                misc.error_context.append("Failed to collect selection of union variant: {s}", .{name});
+                return err;
+            };
             if (children.len == 0) {
                 writer.writeAll("{}") catch |err| {
                     misc.error_context.new("Failed to write unselected union variant.", .{});
@@ -808,25 +863,36 @@ fn writeSelectedValue(
                 };
                 return;
             }
-            const name = @"union".names[variant_index];
-            errdefer misc.error_context.append("Failed to write selected union variant: {s}", .{name});
             writer.writeByte('{') catch |err| {
                 misc.error_context.new("Failed to write union begin token.", .{});
                 return err;
             };
-            try whitespace.writeSpace(writer);
+            whitespace.writeSpace(writer) catch |err| {
+                misc.error_context.append("Failed to write union's tag whitespace.", .{});
+                return err;
+            };
             std.json.Stringify.encodeJsonString(name, .{}, writer) catch |err| {
-                misc.error_context.new("Failed to write union's tag.", .{});
+                misc.error_context.new("Failed to write union's tag: {s}", .{name});
                 return err;
             };
             writer.writeByte(':') catch |err| {
-                misc.error_context.new("Failed to write union's tag payload separator.", .{});
+                misc.error_context.new("Failed to write union's tag payload separator: {s}", .{name});
                 return err;
             };
-            try whitespace.writeSpace(writer);
+            whitespace.writeSpace(writer) catch |err| {
+                misc.error_context.append("Failed to write union's tag payload whitespace.", .{});
+                return err;
+            };
             const payload_pointer = @"union".ops.getFieldPointer(@constCast(value_pointer), variant_index);
-            try writeSelectedValue(writer, selection, @"union".variants[variant_index], payload_pointer, whitespace, children.asSlice());
-            try whitespace.writeSpace(writer);
+            const payload_info = @"union".variants[variant_index];
+            writeSelectedValue(writer, selection, payload_info, payload_pointer, whitespace, children.asSlice()) catch |err| {
+                misc.error_context.append("Failed to write selected union's payload: {s}", .{name});
+                return err;
+            };
+            whitespace.writeSpace(writer) catch |err| {
+                misc.error_context.append("Failed to write union end token whitespace.", .{});
+                return err;
+            };
             writer.writeByte('}') catch |err| {
                 misc.error_context.new("Failed to write union end token.", .{});
                 return err;
@@ -845,22 +911,37 @@ fn writeSelectedElements(
     whitespace: *const JsonWhitespace,
     node_indexes: []const JsonSelection.NodeIndex,
 ) anyerror!void {
-    var array = try SelectedContainer.begin(writer, whitespace, '[', ']');
+    var array = SelectedContainer.begin(writer, whitespace, '[', ']') catch |err| {
+        misc.error_context.append("Failed to begin selected array.", .{});
+        return err;
+    };
     for (0..len) |index| {
-        errdefer misc.error_context.append("Failed to write selected array element at index: {}", .{index});
-        try array.next();
-        const children = try collectSelectedChildren(selection, node_indexes, .{ .index = index }, .every);
+        array.next() catch |err| {
+            misc.error_context.append("Failed to write selected array element separator at index: {}", .{index});
+            return err;
+        };
+        const children = collectSelectedChildren(selection, node_indexes, .{ .index = index }, .every) catch |err| {
+            misc.error_context.append("Failed to collect selection of array element at index: {}", .{index});
+            return err;
+        };
         if (children.len == 0) {
             writer.writeAll("{}") catch |err| {
-                misc.error_context.new("Failed to write unselected array element.", .{});
+                misc.error_context.new("Failed to write unselected array element at index: {}", .{index});
                 return err;
             };
             continue;
         }
         const element_pointer = offsetConstPointer(elements_pointer, index * element_info.size);
-        try writeSelectedValue(writer, selection, element_info, element_pointer, &array.inner_whitespace, children.asSlice());
+        const element_whitespace = &array.inner_whitespace;
+        writeSelectedValue(writer, selection, element_info, element_pointer, element_whitespace, children.asSlice()) catch |err| {
+            misc.error_context.append("Failed to write selected array element at index: {}", .{index});
+            return err;
+        };
     }
-    try array.end();
+    array.end() catch |err| {
+        misc.error_context.append("Failed to end selected array.", .{});
+        return err;
+    };
 }
 
 fn collectSelectedChildren(
@@ -927,7 +1008,10 @@ const SelectedContainer = struct {
     }
 
     fn key(self: *Self, name: []const u8) !void {
-        try self.next();
+        self.next() catch |err| {
+            misc.error_context.append("Failed to write key separator.", .{});
+            return err;
+        };
         std.json.Stringify.encodeJsonString(name, .{}, self.writer) catch |err| {
             misc.error_context.new("Failed to write key: {s}", .{name});
             return err;
@@ -1403,8 +1487,14 @@ fn writeSchemaDefinitions(
     definitions: *const SchemaDefinitions,
     options: *const JsonSchemaOptions,
 ) anyerror!void {
-    try object.key("$defs");
-    var definitions_object = try SchemaContainer.beginObject(object.writer, &object.inner_whitespace);
+    object.key("$defs") catch |err| {
+        misc.error_context.append("Failed to write definitions key.", .{});
+        return err;
+    };
+    var definitions_object = SchemaContainer.beginObject(object.writer, &object.inner_whitespace) catch |err| {
+        misc.error_context.append("Failed to begin definitions object.", .{});
+        return err;
+    };
     for (definitions.entries.asSlice()) |*definition| {
         if (!definition.isDefined()) {
             continue;
@@ -1427,7 +1517,10 @@ fn writeSchemaDefinitions(
             null,
         );
     }
-    try definitions_object.end();
+    definitions_object.end() catch |err| {
+        misc.error_context.append("Failed to end definitions object.", .{});
+        return err;
+    };
 }
 
 const max_schema_definitions = 256;
@@ -5670,7 +5763,8 @@ test "JsonSelection.fromJsonPointers should fail with known field names when a f
     defer testing.allocator.free(message);
     try testing.expectEqualStrings(
         \\1) Failed to select JSON pointer: /point/z
-        \\2) Unknown field "z". Known fields: x, y
+        \\2) Failed to resolve JSON pointer token: z
+        \\3) Unknown field "z". Known fields: x, y
         \\
     , message);
 }
@@ -5684,7 +5778,8 @@ test "JsonSelection.fromJsonPointers should fail when a wildcard selects struct 
     defer testing.allocator.free(message);
     try testing.expectEqualStrings(
         \\1) Failed to select JSON pointer: /point/*
-        \\2) Wildcard can only select array elements and enum array keys.
+        \\2) Failed to resolve JSON pointer token: *
+        \\3) Wildcard can only select array elements and enum array keys.
         \\
     , message);
 }
@@ -5698,7 +5793,8 @@ test "JsonSelection.fromJsonPointers should fail when an array index is out of r
     defer testing.allocator.free(message);
     try testing.expectEqualStrings(
         \\1) Failed to select JSON pointer: /points/3/x
-        \\2) Index 3 is out of range. The array has 3 elements.
+        \\2) Failed to resolve JSON pointer token: 3
+        \\3) Index 3 is out of range. The array has 3 elements.
         \\
     , message);
 }
@@ -5712,7 +5808,9 @@ test "JsonSelection.fromJsonPointers should fail when an array index is not a nu
     defer testing.allocator.free(message);
     try testing.expectEqualStrings(
         \\1) Failed to select JSON pointer: /points/01/x
-        \\2) Expected an array index or "*" but got: "01"
+        \\2) Failed to resolve JSON pointer token: 01
+        \\3) Failed to parse array index.
+        \\4) Expected an array index or "*" but got: "01"
         \\
     , message);
 }
@@ -5726,7 +5824,8 @@ test "JsonSelection.fromJsonPointers should fail when selecting a part of a plai
     defer testing.allocator.free(message);
     try testing.expectEqualStrings(
         \\1) Failed to select JSON pointer: /a/b
-        \\2) Can not select a part of a value that has no selectable parts: "b"
+        \\2) Failed to resolve JSON pointer token: b
+        \\3) Can not select a part of a value that has no selectable parts: "b"
         \\
     , message);
 }
@@ -5754,7 +5853,8 @@ test "JsonSelection.fromJsonPointers should fail on invalid escape sequences" {
     defer testing.allocator.free(message);
     try testing.expectEqualStrings(
         \\1) Failed to select JSON pointer: /a~2
-        \\2) Invalid escape sequence in JSON pointer token: a~2
+        \\2) Failed to read JSON pointer token: a~2
+        \\3) Invalid escape sequence in JSON pointer token: a~2
         \\
     , message);
 }

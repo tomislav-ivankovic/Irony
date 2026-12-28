@@ -57,7 +57,10 @@ pub fn CallQueue(comptime Context: type, comptime capacity: usize) type {
             };
             var typed: Typed = .{ .call = undefined, .arguments = arguments, .result = undefined };
             typed.call = .{ .id = undefined, .state = .pending, .run = Typed.run, .result = &typed.result };
-            try self.wait(io, &typed.call);
+            self.wait(io, &typed.call) catch |err| {
+                misc.error_context.append("Failed to wait for the call to complete.", .{});
+                return err;
+            };
             return typed.result;
         }
 
@@ -85,7 +88,10 @@ pub fn CallQueue(comptime Context: type, comptime capacity: usize) type {
             };
             var typed: Typed = .{ .call = undefined, .arguments = arguments, .result = undefined };
             typed.call = .{ .id = undefined, .state = .pending, .run = Typed.run, .result = &typed.result };
-            try self.wait(io, &typed.call);
+            self.wait(io, &typed.call) catch |err| {
+                misc.error_context.append("Failed to wait for the call to complete.", .{});
+                return err;
+            };
             return typed.result;
         }
 
@@ -159,7 +165,10 @@ pub fn CallQueue(comptime Context: type, comptime capacity: usize) type {
         }
 
         fn wait(self: *Self, io: std.Io, waiting_call: *Call) (error{ QueueClosed, QueueFull } || std.Io.Cancelable)!void {
-            try self.mutex.lock(io);
+            self.mutex.lock(io) catch |err| {
+                misc.error_context.new("Failed to lock the call queue.", .{});
+                return err;
+            };
             defer self.mutex.unlock(io);
             if (self.is_closed) {
                 misc.error_context.new("The call queue is closed.", .{});

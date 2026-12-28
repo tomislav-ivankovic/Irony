@@ -188,7 +188,9 @@ test "gameTool should return queue error when the queue is closed" {
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
     defer testing.allocator.free(message);
     try testing.expectEqualStrings(
-        "1) Failed to call the tool on Irony's main thread.\n2) The call queue is closed.\n",
-        message,
-    );
+        \\1) Failed to call the tool on Irony's main thread.
+        \\2) Failed to wait for the call to complete.
+        \\3) The call queue is closed.
+        \\
+    , message);
 }

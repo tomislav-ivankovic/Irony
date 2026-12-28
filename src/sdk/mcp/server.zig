@@ -162,11 +162,17 @@ pub fn Server(comptime Context: type) type {
                 );
             }
             if (std.mem.eql(u8, method, "server/discover")) {
-                try self.writeDiscoverResult(writer, &id);
+                self.writeDiscoverResult(writer, &id) catch |err| {
+                    misc.error_context.append("Failed to respond to server discovery.", .{});
+                    return err;
+                };
                 return .ok;
             }
             if (std.mem.eql(u8, method, "tools/list")) {
-                try self.writeToolsListResult(writer, &id);
+                self.writeToolsListResult(writer, &id) catch |err| {
+                    misc.error_context.append("Failed to respond to tools listing.", .{});
+                    return err;
+                };
                 return .ok;
             }
             if (std.mem.eql(u8, method, "tools/call")) {
@@ -345,6 +351,7 @@ fn writeToolError(writer: *std.Io.Writer, err: anyerror) !void {
 
 fn writeTool(comptime Context: type, writer: *std.Io.Writer, listed_tool: *const Tool(Context)) !void {
     const metadata = &listed_tool.metadata;
+    errdefer misc.error_context.append("Failed to write tool: {s}", .{metadata.name});
     try writeAll(writer, "{\"name\":");
     try writeString(writer, metadata.name);
     if (metadata.title) |title| {
