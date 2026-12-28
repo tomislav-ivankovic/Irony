@@ -6,8 +6,8 @@ const game = @import("../game/root.zig");
 const model = @import("../model/root.zig");
 const mcp = @import("root.zig");
 
-pub const get_recording_state = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const get_recording_state = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+    .metadata = .{
         .name = "get_recording_state",
         .title = "Get Recording State",
         .description =
@@ -18,13 +18,11 @@ pub const get_recording_state = sdk.mcp.Tool(mcp.Context).from(
         ,
         .annotations = .query,
     },
-    NoArguments,
-    RecordingState,
-    mcp.gameTool(getRecordingState),
-);
+    .function = mcp.gameTool(getRecordingState),
+});
 
-pub const start_recording = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const start_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+    .metadata = .{
         .name = "start_recording",
         .title = "Start Recording",
         .description =
@@ -35,13 +33,11 @@ pub const start_recording = sdk.mcp.Tool(mcp.Context).from(
         ,
         .annotations = .idempotent_change,
     },
-    NoArguments,
-    RecordingState,
-    mcp.gameTool(startRecording),
-);
+    .function = mcp.gameTool(startRecording),
+});
 
-pub const play_recording = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const play_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+    .metadata = .{
         .name = "play_recording",
         .title = "Play Recording",
         .description =
@@ -52,13 +48,11 @@ pub const play_recording = sdk.mcp.Tool(mcp.Context).from(
         ,
         .annotations = .idempotent_change,
     },
-    NoArguments,
-    RecordingState,
-    mcp.gameTool(playRecording),
-);
+    .function = mcp.gameTool(playRecording),
+});
 
-pub const pause_recording = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const pause_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+    .metadata = .{
         .name = "pause_recording",
         .title = "Pause Recording",
         .description =
@@ -67,13 +61,11 @@ pub const pause_recording = sdk.mcp.Tool(mcp.Context).from(
         ,
         .annotations = .idempotent_change,
     },
-    NoArguments,
-    RecordingState,
-    mcp.gameTool(pauseRecording),
-);
+    .function = mcp.gameTool(pauseRecording),
+});
 
-pub const go_live = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const go_live = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+    .metadata = .{
         .name = "go_live",
         .title = "Go Live",
         .description =
@@ -82,13 +74,11 @@ pub const go_live = sdk.mcp.Tool(mcp.Context).from(
         ,
         .annotations = .idempotent_change,
     },
-    NoArguments,
-    RecordingState,
-    mcp.gameTool(goLive),
-);
+    .function = mcp.gameTool(goLive),
+});
 
-pub const go_to_frame = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const go_to_frame = sdk.mcp.Tool(mcp.Context).from(GoToFrameArguments, RecordingState, .{
+    .metadata = .{
         .name = "go_to_frame",
         .title = "Go To Frame",
         .description =
@@ -98,13 +88,11 @@ pub const go_to_frame = sdk.mcp.Tool(mcp.Context).from(
         ,
         .annotations = .idempotent_change,
     },
-    GoToFrameArguments,
-    RecordingState,
-    mcp.gameTool(goToFrame),
-);
+    .function = mcp.gameTool(goToFrame),
+});
 
-pub const set_playback_speed = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const set_playback_speed = sdk.mcp.Tool(mcp.Context).from(SetPlaybackSpeedArguments, RecordingState, .{
+    .metadata = .{
         .name = "set_playback_speed",
         .title = "Set Playback Speed",
         .description =
@@ -113,13 +101,11 @@ pub const set_playback_speed = sdk.mcp.Tool(mcp.Context).from(
         ,
         .annotations = .idempotent_change,
     },
-    SetPlaybackSpeedArguments,
-    RecordingState,
-    mcp.gameTool(setPlaybackSpeed),
-);
+    .function = mcp.gameTool(setPlaybackSpeed),
+});
 
-pub const clear_recording = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const clear_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+    .metadata = .{
         .name = "clear_recording",
         .title = "Clear Recording",
         .description =
@@ -133,13 +119,11 @@ pub const clear_recording = sdk.mcp.Tool(mcp.Context).from(
             .open_world = false,
         },
     },
-    NoArguments,
-    RecordingState,
-    mcp.gameTool(clearRecording),
-);
+    .function = mcp.gameTool(clearRecording),
+});
 
-pub const list_recordings = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const list_recordings = sdk.mcp.Tool(mcp.Context).from(ListRecordingsArguments, RecordingFiles, .{
+    .metadata = .{
         .name = "list_recordings",
         .title = "List Recordings",
         .description =
@@ -152,13 +136,11 @@ pub const list_recordings = sdk.mcp.Tool(mcp.Context).from(
         ,
         .annotations = .query,
     },
-    ListRecordingsArguments,
-    RecordingFiles,
-    listRecordings,
-);
+    .function = listRecordings,
+});
 
-pub const save_recording = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const save_recording = sdk.mcp.Tool(mcp.Context).from(SaveRecordingArguments, RecordingState, .{
+    .metadata = .{
         .name = "save_recording",
         .title = "Save Recording",
         .description =
@@ -175,13 +157,11 @@ pub const save_recording = sdk.mcp.Tool(mcp.Context).from(
             .open_world = false,
         },
     },
-    SaveRecordingArguments,
-    RecordingState,
-    saveRecording,
-);
+    .function = saveRecording,
+});
 
-pub const load_recording = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const load_recording = sdk.mcp.Tool(mcp.Context).from(LoadRecordingArguments, RecordingState, .{
+    .metadata = .{
         .name = "load_recording",
         .title = "Load Recording",
         .description =
@@ -197,13 +177,11 @@ pub const load_recording = sdk.mcp.Tool(mcp.Context).from(
             .open_world = false,
         },
     },
-    LoadRecordingArguments,
-    RecordingState,
-    loadRecording,
-);
+    .function = loadRecording,
+});
 
-pub const delete_recording = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const delete_recording = sdk.mcp.Tool(mcp.Context).from(FileNameArguments, FileNameArguments, .{
+    .metadata = .{
         .name = "delete_recording",
         .title = "Delete Recording",
         .description =
@@ -217,10 +195,8 @@ pub const delete_recording = sdk.mcp.Tool(mcp.Context).from(
             .open_world = false,
         },
     },
-    FileNameArguments,
-    FileNameArguments,
-    deleteRecording,
-);
+    .function = deleteRecording,
+});
 
 const NoArguments = struct {};
 

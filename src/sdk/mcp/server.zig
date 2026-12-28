@@ -59,14 +59,27 @@ pub fn Tool(comptime Context: type) type {
 
         const Self = @This();
 
+        pub fn Definition(comptime Arguments: type, comptime Output: type) type {
+            return struct {
+                metadata: ToolMetadata,
+                function: ?fn (context: *Context, arguments: *const Arguments) anyerror!Output = null,
+                raw_function: ?fn (context: *Context, body: []const u8) anyerror!Output = null,
+                deinit: ?fn (context: *Context, output: *Output) void = null,
+            };
+        }
+
         pub fn from(
-            comptime metadata: ToolMetadata,
             comptime Arguments: type,
             comptime Output: type,
-            comptime function: fn (context: *Context, arguments: *const Arguments) anyerror!Output,
+            comptime definition: Definition(Arguments, Output),
         ) Self {
+            const metadata = definition.metadata;
+            if ((definition.function == null) == (definition.raw_function == null)) {
+                @compileError("Tool definition needs exactly one of function and raw_function: " ++ metadata.name);
+            }
             const Impl = struct {
                 fn call(context: *Context, body: []const u8, id: *const mcp.json_rpc.Id, writer: *std.Io.Writer) anyerror!void {
+                    const function = definition.function orelse return callRaw(context, body, id, writer);
                     const arguments = readArguments(Arguments, body) catch |err| {
                         misc.error_context.append("Invalid arguments of tool {s}. ({s})", .{ metadata.name, @errorName(err) });
                         return error.InvalidArguments;
@@ -75,37 +88,31 @@ pub fn Tool(comptime Context: type) type {
                         const failure: anyerror!Output = err;
                         return writeToolCallResponse(Output, writer, id, &failure, null);
                     };
-                    const result = function(context, &arguments);
+                    var result = function(context, &arguments);
+                    defer deinitResult(context, &result);
                     return writeToolCallResponse(Output, writer, id, &result, if (selection) |*value| value else null);
                 }
-            };
-            const Schemas = ToolSchemas(InputArguments(metadata, Arguments), Output);
-            return .{
-                .metadata = selectableMetadata(metadata),
-                .writeInputSchema = Schemas.writeInput,
-                .writeOutputSchema = Schemas.writeOutput,
-                .call = Impl.call,
-            };
-        }
 
-        pub fn fromRaw(
-            comptime metadata: ToolMetadata,
-            comptime Arguments: type,
-            comptime Output: type,
-            comptime function: fn (context: *Context, body: []const u8) anyerror!Output,
-        ) Self {
-            const Impl = struct {
-                fn call(context: *Context, body: []const u8, id: *const mcp.json_rpc.Id, writer: *std.Io.Writer) anyerror!void {
+                fn callRaw(context: *Context, body: []const u8, id: *const mcp.json_rpc.Id, writer: *std.Io.Writer) anyerror!void {
+                    const function = definition.raw_function.?;
                     const selection = readToolSelection(metadata, Output, body) catch |err| {
                         const failure: anyerror!Output = err;
                         return writeToolCallResponse(Output, writer, id, &failure, null);
                     };
-                    const result = function(context, body);
+                    var result = function(context, body);
+                    defer deinitResult(context, &result);
                     if (result == error.InvalidArguments) {
                         misc.error_context.append("Invalid arguments of tool: {s}", .{metadata.name});
                         return error.InvalidArguments;
                     }
                     return writeToolCallResponse(Output, writer, id, &result, if (selection) |*value| value else null);
+                }
+
+                fn deinitResult(context: *Context, result: *anyerror!Output) void {
+                    const deinitOutput = definition.deinit orelse return;
+                    if (result.*) |*output| {
+                        deinitOutput(context, output);
+                    } else |_| {}
                 }
             };
             const Schemas = ToolSchemas(InputArguments(metadata, Arguments), Output);
@@ -613,26 +620,27 @@ test "should respond to tools/list correctly" {
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
         .tools = &.{
-            .from(
-                .{
+            .from(ArgumentsA, OutputA, .{
+                .metadata = .{
                     .name = "a",
                     .title = "Tool A",
                     .description = "Does A.",
                     .annotations = .{ .read_only = true, .destructive = false },
                 },
-                ArgumentsA,
-                OutputA,
-                struct {
+                .function = struct {
                     fn call(_: *Context, _: *const ArgumentsA) !OutputA {
                         unreachable;
                     }
                 }.call,
-            ),
-            .from(.{ .name = "b", .description = "Does B." }, Empty, Empty, struct {
-                fn call(_: *Context, _: *const Empty) !Empty {
-                    unreachable;
-                }
-            }.call),
+            }),
+            .from(Empty, Empty, .{
+                .metadata = .{ .name = "b", .description = "Does B." },
+                .function = struct {
+                    fn call(_: *Context, _: *const Empty) !Empty {
+                        unreachable;
+                    }
+                }.call,
+            }),
         },
     };
     var context = Context{};
@@ -716,17 +724,15 @@ test "should call tool and write its result as structured and text content when 
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
         .tools = &.{
-            .from(
-                .{ .name = "echo", .description = "Echoes." },
-                Echo,
-                Echo,
-                struct {
+            .from(Echo, Echo, .{
+                .metadata = .{ .name = "echo", .description = "Echoes." },
+                .function = struct {
                     fn call(context: *Context, arguments: *const Echo) !Echo {
                         context.calls += 1;
                         return arguments.*;
                     }
                 }.call,
-            ),
+            }),
         },
     };
     var context = Context{ .calls = 0 };
@@ -782,16 +788,14 @@ test "should call tool with empty arguments when tool call has no arguments" {
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
         .tools = &.{
-            .from(
-                .{ .name = "value", .description = "Returns value." },
-                Value,
-                Value,
-                struct {
+            .from(Value, Value, .{
+                .metadata = .{ .name = "value", .description = "Returns value." },
+                .function = struct {
                     fn call(_: *Context, arguments: *const Value) !Value {
                         return arguments.*;
                     }
                 }.call,
-            ),
+            }),
         },
     };
     var context = Context{};
@@ -837,12 +841,15 @@ test "should respond with an error result when tool callback returns an error" {
     const Empty = struct {};
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
-        .tools = &.{.from(.{ .name = "fail", .description = "Fails." }, Empty, Empty, struct {
-            fn call(_: *Context, _: *const Empty) !Empty {
-                misc.error_context.new("Tool failed on purpose.", .{});
-                return error.Failed;
-            }
-        }.call)},
+        .tools = &.{.from(Empty, Empty, .{
+            .metadata = .{ .name = "fail", .description = "Fails." },
+            .function = struct {
+                fn call(_: *Context, _: *const Empty) !Empty {
+                    misc.error_context.new("Tool failed on purpose.", .{});
+                    return error.Failed;
+                }
+            }.call,
+        })},
     };
     var context = Context{};
     var response = std.Io.Writer.Allocating.init(testing.allocator);
@@ -885,11 +892,14 @@ test "should respond with invalid params error when tool arguments are invalid" 
     const Arguments = struct { a: u8 };
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
-        .tools = &.{.from(.{ .name = "value", .description = "Returns value." }, Arguments, Arguments, struct {
-            fn call(_: *Context, _: *const Arguments) !Arguments {
-                unreachable;
-            }
-        }.call)},
+        .tools = &.{.from(Arguments, Arguments, .{
+            .metadata = .{ .name = "value", .description = "Returns value." },
+            .function = struct {
+                fn call(_: *Context, _: *const Arguments) !Arguments {
+                    unreachable;
+                }
+            }.call,
+        })},
     };
     var context = Context{};
     var response = std.Io.Writer.Allocating.init(testing.allocator);
@@ -994,11 +1004,14 @@ test "should respond with header mismatch error when headers do not match the re
     const Empty = struct {};
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
-        .tools = &.{.from(.{ .name = "empty", .description = "Does nothing." }, Empty, Empty, struct {
-            fn call(_: *Context, _: *const Empty) !Empty {
-                unreachable;
-            }
-        }.call)},
+        .tools = &.{.from(Empty, Empty, .{
+            .metadata = .{ .name = "empty", .description = "Does nothing." },
+            .function = struct {
+                fn call(_: *Context, _: *const Empty) !Empty {
+                    unreachable;
+                }
+            }.call,
+        })},
     };
     var context = Context{};
 
@@ -1191,17 +1204,20 @@ test "should call raw tool with request body when raw tool call is requested" {
     const Output = struct { count: usize };
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
-        .tools = &.{.fromRaw(.{ .name = "count", .description = "Counts values." }, Arguments, Output, struct {
-            fn call(_: *Context, body: []const u8) !Output {
-                var reader = std.Io.Reader.fixed(body);
-                var json_reader = std.json.Reader.init(testing.allocator, &reader);
-                defer json_reader.deinit();
-                try mcp.json_rpc.seekParam(&json_reader, testing.allocator, &.{ "arguments", "values" });
-                var list = try io.readLargeJsonArrayInner(u8, testing.allocator, &json_reader, testing.allocator, null, &.strict);
-                defer list.deinit(testing.allocator);
-                return .{ .count = list.items.len };
-            }
-        }.call)},
+        .tools = &.{.from(Arguments, Output, .{
+            .metadata = .{ .name = "count", .description = "Counts values." },
+            .raw_function = struct {
+                fn call(_: *Context, body: []const u8) !Output {
+                    var reader = std.Io.Reader.fixed(body);
+                    var json_reader = std.json.Reader.init(testing.allocator, &reader);
+                    defer json_reader.deinit();
+                    try mcp.json_rpc.seekParam(&json_reader, testing.allocator, &.{ "arguments", "values" });
+                    var list = try io.readLargeJsonArrayInner(u8, testing.allocator, &json_reader, testing.allocator, null, &.strict);
+                    defer list.deinit(testing.allocator);
+                    return .{ .count = list.items.len };
+                }
+            }.call,
+        })},
     };
     var context = Context{};
     var response = std.Io.Writer.Allocating.init(testing.allocator);
@@ -1253,12 +1269,15 @@ test "should respond with invalid params error when raw tool callback returns in
     const Empty = struct {};
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
-        .tools = &.{.fromRaw(.{ .name = "raw", .description = "Reads raw." }, Empty, Empty, struct {
-            fn call(_: *Context, _: []const u8) !Empty {
-                misc.error_context.new("Values are missing.", .{});
-                return error.InvalidArguments;
-            }
-        }.call)},
+        .tools = &.{.from(Empty, Empty, .{
+            .metadata = .{ .name = "raw", .description = "Reads raw." },
+            .raw_function = struct {
+                fn call(_: *Context, _: []const u8) !Empty {
+                    misc.error_context.new("Values are missing.", .{});
+                    return error.InvalidArguments;
+                }
+            }.call,
+        })},
     };
     var context = Context{};
     var response = std.Io.Writer.Allocating.init(testing.allocator);
@@ -1322,16 +1341,14 @@ test "should return only the selected parts of the output when a selectable tool
     const Output = struct { a: u8, inner: struct { x: u8, y: u8 } };
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
-        .tools = &.{.from(
-            .{ .name = "value", .description = "Returns value.", .selectable = true },
-            Arguments,
-            Output,
-            struct {
+        .tools = &.{.from(Arguments, Output, .{
+            .metadata = .{ .name = "value", .description = "Returns value.", .selectable = true },
+            .function = struct {
                 fn call(_: *Context, arguments: *const Arguments) !Output {
                     return .{ .a = arguments.value, .inner = .{ .x = 1, .y = 2 } };
                 }
             }.call,
-        )},
+        })},
     };
     var context = Context{};
     var response = std.Io.Writer.Allocating.init(testing.allocator);
@@ -1384,17 +1401,15 @@ test "should respond with an error result without calling the tool when the sele
     const Output = struct { a: u8, inner: struct { x: u8, y: u8 } };
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
-        .tools = &.{.from(
-            .{ .name = "value", .description = "Returns value.", .selectable = true },
-            Empty,
-            Output,
-            struct {
+        .tools = &.{.from(Empty, Output, .{
+            .metadata = .{ .name = "value", .description = "Returns value.", .selectable = true },
+            .function = struct {
                 fn call(context: *Context, _: *const Empty) !Output {
                     context.call_count += 1;
                     return .{ .a = 0, .inner = .{ .x = 1, .y = 2 } };
                 }
             }.call,
-        )},
+        })},
     };
     var context = Context{};
     var response = std.Io.Writer.Allocating.init(testing.allocator);
@@ -1443,16 +1458,14 @@ test "should add the selection argument and its description to selectable tools"
     const Context = struct {};
     const Arguments = struct { value: u8 };
     const Output = struct { a: u8 };
-    const tool = Tool(Context).from(
-        .{ .name = "value", .description = "Returns value.", .selectable = true },
-        Arguments,
-        Output,
-        struct {
+    const tool = Tool(Context).from(Arguments, Output, .{
+        .metadata = .{ .name = "value", .description = "Returns value.", .selectable = true },
+        .function = struct {
             fn call(_: *Context, arguments: *const Arguments) !Output {
                 return .{ .a = arguments.value };
             }
         }.call,
-    );
+    });
     var schema = std.Io.Writer.Allocating.init(testing.allocator);
     defer schema.deinit();
     try tool.writeInputSchema(&schema.writer);
@@ -1497,11 +1510,14 @@ test "should ignore the selection argument of tools that are not selectable" {
     const Output = struct { a: u8, b: u8 };
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
-        .tools = &.{.from(.{ .name = "value", .description = "Returns value." }, Empty, Output, struct {
-            fn call(_: *Context, _: *const Empty) !Output {
-                return .{ .a = 1, .b = 2 };
-            }
-        }.call)},
+        .tools = &.{.from(Empty, Output, .{
+            .metadata = .{ .name = "value", .description = "Returns value." },
+            .function = struct {
+                fn call(_: *Context, _: *const Empty) !Output {
+                    return .{ .a = 1, .b = 2 };
+                }
+            }.call,
+        })},
     };
     var context = Context{};
     var response = std.Io.Writer.Allocating.init(testing.allocator);
@@ -1549,11 +1565,14 @@ test "should return only the selected parts of the output when a selectable raw 
     const Output = struct { a: u8, b: u8 };
     const server = Server(Context){
         .info = .{ .name = "test server", .version = "1.2.3" },
-        .tools = &.{.fromRaw(.{ .name = "value", .description = "Returns value.", .selectable = true }, Empty, Output, struct {
-            fn call(_: *Context, _: []const u8) !Output {
-                return .{ .a = 1, .b = 2 };
-            }
-        }.call)},
+        .tools = &.{.from(Empty, Output, .{
+            .metadata = .{ .name = "value", .description = "Returns value.", .selectable = true },
+            .raw_function = struct {
+                fn call(_: *Context, _: []const u8) !Output {
+                    return .{ .a = 1, .b = 2 };
+                }
+            }.call,
+        })},
     };
     var context = Context{};
     var response = std.Io.Writer.Allocating.init(testing.allocator);
@@ -1592,4 +1611,45 @@ test "should return only the selected parts of the output when a selectable raw 
         \\  }
         \\}
     , response.written());
+}
+
+test "should deinit tool output with the tool context after writing the tool call response" {
+    const Context = struct { deinit_count: usize = 0 };
+    const Empty = struct {};
+    const Output = struct { value: u8 };
+    const server = Server(Context){
+        .info = .{ .name = "test server", .version = "1.2.3" },
+        .tools = &.{.from(Empty, Output, .{
+            .metadata = .{ .name = "owned", .description = "Returns owned output." },
+            .function = struct {
+                fn call(_: *Context, _: *const Empty) !Output {
+                    return .{ .value = 5 };
+                }
+            }.call,
+            .deinit = struct {
+                fn call(context: *Context, _: *Output) void {
+                    context.deinit_count += 1;
+                }
+            }.call,
+        })},
+    };
+    var context = Context{};
+    var response = std.Io.Writer.Allocating.init(testing.allocator);
+    defer response.deinit();
+    const status = try server.handle(&context, &.{ .protocol_version = "2026-07-28", .method = "tools/call", .name = "owned" },
+        \\{
+        \\  "jsonrpc": "2.0",
+        \\  "id": 1,
+        \\  "method": "tools/call",
+        \\  "params": {
+        \\    "name": "owned",
+        \\    "_meta": {
+        \\      "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        \\      "io.modelcontextprotocol/clientCapabilities": {}
+        \\    }
+        \\  }
+        \\}
+    , &response.writer);
+    try testing.expectEqual(.ok, status);
+    try testing.expectEqual(1, context.deinit_count);
 }

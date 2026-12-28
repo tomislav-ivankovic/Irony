@@ -5,8 +5,8 @@ const core = @import("../core/root.zig");
 const game = @import("../game/root.zig");
 const mcp = @import("root.zig");
 
-pub const list_characters = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const list_characters = sdk.mcp.Tool(mcp.Context).from(NoArguments, CharactersOutput, .{
+    .metadata = .{
         .name = "list_characters",
         .title = "List Characters",
         .description =
@@ -16,13 +16,11 @@ pub const list_characters = sdk.mcp.Tool(mcp.Context).from(
         ,
         .annotations = .query,
     },
-    NoArguments,
-    CharactersOutput,
-    mcp.gameTool(listCharacters),
-);
+    .function = mcp.gameTool(listCharacters),
+});
 
-pub const list_stages = sdk.mcp.Tool(mcp.Context).from(
-    .{
+pub const list_stages = sdk.mcp.Tool(mcp.Context).from(NoArguments, StagesOutput, .{
+    .metadata = .{
         .name = "list_stages",
         .title = "List Stages",
         .description =
@@ -32,10 +30,8 @@ pub const list_stages = sdk.mcp.Tool(mcp.Context).from(
         ,
         .annotations = .query,
     },
-    NoArguments,
-    StagesOutput,
-    mcp.gameTool(listStages),
-);
+    .function = mcp.gameTool(listStages),
+});
 
 const NoArguments = struct {};
 
