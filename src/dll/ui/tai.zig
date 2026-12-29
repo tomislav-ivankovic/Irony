@@ -6,7 +6,6 @@ const ui = @import("root.zig");
 
 pub const Tai = struct {
     table: ui.TaiTable(.{}) = .{},
-    controls: ui.TaiControls = .{},
     controls_height: f32 = 0,
 
     const Self = @This();
@@ -23,12 +22,12 @@ pub const Tai = struct {
         const table_height = available_size.y - self.controls_height;
 
         if (imgui.igBeginChild_Str("table", .{ .y = table_height }, 0, imgui.ImGuiWindowFlags_NoMove)) {
-            self.table.draw(tai, editor, controller, &self.controls.enable_player_1, &self.controls.enable_player_2);
+            self.table.draw(tai, editor, controller);
         }
         imgui.igEndChild();
         if (imgui.igBeginChild_Str("controls", .{}, 0, 0)) {
             const start_y = imgui.igGetCursorPosY();
-            self.controls.draw(tai, coordinator, &editor.selection, save_states);
+            ui.TaiControls.draw(tai, coordinator, &editor.selection, save_states);
             self.controls_height = imgui.igGetCursorPosY() - start_y;
         }
         imgui.igEndChild();

@@ -123,7 +123,7 @@ pub const Ui = struct {
         self.handleFirstDraw();
         self.handleOpenKey();
         self.playback_controls.handleKeybinds(controller);
-        ui.TaiControls.handleKeybinds(tai);
+        ui.TaiControls.handleKeybinds(tai, &tai_editor.selection);
         ui.handleCameraShortcuts(camera_director);
         ui.handleSaveStatesShortcuts(save_states);
         self.simulation_controls.handleShortcuts(simulation);

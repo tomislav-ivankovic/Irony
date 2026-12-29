@@ -28,13 +28,17 @@ pub const ToolAssistedInput = struct {
         };
     };
     pub const PlayConfig = struct {
-        start_index: usize = 0,
-        length: usize = std.math.maxInt(usize),
         enable_player_1: bool = true,
         enable_player_2: bool = true,
+        range: Range = .sequence,
         repeat: bool = false,
         fast_simulation: bool = false,
         restore_slot: ?core.SaveStateSlot = null,
+
+        pub const Range = enum {
+            sequence,
+            selection,
+        };
     };
 
     pub fn init(allocator: std.mem.Allocator) Self {
@@ -56,6 +60,7 @@ pub const ToolAssistedInput = struct {
         source_maybe: ?model.Source,
         is_online: ?bool,
         save_states: *core.SaveStates(.{}),
+        selection: *const core.TaiEditor.Selection,
     ) void {
         if (!isAllowed(source_maybe, is_online)) {
             if (self.mode == .play) {
@@ -73,10 +78,10 @@ pub const ToolAssistedInput = struct {
             },
             .play => |*mode| {
                 const config = &self.play_config;
-                const end_index = self.getEndIndex();
+                const end_index = self.getEndIndex(selection);
                 if (mode.current_index >= end_index) {
                     if (config.repeat) {
-                        mode.current_index = config.start_index;
+                        mode.current_index = self.getStartIndex(selection);
                     } else {
                         std.log.info("Finished playing tool assisted inputs.", .{});
                         self.mode = .idle;
@@ -90,14 +95,14 @@ pub const ToolAssistedInput = struct {
                     else => self.sequence.items[mode.current_index - 1],
                 };
                 const current_input = self.sequence.items[mode.current_index];
-                input_override.player_1 = switch (config.enable_player_1) {
+                input_override.player_1 = switch (self.isPlayerEnabled(.player_1, selection)) {
                     true => .{
                         .previous_input = previous_input.player_1,
                         .current_input = current_input.player_1,
                     },
                     false => null,
                 };
-                input_override.player_2 = switch (config.enable_player_2) {
+                input_override.player_2 = switch (self.isPlayerEnabled(.player_2, selection)) {
                     true => .{
                         .previous_input = previous_input.player_2,
                         .current_input = current_input.player_2,
@@ -118,25 +123,25 @@ pub const ToolAssistedInput = struct {
         }
     }
 
-    pub fn play(self: *Self) void {
+    pub fn play(self: *Self, selection: *const core.TaiEditor.Selection) void {
         if (self.sequence.items.len == 0) {
             return;
         }
         const config = &self.play_config;
         std.log.info(
-            "Playing tool assisted inputs. (start: {}, length: {?}, player 1: {}, player 2: {}, repeat: {}, fast simulation: {}, restore: {s})",
+            "Playing tool assisted inputs. (start: {}, end: {}, player 1: {}, player 2: {}, repeat: {}, fast simulation: {}, restore: {s})",
             .{
-                config.start_index,
-                if (config.length == std.math.maxInt(usize)) null else config.length,
-                config.enable_player_1,
-                config.enable_player_2,
+                self.getStartIndex(selection),
+                self.getEndIndex(selection),
+                self.isPlayerEnabled(.player_1, selection),
+                self.isPlayerEnabled(.player_2, selection),
                 config.repeat,
                 config.fast_simulation,
                 if (config.restore_slot) |slot| slot.getName() else "none",
             },
         );
         self.mode = .{ .play = .{
-            .current_index = config.start_index,
+            .current_index = self.getStartIndex(selection),
             .restore_slot = config.restore_slot,
             .is_fast_simulation_requested = config.fast_simulation,
         } };
@@ -149,9 +154,7 @@ pub const ToolAssistedInput = struct {
         self.mode = .idle;
     }
 
-    // Returns the number of frames to simulate fast, only once after play is called with fast simulation enabled.
-    // The frames last until the frame produced by the last input of the sequence. Repeating simulates one pass fast.
-    pub fn takeFastSimulationRequest(self: *Self) ?usize {
+    pub fn takeFastSimulationRequest(self: *Self, selection: *const core.TaiEditor.Selection) ?usize {
         const mode = switch (self.mode) {
             .idle => return null,
             .play => |*mode| mode,
@@ -160,12 +163,38 @@ pub const ToolAssistedInput = struct {
             return null;
         }
         mode.is_fast_simulation_requested = false;
-        // The next frame applies the input at current_index. The frame after the last input's tick is the result.
-        return self.getEndIndex() -| mode.current_index + 1;
+        return self.getEndIndex(selection) -| mode.current_index + 1;
     }
 
-    fn getEndIndex(self: *const Self) usize {
-        return @min(self.play_config.start_index +| self.play_config.length, self.sequence.items.len);
+    pub fn clearRestoreSlotWhenEmpty(self: *Self, save_states: *const core.SaveStates(.{})) void {
+        const slot = self.play_config.restore_slot orelse return;
+        if (save_states.states.get(slot) == null) {
+            self.play_config.restore_slot = null;
+        }
+    }
+
+    fn getStartIndex(self: *const Self, selection: *const core.TaiEditor.Selection) usize {
+        return switch (self.play_config.range) {
+            .sequence => 0,
+            .selection => selection.getMinIndex(),
+        };
+    }
+
+    fn getEndIndex(self: *const Self, selection: *const core.TaiEditor.Selection) usize {
+        return switch (self.play_config.range) {
+            .sequence => self.sequence.items.len,
+            .selection => @min(selection.getMaxIndex() + 1, self.sequence.items.len),
+        };
+    }
+
+    fn isPlayerEnabled(self: *const Self, player_id: model.PlayerId, selection: *const core.TaiEditor.Selection) bool {
+        return switch (self.play_config.range) {
+            .sequence => switch (player_id) {
+                .player_1 => self.play_config.enable_player_1,
+                .player_2 => self.play_config.enable_player_2,
+            },
+            .selection => selection.isPlayerIdInside(player_id),
+        };
     }
 
     fn isAllowed(source_maybe: ?model.Source, is_online: ?bool) bool {
@@ -186,8 +215,9 @@ test "should not override inputs when idle" {
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -198,6 +228,7 @@ test "should override inputs with input sequence when put in play mode" {
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -208,9 +239,9 @@ test "should override inputs with input sequence when put in play mode" {
         .player_2 = .{ .button_4 = true },
     });
 
-    input.play();
+    input.play(&selection);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
@@ -218,7 +249,7 @@ test "should override inputs with input sequence when put in play mode" {
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
@@ -226,7 +257,7 @@ test "should override inputs with input sequence when put in play mode" {
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -237,6 +268,7 @@ test "should not override inputs when frame is captured from a disallowed source
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -247,23 +279,23 @@ test "should not override inputs when frame is captured from a disallowed source
         .player_2 = .{ .button_4 = true },
     });
 
-    input.play();
-    input.processFrame(&input_override, null, false, &save_states);
+    input.play(&selection);
+    input.processFrame(&input_override, null, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
-    input.play();
-    input.processFrame(&input_override, .live_game, true, &save_states);
+    input.play(&selection);
+    input.processFrame(&input_override, .live_game, true, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
-    input.play();
-    input.processFrame(&input_override, .live_game, null, &save_states);
+    input.play(&selection);
+    input.processFrame(&input_override, .live_game, null, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
-    input.play();
-    input.processFrame(&input_override, .replay_loading, false, &save_states);
+    input.play(&selection);
+    input.processFrame(&input_override, .replay_loading, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -274,14 +306,15 @@ test "should override inputs in an offline live game" {
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
         .player_2 = .{ .button_2 = true },
     });
 
-    input.play();
-    input.processFrame(&input_override, .live_game, false, &save_states);
+    input.play(&selection);
+    input.processFrame(&input_override, .live_game, false, &save_states, &selection);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
 }
@@ -292,6 +325,7 @@ test "should stop overriding inputs when play mode is stopped" {
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -302,9 +336,9 @@ test "should stop overriding inputs when play mode is stopped" {
         .player_2 = .{ .button_4 = true },
     });
 
-    input.play();
+    input.play(&selection);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
@@ -314,17 +348,21 @@ test "should stop overriding inputs when play mode is stopped" {
 
     input.stop();
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
 
-test "should override inputs with part of sequence when start index and length are used" {
+test "should override inputs with the rows of the selection when the range is the selection" {
     var input_override = game.InputOverride{};
     var input = ToolAssistedInput.init(testing.allocator);
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection{
+        .start = .{ .player_id = .player_1, .index = 1 },
+        .end = .{ .player_id = .player_2, .index = 2 },
+    };
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -343,11 +381,10 @@ test "should override inputs with part of sequence when start index and length a
         .player_2 = .{ .back = true },
     });
 
-    input.play_config.start_index = 1;
-    input.play_config.length = 2;
-    input.play();
+    input.play_config.range = .selection;
+    input.play(&selection);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
@@ -355,7 +392,7 @@ test "should override inputs with part of sequence when start index and length a
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.previous_input);
@@ -363,7 +400,7 @@ test "should override inputs with part of sequence when start index and length a
     try testing.expectEqual(model.Input{ .up = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .down = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -374,6 +411,7 @@ test "should override inputs only for enabled players when enable player values 
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -384,47 +422,47 @@ test "should override inputs only for enabled players when enable player values 
         .player_2 = .{ .button_4 = true },
     });
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
     input.play_config.enable_player_1 = true;
     input.play_config.enable_player_2 = false;
-    input.play();
+    input.play(&selection);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
     try testing.expectEqual(null, input_override.player_2);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
     try testing.expectEqual(null, input_override.player_2);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
     input.play_config.enable_player_1 = false;
     input.play_config.enable_player_2 = true;
-    input.play();
+    input.play(&selection);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_2.?.previous_input);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.previous_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -435,6 +473,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
 
     try input.sequence.append(input.allocator, .{
         .player_1 = .{ .button_1 = true },
@@ -446,9 +485,9 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     });
 
     input.play_config.repeat = true;
-    input.play();
+    input.play(&selection);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
@@ -456,7 +495,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
     try testing.expect(input_override.player_2 != null);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.previous_input);
@@ -464,7 +503,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_4 = true }, input_override.player_2.?.current_input);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(model.Input{}, input_override.player_1.?.previous_input);
     try testing.expectEqual(model.Input{}, input_override.player_2.?.previous_input);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
@@ -472,7 +511,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
 
     input.stop();
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 }
@@ -483,16 +522,17 @@ test "should request restoring the restore slot together with the first input wh
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
     save_states.states.set(.slot_3, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
 
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_2 = true } });
 
     input.play_config.restore_slot = .slot_3;
-    input.play();
+    input.play(&selection);
     try testing.expectEqual(null, save_states.getPendingRequest());
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(
         core.SaveStateRequest{ .slot = .slot_3, .action = .restore },
@@ -500,7 +540,7 @@ test "should request restoring the restore slot together with the first input wh
     );
 
     save_states.cancelRequest();
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(null, save_states.getPendingRequest());
 }
@@ -511,22 +551,23 @@ test "should request restoring the restore slot only once when repeating" {
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
     save_states.states.set(.slot_1, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
 
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
 
     input.play_config.restore_slot = .slot_1;
     input.play_config.repeat = true;
-    input.play();
+    input.play(&selection);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(
         core.SaveStateRequest{ .slot = .slot_1, .action = .restore },
         save_states.getPendingRequest(),
     );
 
     save_states.cancelRequest();
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(null, save_states.getPendingRequest());
 }
@@ -537,13 +578,14 @@ test "should not request restoring the restore slot when it is empty" {
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
 
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
 
     input.play_config.restore_slot = .slot_7;
-    input.play();
+    input.play(&selection);
 
-    input.processFrame(&input_override, .practice, false, &save_states);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(null, save_states.getPendingRequest());
 }
@@ -554,28 +596,109 @@ test "should request fast simulation until the frame after the last input only o
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
+    const selection = core.TaiEditor.Selection{
+        .start = .{ .player_id = .player_1, .index = 1 },
+        .end = .{ .player_id = .player_2, .index = 2 },
+    };
 
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_2 = true } });
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_3 = true } });
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_4 = true } });
 
-    try testing.expectEqual(null, input.takeFastSimulationRequest());
+    try testing.expectEqual(null, input.takeFastSimulationRequest(&selection));
 
     input.play_config.fast_simulation = false;
-    input.play();
-    try testing.expectEqual(null, input.takeFastSimulationRequest());
+    input.play(&selection);
+    try testing.expectEqual(null, input.takeFastSimulationRequest(&selection));
     input.stop();
 
     input.play_config.fast_simulation = true;
-    input.play_config.start_index = 1;
-    input.play_config.length = 2;
-    input.play();
-    try testing.expectEqual(3, input.takeFastSimulationRequest());
-    try testing.expectEqual(null, input.takeFastSimulationRequest());
+    input.play_config.range = .selection;
+    input.play(&selection);
+    try testing.expectEqual(3, input.takeFastSimulationRequest(&selection));
+    try testing.expectEqual(null, input.takeFastSimulationRequest(&selection));
     input.stop();
 
-    input.play();
-    input.processFrame(&input_override, .practice, false, &save_states);
-    try testing.expectEqual(2, input.takeFastSimulationRequest());
+    input.play(&selection);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
+    try testing.expectEqual(2, input.takeFastSimulationRequest(&selection));
+}
+
+test "should override inputs only for the players of the selection when the range is the selection" {
+    var input_override = game.InputOverride{};
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
+    const selection = core.TaiEditor.Selection{
+        .start = .{ .player_id = .player_2, .index = 0 },
+        .end = .{ .player_id = .player_2, .index = 0 },
+    };
+
+    try input.sequence.append(input.allocator, .{
+        .player_1 = .{ .button_1 = true },
+        .player_2 = .{ .button_2 = true },
+    });
+
+    input.play_config.enable_player_1 = true;
+    input.play_config.enable_player_2 = false;
+    input.play_config.range = .selection;
+    input.play(&selection);
+
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
+    try testing.expectEqual(null, input_override.player_1);
+    try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
+}
+
+test "should follow changes of the selection while playing when the range is the selection" {
+    var input_override = game.InputOverride{};
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
+    var selection = core.TaiEditor.Selection{
+        .start = .{ .player_id = .player_1, .index = 0 },
+        .end = .{ .player_id = .player_1, .index = 0 },
+    };
+
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_2 = true } });
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_3 = true } });
+
+    input.play_config.range = .selection;
+    input.play_config.repeat = true;
+    input.play(&selection);
+
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
+    try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
+    try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
+
+    selection = .{
+        .start = .{ .player_id = .player_1, .index = 2 },
+        .end = .{ .player_id = .player_1, .index = 2 },
+    };
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
+    try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_1.?.current_input);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
+    try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
+    try testing.expectEqual(model.Input{ .button_3 = true }, input_override.player_1.?.current_input);
+}
+
+test "clearRestoreSlotWhenEmpty should clear the restore slot only when its save state is empty" {
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
+    save_states.states.set(.slot_9, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
+
+    input.play_config.restore_slot = .slot_9;
+    input.clearRestoreSlotWhenEmpty(&save_states);
+    try testing.expectEqual(.slot_9, input.play_config.restore_slot);
+
+    save_states.clearSlot(.slot_9);
+    input.clearRestoreSlotWhenEmpty(&save_states);
+    try testing.expectEqual(null, input.play_config.restore_slot);
 }

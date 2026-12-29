@@ -69,7 +69,7 @@ pub const Core = struct {
             self.previous_frame_pipeline = snapshot.previous_frame_pipeline;
             self.frame_detector = .{}; // Makes sure the restored frame gets captured again.
         }
-        if (self.tool_assisted_input.takeFastSimulationRequest()) |frames| {
+        if (self.tool_assisted_input.takeFastSimulationRequest(&self.tai_editor.selection)) |frames| {
             self.simulation.requestAdvance(frames, .tool_assisted_input);
         }
         const is_tai_playing = self.tool_assisted_input.mode == .play;
@@ -103,7 +103,13 @@ pub const Core = struct {
         if (did_tick) { // Don't progress TAI when a save state is restored while simulation is paused.
             self.simulation.processFrame();
             const is_online = game.isOnline(build_info.game, game_memory);
-            self.tool_assisted_input.processFrame(input_override, frame.source, is_online, &self.save_states);
+            self.tool_assisted_input.processFrame(
+                input_override,
+                frame.source,
+                is_online,
+                &self.save_states,
+                &self.tai_editor.selection,
+            );
         }
         self.tai_recording_coordinator.beforeProcessFrame(&self.tool_assisted_input, &self.controller, did_tick);
         self.controller.processFrame(&frame, context, processFrame);
@@ -127,6 +133,7 @@ pub const Core = struct {
         const source = if (game_memory_maybe) |game_memory| captureSource(game_memory) else null;
         const is_online = if (game_memory_maybe) |game_memory| game.isOnline(build_info.game, game_memory) else null;
         self.save_states.update(game_memory_maybe, source, is_online);
+        self.tool_assisted_input.clearRestoreSlotWhenEmpty(&self.save_states);
         self.simulation.update(source, is_online);
         self.practice_setup.update(game_memory_maybe, source);
         self.camera_director.update(source, is_online, camera_override, self.controller.getCurrentFrame());

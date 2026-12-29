@@ -62,8 +62,6 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             tai: *core.ToolAssistedInput,
             editor: *config.Editor,
             controller: *config.Controller,
-            enable_player_1: *bool,
-            enable_player_2: *bool,
         ) void {
             defer self.previous_frame_index = controller.getCurrentFrameIndex();
             defer self.previous_selection = editor.selection;
@@ -99,8 +97,8 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 self.handleSwapShortcut(editor, tai.sequence.items.len);
             }
             if (imgui.igIsWindowFocused(imgui.ImGuiFocusedFlags_RootAndChildWindows)) {
-                handleEnabledShortcut(enable_player_1, .player_1);
-                handleEnabledShortcut(enable_player_2, .player_2);
+                handleEnabledShortcut(&tai.play_config.enable_player_1, .player_1);
+                handleEnabledShortcut(&tai.play_config.enable_player_2, .player_2);
                 self.handleCancelShortcut();
                 self.handleUndoShortcut(editor, tai);
                 self.handleRedoShortcut(editor, tai);
@@ -142,7 +140,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 imgui.igPushID_Str("player_1_input");
                 defer imgui.igPopID();
 
-                drawEnabledCheckbox(enable_player_1, .player_1);
+                drawEnabledCheckbox(&tai.play_config.enable_player_1, .player_1);
                 imgui.igSameLine(0, imgui.igGetStyle().*.ItemInnerSpacing.x);
                 imgui.igTableHeader("Player 1");
             }
@@ -187,7 +185,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 imgui.igPushID_Str("player_2_input");
                 defer imgui.igPopID();
 
-                drawEnabledCheckbox(enable_player_2, .player_2);
+                drawEnabledCheckbox(&tai.play_config.enable_player_2, .player_2);
                 imgui.igSameLine(0, imgui.igGetStyle().*.ItemInnerSpacing.x);
                 imgui.igTableHeader("Player 2");
             }
@@ -1845,14 +1843,12 @@ test "should select cell when clicking it and extend selection when shift clicki
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1887,14 +1883,12 @@ test "should select range when dragging mouse across cells and clamp it to the l
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1938,14 +1932,12 @@ test "should move selection with arrow keys and extend it with shift arrow keys"
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2017,14 +2009,12 @@ test "should move selection with enter and shift enter and insert row when press
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2077,14 +2067,12 @@ test "should move selection with keypad enter and shift keypad enter" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2121,14 +2109,12 @@ test "should set values and move selection when pressing keypad enter or shift e
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2189,14 +2175,12 @@ test "should select all cells when pressing ctrl+a" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2228,14 +2212,12 @@ test "should edit cell starting with its value when double clicking it and set v
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2280,14 +2262,12 @@ test "should edit cell starting with its value when pressing ctrl+e and cancel e
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2331,14 +2311,12 @@ test "should edit cell starting with typed character and set values when pressin
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2381,8 +2359,6 @@ test "should not trigger global shortcuts of typed keys when editing cell by typ
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
         var global_shortcut_call_count: usize = 0;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -2392,7 +2368,7 @@ test "should not trigger global shortcuts of typed keys when editing cell by typ
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2426,14 +2402,12 @@ test "should insert row and set values when confirming edit on the last empty ro
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2477,14 +2451,12 @@ test "should set values of the edited cell when clicking away from it" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2522,14 +2494,12 @@ test "should clear values and move selection when pressing backspace or shift ba
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2589,14 +2559,12 @@ test "should insert rows when clicking insert button or pressing insert key" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2650,14 +2618,12 @@ test "should delete rows when clicking delete button or pressing delete key" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2711,14 +2677,12 @@ test "should not delete rows when pressing delete key while sequence is empty" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2742,14 +2706,12 @@ test "should swap sides of the row or all rows when clicking swap buttons" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2797,14 +2759,12 @@ test "should swap sides when pressing alt+left or alt+right only towards the oth
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2861,14 +2821,12 @@ test "should move selected rows when pressing alt+up or alt+down unless they are
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2915,14 +2873,12 @@ test "should move row when dragging its move handle" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2960,14 +2916,12 @@ test "should not move rows when pressing escape while dragging move handle" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2993,14 +2947,12 @@ test "should move selected rows when alt dragging selected cells" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3036,14 +2988,12 @@ test "should undo when clicking undo button or pressing ctrl+z only when undo is
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3079,14 +3029,12 @@ test "should redo when clicking redo button or pressing ctrl+y only when redo is
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3122,14 +3070,12 @@ test "should clear table only after confirming when clicking clear button or pre
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3187,14 +3133,12 @@ test "should not ask to clear table when sequence is empty" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3227,14 +3171,12 @@ test "should import directly when sequence is empty and only after confirming wh
         var controller = MockController{ .frames = &frames };
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3306,14 +3248,12 @@ test "should not import when recording is empty" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3342,34 +3282,32 @@ test "should toggle player enabled flags when clicking checkbox or header or pre
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window");
 
             ctx.itemClick("table/player_1_input/##enabled", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(false, enable_player_1);
-            try testing.expectEqual(true, enable_player_2);
+            try testing.expectEqual(false, tai.play_config.enable_player_1);
+            try testing.expectEqual(true, tai.play_config.enable_player_2);
             ctx.itemClick("table/player_2_input/Player 2", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(false, enable_player_1);
-            try testing.expectEqual(false, enable_player_2);
+            try testing.expectEqual(false, tai.play_config.enable_player_1);
+            try testing.expectEqual(false, tai.play_config.enable_player_2);
 
             ctx.windowFocus("", 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Shift | imgui.ImGuiKey_1, 1);
-            try testing.expectEqual(true, enable_player_1);
-            try testing.expectEqual(false, enable_player_2);
+            try testing.expectEqual(true, tai.play_config.enable_player_1);
+            try testing.expectEqual(false, tai.play_config.enable_player_2);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Shift | imgui.ImGuiKey_2, 1);
-            try testing.expectEqual(true, enable_player_1);
-            try testing.expectEqual(true, enable_player_2);
+            try testing.expectEqual(true, tai.play_config.enable_player_1);
+            try testing.expectEqual(true, tai.play_config.enable_player_2);
         }
     };
     defer Test.tai.deinit();
@@ -3383,14 +3321,12 @@ test "should copy selection to clipboard when pressing ctrl+c unless sequence is
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3421,14 +3357,12 @@ test "should paste clipboard text when pressing ctrl+v" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3454,14 +3388,12 @@ test "should ignore table only shortcuts when focus is outside of the table" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3502,14 +3434,12 @@ test "should ignore shortcuts while confirmation dialog is open" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3540,14 +3470,12 @@ test "should ignore shortcuts while editing a cell" {
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3590,14 +3518,12 @@ test "should select row of the current frame when controller frame changes while
         var controller = MockController{ .mode = .pause, .frames = &frames, .current_frame_index = 0 };
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3624,14 +3550,12 @@ test "should set controller frame to the selected row when selection changes whi
         var controller = MockController{ .mode = .pause, .frames = &frames, .current_frame_index = 0 };
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3657,8 +3581,6 @@ test "should preview hovered row frame and restore previous frame when mouse lea
         var controller = MockController{ .frames = &frames };
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
@@ -3668,7 +3590,7 @@ test "should preview hovered row frame and restore previous frame when mouse lea
                 _ = imgui.igButton("Other", .{});
             }
             imgui.igEndChild();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3703,14 +3625,12 @@ test "should not sync with controller when controller is not paused or tool assi
         var controller = MockController{ .mode = .playback, .frames = &frames, .current_frame_index = 0 };
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3728,7 +3648,7 @@ test "should not sync with controller when controller is not paused or tool assi
             ctx.yield(2);
             try testing.expectEqual(3, controller.current_frame_index);
 
-            tai.play();
+            tai.play(&editor.selection);
             controller.mode = .pause;
             controller.current_frame_index = 4;
             ctx.yield(2);
@@ -3755,14 +3675,12 @@ test "should scroll to keep selection visible when moving selection with keyboar
         var controller = MockController{};
         var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
         var editor = MockEditor{};
-        var enable_player_1 = true;
-        var enable_player_2 = true;
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {

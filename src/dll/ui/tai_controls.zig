@@ -6,101 +6,64 @@ const core = @import("../core/root.zig");
 const ui = @import("root.zig");
 
 pub const TaiControls = struct {
-    enable_player_1: bool = true,
-    enable_player_2: bool = true,
-    play_only_selection: bool = false,
-    repeat: bool = false,
-    fast_simulation: bool = false,
-    record_mode: core.TaiRecordingCoordinator.Mode = .do_not_record,
-    restore_slot: ?core.SaveStateSlot = null,
-
-    const Self = @This();
     const toggled_on_color = imgui.ImVec4{ .x = 0, .y = 0.4, .z = 0, .w = 1 };
     const window_route = imgui.ImGuiInputFlags_RouteFocused | imgui.ImGuiInputFlags_RouteFromRootWindow;
 
-    pub fn handleKeybinds(tai: *core.ToolAssistedInput) void {
-        handlePlayKey(tai);
+    pub fn handleKeybinds(tai: *core.ToolAssistedInput, selection: *const core.TaiEditor.Selection) void {
+        handlePlayKey(tai, selection);
         handleStopKey(tai);
     }
 
     pub fn draw(
-        self: *Self,
         tai: *core.ToolAssistedInput,
         coordinator: *core.TaiRecordingCoordinator,
         selection: *const core.TaiEditor.Selection,
         save_states: *const core.SaveStates(.{}),
     ) void {
         if (imgui.igIsWindowFocused(imgui.ImGuiFocusedFlags_RootAndChildWindows)) {
-            self.handleRepeatShortcut();
-            self.handleSelectionShortcut();
-            self.handleFastSimulationShortcut();
+            handleRepeatShortcut(tai);
+            handleSelectionShortcut(tai);
+            handleFastSimulationShortcut(tai);
         }
-        self.clearRestoreSlotWhenEmpty(save_states);
 
         const spacing = imgui.igGetStyle().*.ItemSpacing.x;
 
-        drawPlayButton(tai);
+        drawPlayButton(tai, selection);
         imgui.igSameLine(0, spacing);
         drawStopButton(tai);
         imgui.igSameLine(0, 2 * spacing);
-        self.drawRecordModeDropdown();
+        drawRecordModeDropdown(coordinator);
         imgui.igSameLine(0, spacing);
-        self.drawRestoreSlotDropdown(save_states);
+        drawRestoreSlotDropdown(tai, save_states);
         imgui.igSameLine(0, 2 * spacing);
-        self.drawRepeatButton();
+        drawRepeatButton(tai);
         imgui.igSameLine(0, spacing);
-        self.drawSelectionButton();
+        drawSelectionButton(tai);
         imgui.igSameLine(0, spacing);
-        self.drawFastSimulationButton();
-
-        self.updateCore(tai, coordinator, selection);
-    }
-
-    fn updateCore(
-        self: *const Self,
-        tai: *core.ToolAssistedInput,
-        coordinator: *core.TaiRecordingCoordinator,
-        selection: *const core.TaiEditor.Selection,
-    ) void {
-        const tai_config = &tai.play_config;
-        if (self.play_only_selection) {
-            tai_config.enable_player_1 = selection.start.player_id == .player_1 or selection.end.player_id == .player_1;
-            tai_config.enable_player_2 = selection.start.player_id == .player_2 or selection.end.player_id == .player_2;
-            tai_config.start_index = selection.getMinIndex();
-            tai_config.length = selection.getNumberOfRows();
-        } else {
-            tai_config.enable_player_1 = self.enable_player_1;
-            tai_config.enable_player_2 = self.enable_player_2;
-            tai_config.start_index = 0;
-            tai_config.length = std.math.maxInt(usize);
-        }
-        tai_config.repeat = self.repeat;
-        tai_config.fast_simulation = self.fast_simulation;
-        tai_config.restore_slot = self.restore_slot;
-        coordinator.mode = self.record_mode;
+        drawFastSimulationButton(tai);
     }
 
     fn isPlayDisabled(tai: *const core.ToolAssistedInput) bool {
         return tai.mode == .play or tai.sequence.items.len == 0;
     }
 
-    fn drawPlayButton(tai: *core.ToolAssistedInput) void {
+    fn drawPlayButton(tai: *core.ToolAssistedInput, selection: *const core.TaiEditor.Selection) void {
         imgui.igBeginDisabled(isPlayDisabled(tai));
         defer imgui.igEndDisabled();
         if (imgui.igButton(" ▶ ###play", .{})) {
-            tai.play();
+            tai.play(selection);
         }
         if (imgui.igIsItemHovered(0)) {
             imgui.igSetTooltip("Play Inputs [F10]");
         }
     }
 
-    fn handlePlayKey(tai: *core.ToolAssistedInput) void {
+    fn handlePlayKey(tai: *core.ToolAssistedInput, selection: *const core.TaiEditor.Selection) void {
         if (isPlayDisabled(tai)) {
             return;
         }
         if (imgui.igShortcut_Nil(imgui.ImGuiKey_F10, imgui.ImGuiInputFlags_RouteGlobal)) {
-            tai.play();
+            tai.play(selection);
         }
     }
 
@@ -128,7 +91,7 @@ pub const TaiControls = struct {
         }
     }
 
-    fn drawRecordModeDropdown(self: *Self) void {
+    fn drawRecordModeDropdown(coordinator: *core.TaiRecordingCoordinator) void {
         const Mode = core.TaiRecordingCoordinator.Mode;
         const labels = std.enums.EnumArray(Mode, [:0]const u8).init(.{
             .do_not_record = "Do Not Record",
@@ -142,11 +105,11 @@ pub const TaiControls = struct {
         }
         const width = imgui.igGetFrameHeight() + max_label_width + (2.0 * imgui.igGetStyle().*.FramePadding.x);
         imgui.igSetNextItemWidth(width);
-        if (imgui.igBeginCombo("###record_mode", labels.get(self.record_mode), 0)) {
+        if (imgui.igBeginCombo("###record_mode", labels.get(coordinator.mode), 0)) {
             defer imgui.igEndCombo();
             for (std.enums.values(Mode)) |value| {
-                if (imgui.igSelectable_Bool(labels.get(value), self.record_mode == value, 0, .{})) {
-                    self.record_mode = value;
+                if (imgui.igSelectable_Bool(labels.get(value), coordinator.mode == value, 0, .{})) {
+                    coordinator.mode = value;
                 }
             }
         }
@@ -155,14 +118,7 @@ pub const TaiControls = struct {
         }
     }
 
-    fn clearRestoreSlotWhenEmpty(self: *Self, save_states: *const core.SaveStates(.{})) void {
-        const slot = self.restore_slot orelse return;
-        if (save_states.states.get(slot) == null) {
-            self.restore_slot = null;
-        }
-    }
-
-    fn drawRestoreSlotDropdown(self: *Self, save_states: *const core.SaveStates(.{})) void {
+    fn drawRestoreSlotDropdown(tai: *core.ToolAssistedInput, save_states: *const core.SaveStates(.{})) void {
         const no_restore_label = "Don't Restore";
         var max_label_width = imgui.igCalcTextSize(no_restore_label, null, false, -1).x;
         for (std.enums.values(core.SaveStateSlot)) |slot| {
@@ -174,13 +130,13 @@ pub const TaiControls = struct {
         const width = imgui.igGetFrameHeight() + max_label_width + (2.0 * imgui.igGetStyle().*.FramePadding.x);
         imgui.igSetNextItemWidth(width);
         var preview_buffer: [32]u8 = undefined;
-        const preview = if (self.restore_slot) |slot| block: {
+        const preview = if (tai.play_config.restore_slot) |slot| block: {
             break :block std.mem.printSentinel(&preview_buffer, "Restore {s}", .{slot.getName()}, 0) catch "error";
         } else no_restore_label;
         if (imgui.igBeginCombo("###restore_slot", preview, 0)) {
             defer imgui.igEndCombo();
-            if (imgui.igSelectable_Bool(no_restore_label, self.restore_slot == null, 0, .{})) {
-                self.restore_slot = null;
+            if (imgui.igSelectable_Bool(no_restore_label, tai.play_config.restore_slot == null, 0, .{})) {
+                tai.play_config.restore_slot = null;
             }
             for (std.enums.values(core.SaveStateSlot)) |slot| {
                 const state = save_states.states.get(slot);
@@ -193,8 +149,8 @@ pub const TaiControls = struct {
                     true => imgui.ImGuiSelectableFlags_Disabled,
                     false => 0,
                 };
-                if (imgui.igSelectable_Bool(label, self.restore_slot == slot, flags, .{})) {
-                    self.restore_slot = slot;
+                if (imgui.igSelectable_Bool(label, tai.play_config.restore_slot == slot, flags, .{})) {
+                    tai.play_config.restore_slot = slot;
                 }
             }
         }
@@ -203,8 +159,8 @@ pub const TaiControls = struct {
         }
     }
 
-    fn drawRepeatButton(self: *Self) void {
-        const toggled_on = self.repeat;
+    fn drawRepeatButton(tai: *core.ToolAssistedInput) void {
+        const toggled_on = tai.play_config.repeat;
         if (toggled_on) {
             imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_Button, toggled_on_color);
             imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_ButtonHovered, toggled_on_color);
@@ -214,10 +170,10 @@ pub const TaiControls = struct {
             imgui.igPopStyleColor(3);
         };
         if (imgui.igButton(" 🔁 ###repeat", .{})) {
-            self.repeat = !self.repeat;
+            tai.play_config.repeat = !tai.play_config.repeat;
         }
         if (imgui.igIsItemHovered(0)) {
-            const tooltip = switch (self.repeat) {
+            const tooltip = switch (tai.play_config.repeat) {
                 false => "Enable Repeat [Ctrl + R]",
                 true => "Disable Repeat [Ctrl + R]",
             };
@@ -225,15 +181,15 @@ pub const TaiControls = struct {
         }
     }
 
-    fn handleRepeatShortcut(self: *Self) void {
+    fn handleRepeatShortcut(tai: *core.ToolAssistedInput) void {
         if (!imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_R, window_route)) {
             return;
         }
-        self.repeat = !self.repeat;
+        tai.play_config.repeat = !tai.play_config.repeat;
     }
 
-    fn drawSelectionButton(self: *Self) void {
-        const toggled_on = self.play_only_selection;
+    fn drawSelectionButton(tai: *core.ToolAssistedInput) void {
+        const toggled_on = tai.play_config.range == .selection;
         if (toggled_on) {
             imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_Button, toggled_on_color);
             imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_ButtonHovered, toggled_on_color);
@@ -243,26 +199,33 @@ pub const TaiControls = struct {
             imgui.igPopStyleColor(3);
         };
         if (imgui.igButton(" ⬚ ###selection", .{})) {
-            self.play_only_selection = !self.play_only_selection;
+            toggleRange(tai);
         }
         if (imgui.igIsItemHovered(0)) {
-            const tooltip = switch (self.play_only_selection) {
-                false => "Play Only Selection [Ctrl + Shift + P]",
-                true => "Play Entire Sequence [Ctrl + Shift + P]",
+            const tooltip = switch (tai.play_config.range) {
+                .sequence => "Play Only Selection [Ctrl + Shift + P]",
+                .selection => "Play Entire Sequence [Ctrl + Shift + P]",
             };
             imgui.igSetTooltip(tooltip);
         }
     }
 
-    fn handleSelectionShortcut(self: *Self) void {
+    fn handleSelectionShortcut(tai: *core.ToolAssistedInput) void {
         if (!imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiMod_Shift | imgui.ImGuiKey_P, window_route)) {
             return;
         }
-        self.play_only_selection = !self.play_only_selection;
+        toggleRange(tai);
     }
 
-    fn drawFastSimulationButton(self: *Self) void {
-        const toggled_on = self.fast_simulation;
+    fn toggleRange(tai: *core.ToolAssistedInput) void {
+        tai.play_config.range = switch (tai.play_config.range) {
+            .sequence => .selection,
+            .selection => .sequence,
+        };
+    }
+
+    fn drawFastSimulationButton(tai: *core.ToolAssistedInput) void {
+        const toggled_on = tai.play_config.fast_simulation;
         if (toggled_on) {
             imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_Button, toggled_on_color);
             imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_ButtonHovered, toggled_on_color);
@@ -272,10 +235,10 @@ pub const TaiControls = struct {
             imgui.igPopStyleColor(3);
         };
         if (imgui.igButton(" ⏩ ###fast_simulation", .{})) {
-            self.fast_simulation = !self.fast_simulation;
+            tai.play_config.fast_simulation = !tai.play_config.fast_simulation;
         }
         if (imgui.igIsItemHovered(0)) {
-            const tooltip = switch (self.fast_simulation) {
+            const tooltip = switch (tai.play_config.fast_simulation) {
                 false => "Enable Fast Simulation [Ctrl + F]",
                 true => "Disable Fast Simulation [Ctrl + F]",
             };
@@ -283,11 +246,11 @@ pub const TaiControls = struct {
         }
     }
 
-    fn handleFastSimulationShortcut(self: *Self) void {
+    fn handleFastSimulationShortcut(tai: *core.ToolAssistedInput) void {
         if (!imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_F, window_route)) {
             return;
         }
-        self.fast_simulation = !self.fast_simulation;
+        tai.play_config.fast_simulation = !tai.play_config.fast_simulation;
     }
 };
 
@@ -297,15 +260,14 @@ test "should put tai in play mode when play button is clicked or F10 key is pres
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
-        var controls = TaiControls{};
         var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            TaiControls.handleKeybinds(&tai);
-            controls.draw(&tai, &coordinator, &selection, &save_states);
+            TaiControls.handleKeybinds(&tai, &selection);
+            TaiControls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -334,27 +296,26 @@ test "should put tai in idle mode when stop button is clicked or F11 key is pres
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
-        var controls = TaiControls{};
         var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            TaiControls.handleKeybinds(&tai);
-            controls.draw(&tai, &coordinator, &selection, &save_states);
+            TaiControls.handleKeybinds(&tai, &selection);
+            TaiControls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             try tai.sequence.append(tai.allocator, .{});
             ctx.setRef("Window");
 
-            tai.play();
+            tai.play(&selection);
             try testing.expect(tai.mode == .play);
             ctx.itemClick("###stop", imgui.ImGuiMouseButton_Left, 0);
             try testing.expect(tai.mode == .idle);
 
-            tai.play();
+            tai.play(&selection);
             try testing.expect(tai.mode == .play);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiKey_F11, 1);
@@ -371,15 +332,14 @@ test "should put coordinator in selected mode when record mode dropdown is used"
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
-        var controls = TaiControls{};
         var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            TaiControls.handleKeybinds(&tai);
-            controls.draw(&tai, &coordinator, &selection, &save_states);
+            TaiControls.handleKeybinds(&tai, &selection);
+            TaiControls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -410,15 +370,14 @@ test "should toggle repeat when repeat button is clicked or Ctrl+R is pressed" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
-        var controls = TaiControls{};
         var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            TaiControls.handleKeybinds(&tai);
-            controls.draw(&tai, &coordinator, &selection, &save_states);
+            TaiControls.handleKeybinds(&tai, &selection);
+            TaiControls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -448,71 +407,40 @@ test "should toggle repeat when repeat button is clicked or Ctrl+R is pressed" {
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
 
-test "should toggle between selection and whole sequence when selection button is clicked or Ctrl+P is pressed" {
+test "should toggle between selection and whole sequence when selection button is clicked or Ctrl+Shift+P is pressed" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
-        var controls = TaiControls{};
         var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            TaiControls.handleKeybinds(&tai);
-            controls.draw(&tai, &coordinator, &selection, &save_states);
+            TaiControls.handleKeybinds(&tai, &selection);
+            TaiControls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window");
 
-            controls.enable_player_1 = true;
-            controls.enable_player_2 = false;
-            selection = .{
-                .start = .{ .player_id = .player_2, .index = 1 },
-                .end = .{ .player_id = .player_2, .index = 2 },
-            };
-            ctx.yield(1);
-
-            try testing.expectEqual(true, tai.play_config.enable_player_1);
-            try testing.expectEqual(false, tai.play_config.enable_player_2);
-            try testing.expectEqual(0, tai.play_config.start_index);
-            try testing.expectEqual(std.math.maxInt(usize), tai.play_config.length);
+            try testing.expectEqual(.sequence, tai.play_config.range);
             ctx.itemClick("###selection", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(false, tai.play_config.enable_player_1);
-            try testing.expectEqual(true, tai.play_config.enable_player_2);
-            try testing.expectEqual(1, tai.play_config.start_index);
-            try testing.expectEqual(2, tai.play_config.length);
+            try testing.expectEqual(.selection, tai.play_config.range);
             ctx.itemClick("###selection", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(true, tai.play_config.enable_player_1);
-            try testing.expectEqual(false, tai.play_config.enable_player_2);
-            try testing.expectEqual(0, tai.play_config.start_index);
-            try testing.expectEqual(std.math.maxInt(usize), tai.play_config.length);
+            try testing.expectEqual(.sequence, tai.play_config.range);
 
             ctx.keyDown(imgui.ImGuiKey_LeftCtrl);
             ctx.keyDown(imgui.ImGuiKey_LeftShift);
-            try testing.expectEqual(true, tai.play_config.enable_player_1);
-            try testing.expectEqual(false, tai.play_config.enable_player_2);
-            try testing.expectEqual(0, tai.play_config.start_index);
-            try testing.expectEqual(std.math.maxInt(usize), tai.play_config.length);
             ctx.keyPress(imgui.ImGuiKey_P, 1);
-            try testing.expectEqual(false, tai.play_config.enable_player_1);
-            try testing.expectEqual(true, tai.play_config.enable_player_2);
-            try testing.expectEqual(1, tai.play_config.start_index);
-            try testing.expectEqual(2, tai.play_config.length);
+            try testing.expectEqual(.selection, tai.play_config.range);
             ctx.keyPress(imgui.ImGuiKey_P, 1);
-            try testing.expectEqual(true, tai.play_config.enable_player_1);
-            try testing.expectEqual(false, tai.play_config.enable_player_2);
-            try testing.expectEqual(0, tai.play_config.start_index);
-            try testing.expectEqual(std.math.maxInt(usize), tai.play_config.length);
+            try testing.expectEqual(.sequence, tai.play_config.range);
             ctx.keyUp(imgui.ImGuiKey_LeftCtrl);
             ctx.keyUp(imgui.ImGuiKey_LeftShift);
 
             ctx.keyPress(imgui.ImGuiKey_P, 1);
-            try testing.expectEqual(true, tai.play_config.enable_player_1);
-            try testing.expectEqual(false, tai.play_config.enable_player_2);
-            try testing.expectEqual(0, tai.play_config.start_index);
-            try testing.expectEqual(std.math.maxInt(usize), tai.play_config.length);
+            try testing.expectEqual(.sequence, tai.play_config.range);
         }
     };
     defer Test.tai.deinit();
@@ -525,15 +453,14 @@ test "should toggle fast simulation when fast simulation button is clicked or Ct
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
-        var controls = TaiControls{};
         var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            TaiControls.handleKeybinds(&tai);
-            controls.draw(&tai, &coordinator, &selection, &save_states);
+            TaiControls.handleKeybinds(&tai, &selection);
+            TaiControls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -567,14 +494,13 @@ test "should set restore slot of play config when restore slot dropdown is used"
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
-        var controls = TaiControls{};
         var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.draw(&tai, &coordinator, &selection, &save_states);
+            TaiControls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -601,14 +527,13 @@ test "restore slot dropdown should show the state type of every slot and disable
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
-        var controls = TaiControls{};
         var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
             _ = imgui.igBegin("Window", null, 0);
             defer imgui.igEnd();
-            controls.draw(&tai, &coordinator, &selection, &save_states);
+            TaiControls.draw(&tai, &coordinator, &selection, &save_states);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -626,34 +551,6 @@ test "restore slot dropdown should show the state type of every slot and disable
     defer Test.tai.deinit();
     defer Test.save_states.deinit();
     Test.save_states.states.set(.slot_5, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
-    const context = try sdk.ui.getTestingContext();
-    try context.runTest(.{}, Test.guiFunction, Test.testFunction);
-}
-
-test "should fall back to don't restore when the selected restore slot becomes empty" {
-    const Test = struct {
-        var tai = core.ToolAssistedInput.init(testing.allocator);
-        var coordinator = core.TaiRecordingCoordinator{};
-        var controls = TaiControls{ .restore_slot = .slot_9 };
-        var selection = core.TaiEditor.Selection.initial;
-        var save_states = core.SaveStates(.{}).init(testing.allocator);
-
-        fn guiFunction(_: sdk.ui.TestContext) !void {
-            _ = imgui.igBegin("Window", null, 0);
-            defer imgui.igEnd();
-            controls.draw(&tai, &coordinator, &selection, &save_states);
-        }
-
-        fn testFunction(ctx: sdk.ui.TestContext) !void {
-            try testing.expectEqual(.slot_9, tai.play_config.restore_slot);
-            save_states.clearSlot(.slot_9);
-            ctx.yield(1);
-            try testing.expectEqual(null, tai.play_config.restore_slot);
-        }
-    };
-    defer Test.tai.deinit();
-    defer Test.save_states.deinit();
-    Test.save_states.states.set(.slot_9, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
