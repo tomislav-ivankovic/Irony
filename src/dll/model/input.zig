@@ -41,8 +41,8 @@ pub const Input = packed struct(u13) {
     };
     const notation_description: []const u8 =
         "Input in Tekken notation: directions u, d, f and b, which combine like df, " ++
-        "and buttons 1, 2, 3, 4, SS (special style), R (rage) and H (heat), joined with +. " ++
-        "For example: df+1+2. An empty string is no input.";
+        "followed by buttons 1, 2, 3, 4, SS (special style), R (rage) and H (heat), which are joined with +. " ++
+        "For example: df1+2. An empty string is no input.";
 
     pub fn clean(self: Self) Self {
         var cleaned = self;
@@ -410,7 +410,7 @@ test "writeJsonSchema should describe the input as a notation string" {
         \\  "type": "string",
         \\  "maxLength": 32,
         \\  "pattern": "^[fFbBuUdD1234sSrRhH+ \\t\\n\\r]*$",
-        \\  "description": "Input in Tekken notation: directions u, d, f and b, which combine like df, and buttons 1, 2, 3, 4, SS (special style), R (rage) and H (heat), joined with +. For example: df+1+2. An empty string is no input."
+        \\  "description": "Input in Tekken notation: directions u, d, f and b, which combine like df, followed by buttons 1, 2, 3, 4, SS (special style), R (rage) and H (heat), which are joined with +. For example: df1+2. An empty string is no input."
         \\}
     , writer.buffered());
 }

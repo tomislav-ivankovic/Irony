@@ -30,6 +30,17 @@ const tools = [_]sdk.mcp.Tool(mcp.Context){
     mcp.take_snapshot,
     mcp.restore_save_state,
     mcp.clear_save_state,
+    mcp.get_tai_state,
+    mcp.set_tai_settings,
+    mcp.get_tai_sequence,
+    mcp.edit_tai_sequence,
+    mcp.undo_tai_edit,
+    mcp.redo_tai_edit,
+    mcp.select_tai_rows,
+    mcp.clear_tai_sequence,
+    mcp.import_tai_from_recording,
+    mcp.play_tai,
+    mcp.stop_tai,
 };
 
 const HttpServer = sdk.mcp.HttpServer(mcp.Context);
