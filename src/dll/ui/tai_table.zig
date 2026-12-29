@@ -3648,7 +3648,7 @@ test "should not sync with controller when controller is not paused or tool assi
             ctx.yield(2);
             try testing.expectEqual(3, controller.current_frame_index);
 
-            tai.play(&editor.selection);
+            _ = try tai.play(&editor.selection);
             controller.mode = .pause;
             controller.current_frame_index = 4;
             ctx.yield(2);

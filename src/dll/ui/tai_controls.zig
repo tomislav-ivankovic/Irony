@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const imgui = @import("imgui");
 const sdk = @import("../../sdk/root.zig");
 const model = @import("../model/root.zig");
@@ -51,7 +52,7 @@ pub const TaiControls = struct {
         imgui.igBeginDisabled(isPlayDisabled(tai));
         defer imgui.igEndDisabled();
         if (imgui.igButton(" ▶ ###play", .{})) {
-            tai.play(selection);
+            play(tai, selection);
         }
         if (imgui.igIsItemHovered(0)) {
             imgui.igSetTooltip("Play Inputs [F10]");
@@ -63,8 +64,17 @@ pub const TaiControls = struct {
             return;
         }
         if (imgui.igShortcut_Nil(imgui.ImGuiKey_F10, imgui.ImGuiInputFlags_RouteGlobal)) {
-            tai.play(selection);
+            play(tai, selection);
         }
+    }
+
+    fn play(tai: *core.ToolAssistedInput, selection: *const core.TaiEditor.Selection) void {
+        _ = tai.play(selection) catch |err| {
+            sdk.misc.error_context.append("Failed to play tool assisted inputs.", .{});
+            if (!builtin.is_test) {
+                sdk.misc.error_context.logError(err);
+            }
+        };
     }
 
     fn isStopDisabled(tai: *const core.ToolAssistedInput) bool {
@@ -310,12 +320,12 @@ test "should put tai in idle mode when stop button is clicked or F11 key is pres
             try tai.sequence.append(tai.allocator, .{});
             ctx.setRef("Window");
 
-            tai.play(&selection);
+            _ = try tai.play(&selection);
             try testing.expect(tai.mode == .play);
             ctx.itemClick("###stop", imgui.ImGuiMouseButton_Left, 0);
             try testing.expect(tai.mode == .idle);
 
-            tai.play(&selection);
+            _ = try tai.play(&selection);
             try testing.expect(tai.mode == .play);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiKey_F11, 1);

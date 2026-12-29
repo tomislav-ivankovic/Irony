@@ -136,7 +136,7 @@ test "should do nothing when in do not record mode" {
     try testing.expectEqual(0, controller.record_call_count);
     try testing.expectEqual(0, controller.pause_call_count);
 
-    tai.play(&.initial);
+    _ = try tai.play(&.initial);
 
     coordinator.beforeProcessFrame(&tai, &controller, true);
     coordinator.afterProcessFrame(&tai, &controller, true);
@@ -172,7 +172,7 @@ test "should start recording from the next ticked frame and stop recording when 
     try testing.expectEqual(0, controller.record_call_count);
     try testing.expectEqual(0, controller.pause_call_count);
 
-    tai.play(&.initial);
+    _ = try tai.play(&.initial);
 
     coordinator.beforeProcessFrame(&tai, &controller, true);
     try testing.expectEqual(0, controller.record_call_count);
@@ -223,7 +223,7 @@ test "should clear immediately, start recording from the next ticked frame and s
     try testing.expectEqual(0, controller.record_call_count);
     try testing.expectEqual(0, controller.pause_call_count);
 
-    tai.play(&.initial);
+    _ = try tai.play(&.initial);
 
     coordinator.beforeProcessFrame(&tai, &controller, true);
     coordinator.afterProcessFrame(&tai, &controller, true);
@@ -260,7 +260,7 @@ test "should not start recording on frames that did not tick" {
     try tai.sequence.append(tai.allocator, .{});
     var controller = MockController{ .mode = .pause };
 
-    tai.play(&.initial);
+    _ = try tai.play(&.initial);
 
     coordinator.beforeProcessFrame(&tai, &controller, true);
     coordinator.afterProcessFrame(&tai, &controller, true);
@@ -291,7 +291,7 @@ test "should not react to tai starting to play on a frame that did not tick" {
     try tai.sequence.append(tai.allocator, .{});
     var controller = MockController{ .mode = .pause };
 
-    tai.play(&.initial);
+    _ = try tai.play(&.initial);
 
     coordinator.beforeProcessFrame(&tai, &controller, false);
     coordinator.afterProcessFrame(&tai, &controller, false);
@@ -316,7 +316,7 @@ test "should not start recording when tai stops before the next ticked frame" {
     try tai.sequence.append(tai.allocator, .{});
     var controller = MockController{ .mode = .pause };
 
-    tai.play(&.initial);
+    _ = try tai.play(&.initial);
 
     coordinator.beforeProcessFrame(&tai, &controller, true);
     coordinator.afterProcessFrame(&tai, &controller, true);
@@ -343,7 +343,7 @@ test "should not stop recording when controller is not in record mode" {
     try tai.sequence.append(tai.allocator, .{});
     var controller = MockController{ .mode = .pause };
 
-    tai.play(&.initial);
+    _ = try tai.play(&.initial);
 
     coordinator.beforeProcessFrame(&tai, &controller, true);
     coordinator.afterProcessFrame(&tai, &controller, true);

@@ -10,6 +10,7 @@ pub const ToolAssistedInput = struct {
     sequence: Sequence,
     mode: Mode,
     play_config: PlayConfig,
+    recent_operations: core.RecentOperations(max_recent_operations),
 
     const Self = @This();
     pub const Sequence = std.ArrayList(SequenceItem);
@@ -22,9 +23,21 @@ pub const ToolAssistedInput = struct {
         play: Play,
 
         pub const Play = struct {
+            operation_id: core.OperationId,
             current_index: usize,
-            restore_slot: ?core.SaveStateSlot,
+            restore: Restore,
             is_fast_simulation_requested: bool,
+
+            pub const Restore = union(enum) {
+                none,
+                pending: core.SaveStateSlot,
+                requested: Requested,
+
+                pub const Requested = struct {
+                    slot: core.SaveStateSlot,
+                    operation_id: core.OperationId,
+                };
+            };
         };
     };
     pub const PlayConfig = struct {
@@ -47,8 +60,11 @@ pub const ToolAssistedInput = struct {
             .sequence = .empty,
             .mode = .idle,
             .play_config = .{},
+            .recent_operations = .{},
         };
     }
+
+    pub const max_recent_operations = 8;
 
     pub fn deinit(self: *Self) void {
         self.sequence.deinit(self.allocator);
@@ -65,10 +81,14 @@ pub const ToolAssistedInput = struct {
         if (!isAllowed(source_maybe, is_online)) {
             if (self.mode == .play) {
                 std.log.info("Stopped playing tool assisted inputs because they are not allowed here.", .{});
+                self.endPlaying(
+                    error.NotAllowed,
+                    "Tool assisted input is only allowed in practice mode, offline matches and replay playback.",
+                    .{},
+                );
             }
             input_override.player_1 = null;
             input_override.player_2 = null;
-            self.mode = .idle;
             return;
         }
         switch (self.mode) {
@@ -77,6 +97,11 @@ pub const ToolAssistedInput = struct {
                 input_override.player_2 = null;
             },
             .play => |*mode| {
+                if (!self.checkRestore(mode, save_states)) {
+                    input_override.player_1 = null;
+                    input_override.player_2 = null;
+                    return;
+                }
                 const config = &self.play_config;
                 const end_index = self.getEndIndex(selection);
                 if (mode.current_index >= end_index) {
@@ -84,6 +109,7 @@ pub const ToolAssistedInput = struct {
                         mode.current_index = self.getStartIndex(selection);
                     } else {
                         std.log.info("Finished playing tool assisted inputs.", .{});
+                        self.recent_operations.finish(mode.operation_id, .succeeded);
                         self.mode = .idle;
                         input_override.player_1 = null;
                         input_override.player_2 = null;
@@ -109,23 +135,26 @@ pub const ToolAssistedInput = struct {
                     },
                     false => null,
                 };
-                if (mode.restore_slot) |slot| {
-                    if (save_states.states.get(slot) != null) {
+                switch (mode.restore) {
+                    .none, .requested => {},
+                    .pending => |slot| {
                         std.log.info("Requesting the restore of {s} before the first input.", .{slot.getName()});
-                        _ = save_states.request(.{ .slot = slot, .action = .restore });
-                    } else {
-                        std.log.info("Not restoring {s} before the first input because it is empty.", .{slot.getName()});
-                    }
-                    mode.restore_slot = null;
+                        const operation_id = save_states.request(.{ .slot = slot, .action = .restore });
+                        mode.restore = .{ .requested = .{ .slot = slot, .operation_id = operation_id } };
+                    },
                 }
                 mode.current_index += 1;
             },
         }
     }
 
-    pub fn play(self: *Self, selection: *const core.TaiEditor.Selection) void {
+    pub fn play(self: *Self, selection: *const core.TaiEditor.Selection) !core.OperationId {
         if (self.sequence.items.len == 0) {
-            return;
+            sdk.misc.error_context.new("There are no inputs to play.", .{});
+            return error.EmptySequence;
+        }
+        if (self.mode == .play) {
+            self.endPlaying(error.Replaced, "Playing was replaced by a new play.", .{});
         }
         const config = &self.play_config;
         std.log.info(
@@ -140,18 +169,25 @@ pub const ToolAssistedInput = struct {
                 if (config.restore_slot) |slot| slot.getName() else "none",
             },
         );
+        const operation_id = self.recent_operations.start();
         self.mode = .{ .play = .{
+            .operation_id = operation_id,
             .current_index = self.getStartIndex(selection),
-            .restore_slot = config.restore_slot,
+            .restore = if (config.restore_slot) |slot| .{ .pending = slot } else .none,
             .is_fast_simulation_requested = config.fast_simulation,
         } };
+        return operation_id;
     }
 
     pub fn stop(self: *Self) void {
         if (self.mode == .play) {
             std.log.info("Stopped playing tool assisted inputs.", .{});
+            self.endPlaying(error.Canceled, "Playing was stopped.", .{});
         }
-        self.mode = .idle;
+    }
+
+    pub fn getOperationStatus(self: *const Self, id: core.OperationId) core.OperationStatus {
+        return self.recent_operations.getStatus(id);
     }
 
     pub fn takeFastSimulationRequest(self: *Self, selection: *const core.TaiEditor.Selection) ?usize {
@@ -171,6 +207,40 @@ pub const ToolAssistedInput = struct {
         if (save_states.states.get(slot) == null) {
             self.play_config.restore_slot = null;
         }
+    }
+
+    // Returns false and ends playing when the restore before the first input failed.
+    fn checkRestore(self: *Self, mode: *const Mode.Play, save_states: *const core.SaveStates(.{})) bool {
+        const requested = switch (mode.restore) {
+            .none, .pending => return true,
+            .requested => |requested| requested,
+        };
+        var failure: core.OperationFailure = switch (save_states.getOperationStatus(requested.operation_id)) {
+            .in_progress, .succeeded => return true,
+            .failed => |failure| failure.*,
+            .expired => block: {
+                var error_context = @TypeOf(sdk.misc.error_context){};
+                error_context.new("The outcome of the restore is no longer available.", .{});
+                break :block .{ .err = error.OperationExpired, .error_context = error_context };
+            },
+        };
+        std.log.info("Stopped playing tool assisted inputs because restoring {s} failed.", .{requested.slot.getName()});
+        failure.error_context.append("Failed to restore {t} before playing.", .{requested.slot});
+        self.recent_operations.finish(mode.operation_id, .{ .failed = failure });
+        self.mode = .idle;
+        return false;
+    }
+
+    // Uses its own error context, because ending is not caused by an error on this thread.
+    fn endPlaying(self: *Self, err: anyerror, comptime format: []const u8, args: anytype) void {
+        const mode = switch (self.mode) {
+            .idle => return,
+            .play => |*mode| mode,
+        };
+        var error_context = @TypeOf(sdk.misc.error_context){};
+        error_context.new(format, args);
+        self.recent_operations.finish(mode.operation_id, .{ .failed = .{ .err = err, .error_context = error_context } });
+        self.mode = .idle;
     }
 
     fn getStartIndex(self: *const Self, selection: *const core.TaiEditor.Selection) usize {
@@ -239,7 +309,7 @@ test "should override inputs with input sequence when put in play mode" {
         .player_2 = .{ .button_4 = true },
     });
 
-    input.play(&selection);
+    _ = try input.play(&selection);
 
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
@@ -279,22 +349,22 @@ test "should not override inputs when frame is captured from a disallowed source
         .player_2 = .{ .button_4 = true },
     });
 
-    input.play(&selection);
+    _ = try input.play(&selection);
     input.processFrame(&input_override, null, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
-    input.play(&selection);
+    _ = try input.play(&selection);
     input.processFrame(&input_override, .live_game, true, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
-    input.play(&selection);
+    _ = try input.play(&selection);
     input.processFrame(&input_override, .live_game, null, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
 
-    input.play(&selection);
+    _ = try input.play(&selection);
     input.processFrame(&input_override, .replay_loading, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
     try testing.expectEqual(null, input_override.player_2);
@@ -313,7 +383,7 @@ test "should override inputs in an offline live game" {
         .player_2 = .{ .button_2 = true },
     });
 
-    input.play(&selection);
+    _ = try input.play(&selection);
     input.processFrame(&input_override, .live_game, false, &save_states, &selection);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_2.?.current_input);
@@ -336,7 +406,7 @@ test "should stop overriding inputs when play mode is stopped" {
         .player_2 = .{ .button_4 = true },
     });
 
-    input.play(&selection);
+    _ = try input.play(&selection);
 
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
@@ -382,7 +452,7 @@ test "should override inputs with the rows of the selection when the range is th
     });
 
     input.play_config.range = .selection;
-    input.play(&selection);
+    _ = try input.play(&selection);
 
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
@@ -428,7 +498,7 @@ test "should override inputs only for enabled players when enable player values 
 
     input.play_config.enable_player_1 = true;
     input.play_config.enable_player_2 = false;
-    input.play(&selection);
+    _ = try input.play(&selection);
 
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
@@ -448,7 +518,7 @@ test "should override inputs only for enabled players when enable player values 
 
     input.play_config.enable_player_1 = false;
     input.play_config.enable_player_2 = true;
-    input.play(&selection);
+    _ = try input.play(&selection);
 
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
@@ -485,7 +555,7 @@ test "should repeat the input sequence until stopped when repeat is set to true"
     });
 
     input.play_config.repeat = true;
-    input.play(&selection);
+    _ = try input.play(&selection);
 
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expect(input_override.player_1 != null);
@@ -529,7 +599,7 @@ test "should request restoring the restore slot together with the first input wh
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_2 = true } });
 
     input.play_config.restore_slot = .slot_3;
-    input.play(&selection);
+    _ = try input.play(&selection);
     try testing.expectEqual(null, save_states.getPendingRequest());
 
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
@@ -539,7 +609,9 @@ test "should request restoring the restore slot together with the first input wh
         save_states.getPendingRequest(),
     );
 
-    save_states.cancelRequest();
+    // Simulates the game restoring the save state, because the game's snapshots are not available in tests.
+    save_states.pending = null;
+    save_states.recent_operations.finish(0, .succeeded);
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(null, save_states.getPendingRequest());
@@ -558,7 +630,7 @@ test "should request restoring the restore slot only once when repeating" {
 
     input.play_config.restore_slot = .slot_1;
     input.play_config.repeat = true;
-    input.play(&selection);
+    _ = try input.play(&selection);
 
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(
@@ -566,28 +638,51 @@ test "should request restoring the restore slot only once when repeating" {
         save_states.getPendingRequest(),
     );
 
-    save_states.cancelRequest();
+    // Simulates the game restoring the save state, because the game's snapshots are not available in tests.
+    save_states.pending = null;
+    save_states.recent_operations.finish(0, .succeeded);
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(null, save_states.getPendingRequest());
 }
 
-test "should not request restoring the restore slot when it is empty" {
+test "should stop playing with the failure of the restore when restoring the restore slot fails" {
     var input_override = game.InputOverride{};
     var input = ToolAssistedInput.init(testing.allocator);
     defer input.deinit();
     var save_states = core.SaveStates(.{}).init(testing.allocator);
     defer save_states.deinit();
     const selection = core.TaiEditor.Selection.initial;
+    const battle_generation: u64 = 0;
+    const game_memory = game.Memory(.t8).testingInit(.{ .battle_generation = &battle_generation });
 
     try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_2 = true } });
 
     input.play_config.restore_slot = .slot_7;
-    input.play(&selection);
+    const id = try input.play(&selection);
 
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
-    try testing.expectEqual(null, save_states.getPendingRequest());
+    _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
+    try testing.expectEqual(null, input_override.player_1);
+    try testing.expect(input.mode == .idle);
+
+    const failure = switch (input.getOperationStatus(id)) {
+        .failed => |failure| failure,
+        else => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(error.EmptySlot, failure.err);
+    const message = try testing.allocator.print("{f}", .{failure.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        \\1) Failed to restore slot_7 before playing.
+        \\2) Failed to restore the state from slot_7.
+        \\3) Save state slot_7 is empty.
+        \\
+    , message);
+    sdk.misc.error_context.clear();
 }
 
 test "should request fast simulation until the frame after the last input only once when playing with fast simulation" {
@@ -609,18 +704,18 @@ test "should request fast simulation until the frame after the last input only o
     try testing.expectEqual(null, input.takeFastSimulationRequest(&selection));
 
     input.play_config.fast_simulation = false;
-    input.play(&selection);
+    _ = try input.play(&selection);
     try testing.expectEqual(null, input.takeFastSimulationRequest(&selection));
     input.stop();
 
     input.play_config.fast_simulation = true;
     input.play_config.range = .selection;
-    input.play(&selection);
+    _ = try input.play(&selection);
     try testing.expectEqual(3, input.takeFastSimulationRequest(&selection));
     try testing.expectEqual(null, input.takeFastSimulationRequest(&selection));
     input.stop();
 
-    input.play(&selection);
+    _ = try input.play(&selection);
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(2, input.takeFastSimulationRequest(&selection));
 }
@@ -644,7 +739,7 @@ test "should override inputs only for the players of the selection when the rang
     input.play_config.enable_player_1 = true;
     input.play_config.enable_player_2 = false;
     input.play_config.range = .selection;
-    input.play(&selection);
+    _ = try input.play(&selection);
 
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(null, input_override.player_1);
@@ -668,7 +763,7 @@ test "should follow changes of the selection while playing when the range is the
 
     input.play_config.range = .selection;
     input.play_config.repeat = true;
-    input.play(&selection);
+    _ = try input.play(&selection);
 
     input.processFrame(&input_override, .practice, false, &save_states, &selection);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
@@ -701,4 +796,86 @@ test "clearRestoreSlotWhenEmpty should clear the restore slot only when its save
     save_states.clearSlot(.slot_9);
     input.clearRestoreSlotWhenEmpty(&save_states);
     try testing.expectEqual(null, input.play_config.restore_slot);
+}
+
+test "play should fail without playing when the sequence is empty" {
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    defer sdk.misc.error_context.clear();
+
+    try testing.expectError(error.EmptySequence, input.play(&.initial));
+    try testing.expect(input.mode == .idle);
+    const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings("1) There are no inputs to play.\n", message);
+}
+
+test "getOperationStatus should return in progress while playing and succeeded after the last input" {
+    var input_override = game.InputOverride{};
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
+
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
+    const id = try input.play(&selection);
+    try testing.expectEqual(.in_progress, input.getOperationStatus(id));
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
+    try testing.expectEqual(.in_progress, input.getOperationStatus(id));
+    input.processFrame(&input_override, .practice, false, &save_states, &selection);
+    try testing.expectEqual(.succeeded, input.getOperationStatus(id));
+}
+
+test "getOperationStatus should return canceled when stopped and replaced when played again" {
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
+
+    const stopped_id = try input.play(&.initial);
+    input.stop();
+    const stopped_failure = switch (input.getOperationStatus(stopped_id)) {
+        .failed => |failure| failure,
+        else => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(error.Canceled, stopped_failure.err);
+    const stopped_message = try testing.allocator.print("{f}", .{stopped_failure.error_context});
+    defer testing.allocator.free(stopped_message);
+    try testing.expectEqualStrings("1) Playing was stopped.\n", stopped_message);
+
+    const replaced_id = try input.play(&.initial);
+    const replacing_id = try input.play(&.initial);
+    const replaced_failure = switch (input.getOperationStatus(replaced_id)) {
+        .failed => |failure| failure,
+        else => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(error.Replaced, replaced_failure.err);
+    const replaced_message = try testing.allocator.print("{f}", .{replaced_failure.error_context});
+    defer testing.allocator.free(replaced_message);
+    try testing.expectEqualStrings("1) Playing was replaced by a new play.\n", replaced_message);
+    try testing.expectEqual(.in_progress, input.getOperationStatus(replacing_id));
+}
+
+test "getOperationStatus should return not allowed when playing stops because it is not allowed" {
+    var input_override = game.InputOverride{};
+    var input = ToolAssistedInput.init(testing.allocator);
+    defer input.deinit();
+    var save_states = core.SaveStates(.{}).init(testing.allocator);
+    defer save_states.deinit();
+    const selection = core.TaiEditor.Selection.initial;
+
+    try input.sequence.append(input.allocator, .{ .player_1 = .{ .button_1 = true } });
+    const id = try input.play(&selection);
+    input.processFrame(&input_override, .live_game, true, &save_states, &selection);
+    const failure = switch (input.getOperationStatus(id)) {
+        .failed => |failure| failure,
+        else => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(error.NotAllowed, failure.err);
+    const message = try testing.allocator.print("{f}", .{failure.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        "1) Tool assisted input is only allowed in practice mode, offline matches and replay playback.\n",
+        message,
+    );
 }
