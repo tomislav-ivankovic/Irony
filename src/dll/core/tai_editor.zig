@@ -404,6 +404,72 @@ pub const TaiEditor = struct {
         }
     }
 
+    pub fn pasteRows(
+        self: *Self,
+        mode: enum { insert, replace_selection },
+        rows: []const core.ToolAssistedInput.SequenceItem,
+        sequence_len: usize,
+    ) !void {
+        const start = self.selection.getMinIndex();
+        if (start > sequence_len) {
+            sdk.misc.error_context.new(
+                "Selection starts at {} which is after the end of the sequence with {} rows.",
+                .{ start, sequence_len },
+            );
+            return error.IndexOutOfBounds;
+        }
+        const delete_count = switch (mode) {
+            .insert => 0,
+            .replace_selection => @min(self.selection.getMaxIndex() + 1, sequence_len) - start,
+        };
+        var number_of_changes_added: usize = 0;
+        errdefer for (0..number_of_changes_added) |_| {
+            self.removeLastUncommittedChange();
+        };
+        const number_of_kept_rows = @min(delete_count, rows.len);
+        for (rows[0..number_of_kept_rows], start..) |*row, index| {
+            for ([_]model.PlayerId{ .player_1, .player_2 }) |player_id| {
+                const change = Change{ .set_value = .{
+                    .player_id = player_id,
+                    .index = index,
+                    .old_value = .{},
+                    .new_value = switch (player_id) {
+                        .player_1 => row.player_1,
+                        .player_2 => row.player_2,
+                    },
+                } };
+                self.addUncommittedChange(&change) catch |err| {
+                    sdk.misc.error_context.append("Failed to add set value uncommitted change for index: {}", .{index});
+                    return err;
+                };
+                number_of_changes_added += 1;
+            }
+        }
+        var delete_index = start + delete_count;
+        while (delete_index > start + number_of_kept_rows) {
+            delete_index -= 1;
+            const change = Change{ .delete_row = .{ .index = delete_index, .old_values = .{} } };
+            self.addUncommittedChange(&change) catch |err| {
+                sdk.misc.error_context.append("Failed to add delete uncommitted change for index: {}", .{delete_index});
+                return err;
+            };
+            number_of_changes_added += 1;
+        }
+        for (rows[number_of_kept_rows..], start + number_of_kept_rows..) |*row, index| {
+            const change = Change{ .insert_row = .{ .index = index, .new_values = row.* } };
+            self.addUncommittedChange(&change) catch |err| {
+                sdk.misc.error_context.append("Failed to add insert uncommitted change for index: {}", .{index});
+                return err;
+            };
+            number_of_changes_added += 1;
+        }
+        const selection = Selection{
+            .start = .{ .index = start, .player_id = .player_1 },
+            .end = .{ .index = start + (rows.len -| 1), .player_id = .player_2 },
+        };
+        self.selection = selection.clampIndices(sequence_len - delete_count + rows.len);
+    }
+
     pub fn commit(self: *Self, tai: *core.ToolAssistedInput) !void {
         if (self.uncommitted.items.len == 0) {
             return;
@@ -1755,6 +1821,161 @@ test "paste should change the selection controlled part of sequence to match the
         .{ .player_1 = .{ .button_3 = true }, .player_2 = .{ .button_1 = true } },
         .{ .player_1 = .{}, .player_2 = .{ .button_3 = true } },
     }, tai.sequence.items);
+}
+
+test "pasteRows should insert the rows or replace the selected rows with them and select them" {
+    const Item = core.ToolAssistedInput.SequenceItem;
+    var editor = TaiEditor.init(testing.allocator);
+    defer editor.deinit();
+    var tai = core.ToolAssistedInput.init(testing.allocator);
+    defer tai.deinit();
+
+    try editor.pasteRows(.insert, &.{
+        .{ .player_1 = .{ .up = true }, .player_2 = .{ .button_1 = true } },
+        .{ .player_1 = .{ .down = true }, .player_2 = .{ .button_2 = true } },
+        .{ .player_1 = .{ .forward = true }, .player_2 = .{ .button_3 = true } },
+        .{ .player_1 = .{ .back = true }, .player_2 = .{ .button_4 = true } },
+    }, tai.sequence.items.len);
+    try editor.commit(&tai);
+    try testing.expectEqualSlices(Item, &.{
+        .{ .player_1 = .{ .up = true }, .player_2 = .{ .button_1 = true } },
+        .{ .player_1 = .{ .down = true }, .player_2 = .{ .button_2 = true } },
+        .{ .player_1 = .{ .forward = true }, .player_2 = .{ .button_3 = true } },
+        .{ .player_1 = .{ .back = true }, .player_2 = .{ .button_4 = true } },
+    }, tai.sequence.items);
+    try testing.expectEqual(TaiEditor.Selection{
+        .start = .{ .index = 0, .player_id = .player_1 },
+        .end = .{ .index = 3, .player_id = .player_2 },
+    }, editor.selection);
+
+    editor.selection = .{
+        .start = .{ .index = 1, .player_id = .player_1 },
+        .end = .{ .index = 2, .player_id = .player_2 },
+    };
+    try editor.pasteRows(.replace_selection, &.{
+        .{ .player_1 = .{ .heat = true } },
+        .{ .player_1 = .{ .rage = true } },
+        .{ .player_1 = .{ .special_style = true } },
+    }, tai.sequence.items.len);
+    try editor.commit(&tai);
+    try testing.expectEqualSlices(Item, &.{
+        .{ .player_1 = .{ .up = true }, .player_2 = .{ .button_1 = true } },
+        .{ .player_1 = .{ .heat = true } },
+        .{ .player_1 = .{ .rage = true } },
+        .{ .player_1 = .{ .special_style = true } },
+        .{ .player_1 = .{ .back = true }, .player_2 = .{ .button_4 = true } },
+    }, tai.sequence.items);
+    try testing.expectEqual(TaiEditor.Selection{
+        .start = .{ .index = 1, .player_id = .player_1 },
+        .end = .{ .index = 3, .player_id = .player_2 },
+    }, editor.selection);
+
+    try editor.undo(&tai);
+    try testing.expectEqualSlices(Item, &.{
+        .{ .player_1 = .{ .up = true }, .player_2 = .{ .button_1 = true } },
+        .{ .player_1 = .{ .down = true }, .player_2 = .{ .button_2 = true } },
+        .{ .player_1 = .{ .forward = true }, .player_2 = .{ .button_3 = true } },
+        .{ .player_1 = .{ .back = true }, .player_2 = .{ .button_4 = true } },
+    }, tai.sequence.items);
+    try testing.expectEqual(TaiEditor.Selection{
+        .start = .{ .index = 1, .player_id = .player_1 },
+        .end = .{ .index = 2, .player_id = .player_2 },
+    }, editor.selection);
+
+    try editor.redo(&tai);
+    try testing.expectEqual(5, tai.sequence.items.len);
+    try testing.expectEqual(TaiEditor.Selection{
+        .start = .{ .index = 1, .player_id = .player_1 },
+        .end = .{ .index = 3, .player_id = .player_2 },
+    }, editor.selection);
+
+    editor.selection = .{
+        .start = .{ .index = 1, .player_id = .player_1 },
+        .end = .{ .index = 1, .player_id = .player_2 },
+    };
+    try editor.pasteRows(.insert, &.{.{ .player_2 = .{ .button_1 = true } }}, tai.sequence.items.len);
+    try editor.commit(&tai);
+    try testing.expectEqualSlices(Item, &.{
+        .{ .player_1 = .{ .up = true }, .player_2 = .{ .button_1 = true } },
+        .{ .player_2 = .{ .button_1 = true } },
+        .{ .player_1 = .{ .heat = true } },
+        .{ .player_1 = .{ .rage = true } },
+        .{ .player_1 = .{ .special_style = true } },
+        .{ .player_1 = .{ .back = true }, .player_2 = .{ .button_4 = true } },
+    }, tai.sequence.items);
+    try testing.expectEqual(TaiEditor.Selection{
+        .start = .{ .index = 1, .player_id = .player_1 },
+        .end = .{ .index = 1, .player_id = .player_2 },
+    }, editor.selection);
+
+    editor.selection = .{
+        .start = .{ .index = 1, .player_id = .player_1 },
+        .end = .{ .index = 2, .player_id = .player_2 },
+    };
+    try editor.pasteRows(.replace_selection, &.{}, tai.sequence.items.len);
+    try editor.commit(&tai);
+    try testing.expectEqualSlices(Item, &.{
+        .{ .player_1 = .{ .up = true }, .player_2 = .{ .button_1 = true } },
+        .{ .player_1 = .{ .rage = true } },
+        .{ .player_1 = .{ .special_style = true } },
+        .{ .player_1 = .{ .back = true }, .player_2 = .{ .button_4 = true } },
+    }, tai.sequence.items);
+    try testing.expectEqual(TaiEditor.Selection{
+        .start = .{ .index = 1, .player_id = .player_1 },
+        .end = .{ .index = 1, .player_id = .player_2 },
+    }, editor.selection);
+
+    editor.selection = .{
+        .start = .{ .index = 3, .player_id = .player_1 },
+        .end = .{ .index = 4, .player_id = .player_2 },
+    };
+    try editor.pasteRows(.replace_selection, &.{
+        .{ .player_2 = .{ .button_2 = true } },
+        .{ .player_2 = .{ .button_3 = true } },
+    }, tai.sequence.items.len);
+    try editor.commit(&tai);
+    const sequence_after_last_change = [_]Item{
+        .{ .player_1 = .{ .up = true }, .player_2 = .{ .button_1 = true } },
+        .{ .player_1 = .{ .rage = true } },
+        .{ .player_1 = .{ .special_style = true } },
+        .{ .player_2 = .{ .button_2 = true } },
+        .{ .player_2 = .{ .button_3 = true } },
+    };
+    try testing.expectEqualSlices(Item, &sequence_after_last_change, tai.sequence.items);
+
+    editor.selection = .{
+        .start = .{ .index = 0, .player_id = .player_1 },
+        .end = .{ .index = 4, .player_id = .player_2 },
+    };
+    try editor.pasteRows(.replace_selection, &sequence_after_last_change, tai.sequence.items.len);
+    try editor.commit(&tai);
+    try editor.undo(&tai);
+    try testing.expectEqualSlices(Item, &.{
+        .{ .player_1 = .{ .up = true }, .player_2 = .{ .button_1 = true } },
+        .{ .player_1 = .{ .rage = true } },
+        .{ .player_1 = .{ .special_style = true } },
+        .{ .player_1 = .{ .back = true }, .player_2 = .{ .button_4 = true } },
+    }, tai.sequence.items);
+}
+
+test "pasteRows should fail without changes when the selection starts after the end of the sequence" {
+    var editor = TaiEditor.init(testing.allocator);
+    defer editor.deinit();
+    var tai = core.ToolAssistedInput.init(testing.allocator);
+    defer tai.deinit();
+    try tai.sequence.appendSlice(testing.allocator, &.{ .{}, .{} });
+    defer sdk.misc.error_context.clear();
+
+    editor.selection = .{
+        .start = .{ .index = 3, .player_id = .player_1 },
+        .end = .{ .index = 3, .player_id = .player_2 },
+    };
+    try testing.expectError(error.IndexOutOfBounds, editor.pasteRows(.insert, &.{.{}}, tai.sequence.items.len));
+    const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings("1) Selection starts at 3 which is after the end of the sequence with 2 rows.\n", message);
+    try editor.commit(&tai);
+    try testing.expectEqual(false, editor.canUndo());
 }
 
 test "clear should remove all rows, pending changes, undo and redo history and reset selection" {
