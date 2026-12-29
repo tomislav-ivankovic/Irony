@@ -777,7 +777,7 @@ const Change = union(enum) {
         }
 
         fn swapPlayer1(change_detected: *bool, item_1: *SequenceItem, item_2: *SequenceItem) void {
-            if (item_1.player_1.equalsIgnoringLeftRight(item_2.player_1)) {
+            if (item_1.player_1 == item_2.player_1) {
                 return;
             }
             std.mem.swap(model.Input, &item_1.player_1, &item_2.player_1);
@@ -785,7 +785,7 @@ const Change = union(enum) {
         }
 
         fn swapPlayer2(change_detected: *bool, item_1: *SequenceItem, item_2: *SequenceItem) void {
-            if (item_1.player_2.equalsIgnoringLeftRight(item_2.player_2)) {
+            if (item_1.player_2 == item_2.player_2) {
                 return;
             }
             std.mem.swap(model.Input, &item_1.player_2, &item_2.player_2);
@@ -793,8 +793,8 @@ const Change = union(enum) {
         }
 
         fn swapBoth(change_detected: *bool, item_1: *SequenceItem, item_2: *SequenceItem) void {
-            const p1_equals = item_1.player_1.equalsIgnoringLeftRight(item_2.player_1);
-            const p2_equals = item_1.player_2.equalsIgnoringLeftRight(item_2.player_2);
+            const p1_equals = item_1.player_1 == item_2.player_1;
+            const p2_equals = item_1.player_2 == item_2.player_2;
             if (p1_equals and p2_equals) {
                 return;
             }
@@ -821,7 +821,7 @@ const Change = union(enum) {
             }
             var change_detected = false;
             for (tai.sequence.items[start..end]) |*item| {
-                if (item.player_1.equalsIgnoringLeftRight(item.player_2)) {
+                if (item.player_1 == item.player_2) {
                     continue;
                 }
                 std.mem.swap(model.Input, &item.player_1, &item.player_2);
@@ -850,7 +850,7 @@ const Change = union(enum) {
                 .player_1 => &item.player_1,
                 .player_2 => &item.player_2,
             };
-            if (!value.equalsIgnoringLeftRight(self.new_value)) {
+            if (value.* != self.new_value) {
                 self.old_value = value.*;
                 value.* = self.new_value;
                 return true;

@@ -339,8 +339,8 @@ test "should override inputs with part of sequence when start index and length a
         .player_2 = .{ .down = true },
     });
     try input.sequence.append(input.allocator, .{
-        .player_1 = .{ .left = true },
-        .player_2 = .{ .right = true },
+        .player_1 = .{ .forward = true },
+        .player_2 = .{ .back = true },
     });
 
     input.play_config.start_index = 1;

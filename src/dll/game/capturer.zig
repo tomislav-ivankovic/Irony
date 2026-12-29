@@ -643,8 +643,6 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                 },
                 .up = input.up,
                 .down = input.down,
-                .left = input.left,
-                .right = input.right,
                 .button_1 = input.button_1,
                 .button_2 = input.button_2,
                 .button_3 = input.button_3,
@@ -658,8 +656,7 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
             };
         }
 
-        fn captureInputFromGameLogic(player: *const GamePlayer) ?model.Input {
-            const input_side: game.InputSide = player.input_side;
+        fn captureInputFromGameLogic(player: *const GamePlayer) model.Input {
             const directional_input: game.DirectionalInput.Direction = player.directional_input.down;
             const attack_input: game.AttackInput(game_id).Buttons = player.attack_input.down;
             return .{
@@ -679,28 +676,6 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
                     .down_back, .down, .down_forward => true,
                     else => false,
                 },
-                .left = switch (input_side) {
-                    .left => switch (directional_input) {
-                        .down_back, .back, .up_back => true,
-                        else => false,
-                    },
-                    .right => switch (directional_input) {
-                        .down_forward, .forward, .up_forward => true,
-                        else => false,
-                    },
-                    _ => return null,
-                },
-                .right = switch (input_side) {
-                    .right => switch (directional_input) {
-                        .down_back, .back, .up_back => true,
-                        else => false,
-                    },
-                    .left => switch (directional_input) {
-                        .down_forward, .forward, .up_forward => true,
-                        else => false,
-                    },
-                    _ => return null,
-                },
                 .button_1 = attack_input.button_1,
                 .button_2 = attack_input.button_2,
                 .button_3 = attack_input.button_3,
@@ -719,14 +694,12 @@ pub fn Capturer(comptime game_id: build_info.Game) type {
 
         fn captureCombinedInput(player: *const GamePlayer) ?model.Input {
             const input_1 = captureInputFromDevice(player) orelse return null;
-            const input_2 = captureInputFromGameLogic(player) orelse return null;
+            const input_2 = captureInputFromGameLogic(player);
             return .{
                 .forward = input_1.forward or input_2.forward,
                 .back = input_1.back or input_2.back,
                 .up = input_1.up or input_2.up,
                 .down = input_1.down or input_2.down,
-                .left = input_1.left or input_2.left,
-                .right = input_1.right or input_2.right,
                 .button_1 = input_1.button_1 or input_2.button_1,
                 .button_2 = input_1.button_2 or input_2.button_2,
                 .button_3 = input_1.button_3 or input_2.button_3,
@@ -3099,8 +3072,6 @@ test "should capture input and effective input correctly in T7" {
         .back = false,
         .up = false,
         .down = true,
-        .left = false,
-        .right = true,
         .button_1 = false,
         .button_2 = true,
         .button_3 = false,
@@ -3114,8 +3085,6 @@ test "should capture input and effective input correctly in T7" {
         .back = true,
         .up = false,
         .down = true,
-        .left = false,
-        .right = true,
         .button_1 = true,
         .button_2 = false,
         .button_3 = true,
@@ -3171,8 +3140,6 @@ test "should capture input and effective input correctly in T8" {
         .back = true,
         .up = false,
         .down = true,
-        .left = false,
-        .right = true,
         .button_1 = false,
         .button_2 = true,
         .button_3 = false,
@@ -3186,8 +3153,6 @@ test "should capture input and effective input correctly in T8" {
         .back = true,
         .up = false,
         .down = true,
-        .left = true,
-        .right = false,
         .button_1 = true,
         .button_2 = false,
         .button_3 = true,
@@ -3251,55 +3216,6 @@ test "should capture forward/back input correctly depending on the input side" {
     try testing.expectEqual(true, frame_4.getPlayerById(.player_2).input.?.back);
 }
 
-test "should capture left/right input correctly depending on the input side" {
-    const gm = game.Memory(.t8).testingInit;
-    var capturer = Capturer(.t8){};
-
-    const frame_1 = capturer.captureFrame(&gm(.{
-        .player_1 = &.{ .directional_input = .{ .down = .back }, .input_side = .left, .in_special_style = .false },
-        .player_2 = &.{ .directional_input = .{ .down = .back }, .input_side = .right, .in_special_style = .false },
-    }));
-    try testing.expect(frame_1.getPlayerById(.player_1).input != null);
-    try testing.expect(frame_1.getPlayerById(.player_2).input != null);
-    try testing.expectEqual(true, frame_1.getPlayerById(.player_1).input.?.left);
-    try testing.expectEqual(false, frame_1.getPlayerById(.player_1).input.?.right);
-    try testing.expectEqual(false, frame_1.getPlayerById(.player_2).input.?.left);
-    try testing.expectEqual(true, frame_1.getPlayerById(.player_2).input.?.right);
-
-    const frame_2 = capturer.captureFrame(&gm(.{
-        .player_1 = &.{ .directional_input = .{ .down = .forward }, .input_side = .left, .in_special_style = .false },
-        .player_2 = &.{ .directional_input = .{ .down = .forward }, .input_side = .right, .in_special_style = .false },
-    }));
-    try testing.expect(frame_2.getPlayerById(.player_1).input != null);
-    try testing.expect(frame_2.getPlayerById(.player_2).input != null);
-    try testing.expectEqual(false, frame_2.getPlayerById(.player_1).input.?.left);
-    try testing.expectEqual(true, frame_2.getPlayerById(.player_1).input.?.right);
-    try testing.expectEqual(true, frame_2.getPlayerById(.player_2).input.?.left);
-    try testing.expectEqual(false, frame_2.getPlayerById(.player_2).input.?.right);
-
-    const frame_3 = capturer.captureFrame(&gm(.{
-        .player_1 = &.{ .directional_input = .{ .down = .back }, .input_side = .right, .in_special_style = .false },
-        .player_2 = &.{ .directional_input = .{ .down = .back }, .input_side = .left, .in_special_style = .false },
-    }));
-    try testing.expect(frame_3.getPlayerById(.player_1).input != null);
-    try testing.expect(frame_3.getPlayerById(.player_2).input != null);
-    try testing.expectEqual(false, frame_3.getPlayerById(.player_1).input.?.left);
-    try testing.expectEqual(true, frame_3.getPlayerById(.player_1).input.?.right);
-    try testing.expectEqual(true, frame_3.getPlayerById(.player_2).input.?.left);
-    try testing.expectEqual(false, frame_3.getPlayerById(.player_2).input.?.right);
-
-    const frame_4 = capturer.captureFrame(&gm(.{
-        .player_1 = &.{ .directional_input = .{ .down = .forward }, .input_side = .right, .in_special_style = .false },
-        .player_2 = &.{ .directional_input = .{ .down = .forward }, .input_side = .left, .in_special_style = .false },
-    }));
-    try testing.expect(frame_4.getPlayerById(.player_1).input != null);
-    try testing.expect(frame_4.getPlayerById(.player_2).input != null);
-    try testing.expectEqual(true, frame_4.getPlayerById(.player_1).input.?.left);
-    try testing.expectEqual(false, frame_4.getPlayerById(.player_1).input.?.right);
-    try testing.expectEqual(false, frame_4.getPlayerById(.player_2).input.?.left);
-    try testing.expectEqual(true, frame_4.getPlayerById(.player_2).input.?.right);
-}
-
 test "should capture input and effective input from correct sources when in special style and in T8" {
     const gm = game.Memory(.t8).testingInit;
     var capturer = Capturer(.t8){};
@@ -3338,8 +3254,6 @@ test "should capture input and effective input from correct sources when in spec
         .back = false,
         .up = false,
         .down = true,
-        .left = false,
-        .right = true,
         .button_1 = false,
         .button_2 = true,
         .button_3 = false,
@@ -3353,8 +3267,6 @@ test "should capture input and effective input from correct sources when in spec
         .back = true,
         .up = true,
         .down = false,
-        .left = true,
-        .right = false,
         .button_1 = true,
         .button_2 = false,
         .button_3 = true,

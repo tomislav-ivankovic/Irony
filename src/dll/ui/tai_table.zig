@@ -484,7 +484,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             };
             if (frame_maybe) |frame| {
                 const recording_input: model.Input = frame.getPlayerById(player_id).input orelse .{};
-                if (table_input.equalsIgnoringLeftRight(recording_input)) {
+                if (table_input == recording_input) {
                     imgui.igText("%s", table_text.ptr);
                 } else {
                     var recording_buffer: [32]u8 = undefined;
