@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
 const game = @import("../game/root.zig");
@@ -521,16 +522,28 @@ pub const Controller = struct {
                     self.recording = recording;
                     self.file_path = state.file_path;
                     self.contains_unsaved_changes = false;
+                    std.log.info("Recording loaded.", .{});
+                    sdk.ui.toasts.send(.success, null, "Recording loaded successfully.", .{});
                     self.recent_operations.finish(state.operation_id, .succeeded);
                 },
-                .failure => |*failure| self.recent_operations.finish(state.operation_id, .{ .failed = failure.* }),
+                .failure => |*failure| {
+                    if (!builtin.is_test) {
+                        failure.error_context.logError(failure.err);
+                    }
+                    self.recent_operations.finish(state.operation_id, .{ .failed = failure.* });
+                },
             },
             .save => |*state| {
                 if (state.task.join().*) |*failure| {
+                    if (!builtin.is_test) {
+                        failure.error_context.logError(failure.err);
+                    }
                     self.recent_operations.finish(state.operation_id, .{ .failed = failure.* });
                 } else {
                     self.file_path = state.file_path;
                     self.contains_unsaved_changes = false;
+                    std.log.info("Recording saved.", .{});
+                    sdk.ui.toasts.send(.success, null, "Recording saved successfully.", .{});
                     self.recent_operations.finish(state.operation_id, .succeeded);
                 }
             },

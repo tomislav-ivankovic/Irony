@@ -131,17 +131,12 @@ pub fn FileMenu(comptime config: FileMenuConfig) type {
                 const status = controller.getOperationStatus(self.operation_id orelse unreachable);
                 switch (status) {
                     .in_progress => {},
-                    .succeeded => {
-                        std.log.info("Recording saved.", .{});
-                        sdk.ui.toasts.send(.success, null, "Recording saved successfully.", .{});
-                        switch (action) {
-                            .idle => unreachable,
-                            .new, .save, .save_as, .exit => progress = .finish,
-                            .open => progress = .open_dialog,
-                        }
+                    .succeeded => switch (action) {
+                        .idle => unreachable,
+                        .new, .save, .save_as, .exit => progress = .finish,
+                        .open => progress = .open_dialog,
                     },
                     .failed, .expired => {
-                        logFailedOperation(status, "saving");
                         action = .idle;
                         progress = .start;
                     },
@@ -182,13 +177,8 @@ pub fn FileMenu(comptime config: FileMenuConfig) type {
                 const status = controller.getOperationStatus(self.operation_id orelse unreachable);
                 switch (status) {
                     .in_progress => {},
-                    .succeeded => {
-                        std.log.info("Recording loaded.", .{});
-                        sdk.ui.toasts.send(.success, null, "Recording loaded successfully.", .{});
-                        progress = .finish;
-                    },
+                    .succeeded => progress = .finish,
                     .failed, .expired => {
-                        logFailedOperation(status, "loading");
                         action = .idle;
                         progress = .start;
                     },
@@ -649,20 +639,6 @@ const FileDialog = struct {
         return self.last_selected_path.asSlice();
     }
 };
-
-fn logFailedOperation(status: core.OperationStatus, comptime operation: []const u8) void {
-    if (builtin.is_test) {
-        return;
-    }
-    switch (status) {
-        .failed => |failure| failure.error_context.logError(failure.err),
-        .expired => {
-            sdk.misc.error_context.new("The outcome of " ++ operation ++ " the recording is no longer available.", .{});
-            sdk.misc.error_context.logError(error.OperationExpired);
-        },
-        .in_progress, .succeeded => unreachable,
-    }
-}
 
 const testing = std.testing;
 

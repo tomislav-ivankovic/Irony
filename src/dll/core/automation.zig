@@ -139,19 +139,8 @@ pub fn Automation(comptime config: AutomationConfig) type {
             controller: *config.Controller,
             operation_id: core.OperationId,
         ) void {
-            switch (controller.getOperationStatus(operation_id)) {
-                .in_progress => return,
-                .succeeded => {
-                    std.log.info("Recording saved.", .{});
-                    sdk.ui.toasts.send(.success, null, "Recording saved successfully.", .{});
-                },
-                .failed => |failure| if (!builtin.is_test) {
-                    failure.error_context.logError(failure.err);
-                },
-                .expired => if (!builtin.is_test) {
-                    sdk.misc.error_context.new("The outcome of saving the recording is no longer available.", .{});
-                    sdk.misc.error_context.logError(error.OperationExpired);
-                },
+            if (controller.getOperationStatus(operation_id) == .in_progress) {
+                return;
             }
             controller.stop();
             self.state = .idle;
