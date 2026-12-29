@@ -308,24 +308,10 @@ test "clearSaveState should empty the slot and cancel its pending request" {
 
 test "takeSnapshot should wait until the snapshot is taken and return the save states" {
     const Functions = struct {
-        fn take(context: *mcp.Context, is_done: *std.atomic.Value(bool)) anyerror!SaveStates {
-            defer is_done.store(true, .release);
-            return takeSnapshot(context, &.{ .slot = .slot_3 });
-        }
-    };
-    var testing_context = mcp.TestingContext.init(.{});
-    defer testing_context.deinit();
-    const save_states = &testing_context.core.save_states;
-    save_states.update(null, .practice, false);
-    var game_context = testing_context.getGameContext();
-    var context = testing_context.getContext();
-
-    var is_done = std.atomic.Value(bool).init(false);
-    var taking = try testing.io.concurrent(Functions.take, .{ &context, &is_done });
-    while (!is_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
         // Simulates the game taking the snapshot, because the game's snapshots are not available in tests.
-        if (save_states.getPendingRequest()) |request| {
+        fn finishSnapshot(_: void, testing_context: *mcp.TestingContext) !void {
+            const save_states = &testing_context.core.save_states;
+            const request = save_states.getPendingRequest() orelse return;
             try testing.expectEqual(core.SaveStateRequest{ .slot = .slot_3, .action = .take_snapshot }, request);
             save_states.pending = null;
             save_states.states.set(.slot_3, .{ .snapshot = .{
@@ -335,50 +321,40 @@ test "takeSnapshot should wait until the snapshot is taken and return the save s
             } });
             save_states.recent_operations.finish(0, .succeeded);
         }
-        std.Thread.yield() catch {};
-    }
-    const output = try taking.await(testing.io);
+    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    testing_context.core.save_states.update(null, .practice, false);
+
+    const taking = try testing_context.runOnServerThread(takeSnapshot, &.{ .slot = .slot_3 }, {}, Functions.finishSnapshot);
+    const output = try taking.result;
     try testing.expectEqual(.snapshot, output.slots.get(.slot_3));
     try testing.expectEqual(null, output.pending_request);
 }
 
 test "restoreSaveState should fail with the error context of the failed restore" {
     const Functions = struct {
-        fn restore(context: *mcp.Context, message: *std.Io.Writer, is_done: *std.atomic.Value(bool)) !void {
-            defer is_done.store(true, .release);
-            defer sdk.misc.error_context.clear();
-            if (restoreSaveState(context, &.{ .slot = .slot_4 })) |_| {
-                return error.TestUnexpectedResult;
-            } else |err| {
-                try message.print("{s}: {f}", .{ @errorName(err), sdk.misc.error_context });
-            }
+        fn processSaveStates(game_memory: *const game.Memory(.t8), testing_context: *mcp.TestingContext) !void {
+            _ = testing_context.core.save_states.beforeTick(game_memory, .practice, false, &.{}, &.{});
         }
     };
     const battle_generation: u64 = 0;
     const game_memory = game.Memory(.t8).testingInit(.{ .battle_generation = &battle_generation });
     var testing_context = mcp.TestingContext.init(.{});
     defer testing_context.deinit();
-    const save_states = &testing_context.core.save_states;
-    save_states.update(null, .practice, false);
-    var game_context = testing_context.getGameContext();
-    var context = testing_context.getContext();
-    var message = std.Io.Writer.Allocating.init(testing.allocator);
-    defer message.deinit();
-    defer sdk.misc.error_context.clear();
+    testing_context.core.save_states.update(null, .practice, false);
 
-    var is_done = std.atomic.Value(bool).init(false);
-    var restoring = try testing.io.concurrent(Functions.restore, .{ &context, &message.writer, &is_done });
-    while (!is_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
-        _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
-        std.Thread.yield() catch {};
-    }
-    try restoring.await(testing.io);
+    const restoring = try testing_context.runOnServerThread(restoreSaveState, &.{
+        .slot = .slot_4,
+    }, &game_memory, Functions.processSaveStates);
+    try testing.expectError(error.EmptySlot, restoring.result);
+    const message = try testing.allocator.print("{f}", .{restoring.error_context});
+    defer testing.allocator.free(message);
     try testing.expectEqualStrings(
-        \\EmptySlot: 1) Failed to restore the save state.
+        \\1) Failed to restore the save state.
         \\2) Failed to complete the operation.
         \\3) Failed to restore the state from slot_4.
         \\4) Save state slot_4 is empty.
         \\
-    , message.written());
+    , message);
 }

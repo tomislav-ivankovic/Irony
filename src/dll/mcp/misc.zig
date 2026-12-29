@@ -57,14 +57,56 @@ pub const TestingContext = struct {
             .queue = &self.queue,
         };
     }
+
+    pub fn runOnServerThread(
+        self: *Self,
+        comptime function: anytype,
+        arguments: *const FunctionArguments(Context, function),
+        tick_context: anytype,
+        tick: ?*const fn (context: @TypeOf(tick_context), testing_context: *Self) anyerror!void,
+    ) !ServerThreadResult(FunctionOutput(function)) {
+        const Arguments = FunctionArguments(Context, function);
+        const Result = ServerThreadResult(FunctionOutput(function));
+        const Run = struct {
+            fn call(context: *Context, run_arguments: *const Arguments, is_done: *std.atomic.Value(bool)) Result {
+                defer is_done.store(true, .release);
+                defer sdk.misc.error_context.clear();
+                sdk.misc.error_context.clear();
+                const result = function(context, run_arguments);
+                return .{ .result = result, .error_context = sdk.misc.error_context.save() };
+            }
+        };
+        var context = self.getContext();
+        var game_context = self.getGameContext();
+        var is_done = std.atomic.Value(bool).init(false);
+        var future = try std.testing.io.concurrent(Run.call, .{ &context, arguments, &is_done });
+        while (!is_done.load(.acquire)) {
+            self.queue.process(std.testing.io, &game_context);
+            if (tick) |tickFunction| {
+                tickFunction(tick_context, self) catch |err| {
+                    _ = future.cancel(std.testing.io);
+                    return err;
+                };
+            }
+            std.Thread.yield() catch {};
+        }
+        return future.await(std.testing.io);
+    }
 };
+
+pub fn ServerThreadResult(comptime Output: type) type {
+    return struct {
+        result: anyerror!Output,
+        error_context: @TypeOf(sdk.misc.error_context),
+    };
+}
 
 pub fn onMainThread(comptime function: anytype) fn (
     context: *Context,
-    arguments: *const MainThreadArguments(function),
-) anyerror!MainThreadOutput(function) {
-    const Arguments = MainThreadArguments(function);
-    const Output = MainThreadOutput(function);
+    arguments: *const FunctionArguments(GameContext, function),
+) anyerror!FunctionOutput(function) {
+    const Arguments = FunctionArguments(GameContext, function);
+    const Output = FunctionOutput(function);
     return struct {
         const Result = union(enum) {
             output: Output,
@@ -101,15 +143,15 @@ pub fn onMainThread(comptime function: anytype) fn (
     }.call;
 }
 
-fn MainThreadArguments(comptime function: anytype) type {
+fn FunctionArguments(comptime FunctionContext: type, comptime function: anytype) type {
     const param_types = @typeInfo(@TypeOf(function)).@"fn".param_types;
-    if (param_types.len != 2 or param_types[0] != *GameContext) {
-        @compileError("Expected a function with parameters (*GameContext, *const Arguments).");
+    if (param_types.len != 2 or param_types[0] != *FunctionContext) {
+        @compileError("Expected a function with parameters (*" ++ @typeName(FunctionContext) ++ ", *const Arguments).");
     }
     return @typeInfo(param_types[1].?).pointer.child;
 }
 
-fn MainThreadOutput(comptime function: anytype) type {
+fn FunctionOutput(comptime function: anytype) type {
     const Return = @typeInfo(@TypeOf(function)).@"fn".return_type.?;
     return switch (@typeInfo(Return)) {
         .error_union => |error_union| error_union.payload,
@@ -125,22 +167,11 @@ test "onMainThread should return output of function called on the thread that pr
         fn increment(_: *GameContext, arguments: *const Value) anyerror!Value {
             return .{ .value = arguments.value + 1 };
         }
-        fn call(context: *Context, is_done: *std.atomic.Value(bool)) anyerror!Value {
-            defer is_done.store(true, .release);
-            return onMainThread(increment)(context, &.{ .value = 2 });
-        }
     };
     var testing_context = TestingContext.init(.{});
     defer testing_context.deinit();
-    var game_context = testing_context.getGameContext();
-    var context = testing_context.getContext();
-    var is_done = std.atomic.Value(bool).init(false);
-    var future = try testing.io.concurrent(Functions.call, .{ &context, &is_done });
-    while (!is_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
-        std.Thread.yield() catch {};
-    }
-    try testing.expectEqual(Value{ .value = 3 }, try future.await(testing.io));
+    const run = try testing_context.runOnServerThread(onMainThread(Functions.increment), &.{ .value = 2 }, {}, null);
+    try testing.expectEqual(Value{ .value = 3 }, try run.result);
 }
 
 test "onMainThread should return error and error context of function called on the thread that processes the queue" {
@@ -152,30 +183,14 @@ test "onMainThread should return error and error context of function called on t
             sdk.misc.error_context.new("Failed on purpose with: {}", .{number});
             return error.Failed;
         }
-        fn call(context: *Context, message: *std.Io.Writer, is_done: *std.atomic.Value(bool)) !void {
-            defer is_done.store(true, .release);
-            defer sdk.misc.error_context.clear();
-            if (onMainThread(fail)(context, &.{})) |_| {
-                return error.TestUnexpectedResult;
-            } else |err| {
-                try message.print("{s}: {f}", .{ @errorName(err), sdk.misc.error_context });
-            }
-        }
     };
     var testing_context = TestingContext.init(.{});
     defer testing_context.deinit();
-    var game_context = testing_context.getGameContext();
-    var context = testing_context.getContext();
-    var message = std.Io.Writer.Allocating.init(testing.allocator);
-    defer message.deinit();
-    var is_done = std.atomic.Value(bool).init(false);
-    var future = try testing.io.concurrent(Functions.call, .{ &context, &message.writer, &is_done });
-    while (!is_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
-        std.Thread.yield() catch {};
-    }
-    try future.await(testing.io);
-    try testing.expectEqualStrings("Failed: 1) Failed on purpose with: 123\n", message.written());
+    const run = try testing_context.runOnServerThread(onMainThread(Functions.fail), &.{}, {}, null);
+    try testing.expectError(error.Failed, run.result);
+    const message = try testing.allocator.print("{f}", .{run.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings("1) Failed on purpose with: 123\n", message);
 }
 
 test "onMainThread should keep error context of the thread that processes the queue unchanged" {
@@ -185,25 +200,13 @@ test "onMainThread should keep error context of the thread that processes the qu
             sdk.misc.error_context.new("Failed on purpose.", .{});
             return error.Failed;
         }
-        fn call(context: *Context, is_done: *std.atomic.Value(bool)) anyerror!Empty {
-            defer is_done.store(true, .release);
-            defer sdk.misc.error_context.clear();
-            return onMainThread(fail)(context, &.{});
-        }
     };
     var testing_context = TestingContext.init(.{});
     defer testing_context.deinit();
-    var game_context = testing_context.getGameContext();
-    var context = testing_context.getContext();
     sdk.misc.error_context.new("Unrelated error.", .{});
     defer sdk.misc.error_context.clear();
-    var is_done = std.atomic.Value(bool).init(false);
-    var future = try testing.io.concurrent(Functions.call, .{ &context, &is_done });
-    while (!is_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
-        std.Thread.yield() catch {};
-    }
-    try testing.expectError(error.Failed, future.await(testing.io));
+    const run = try testing_context.runOnServerThread(onMainThread(Functions.fail), &.{}, {}, null);
+    try testing.expectError(error.Failed, run.result);
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
     defer testing.allocator.free(message);
     try testing.expectEqualStrings("1) Unrelated error.\n", message);
@@ -230,4 +233,29 @@ test "onMainThread should return queue error when the queue is closed" {
         \\3) The call queue is closed.
         \\
     , message);
+}
+
+test "runOnServerThread should cancel the function and return the error when tick fails" {
+    const Empty = struct {};
+    const Functions = struct {
+        fn wait(_: *GameContext, _: *const Empty) anyerror!?Empty {
+            return null;
+        }
+        fn waitForever(context: *Context, _: *const Empty) anyerror!Empty {
+            while (true) {
+                if (try onMainThread(wait)(context, &.{})) |output| {
+                    return output;
+                }
+            }
+        }
+        fn failTick(_: void, _: *TestingContext) !void {
+            return error.TickFailed;
+        }
+    };
+    var testing_context = TestingContext.init(.{});
+    defer testing_context.deinit();
+    try testing.expectError(
+        error.TickFailed,
+        testing_context.runOnServerThread(Functions.waitForever, &.{}, {}, Functions.failTick),
+    );
 }

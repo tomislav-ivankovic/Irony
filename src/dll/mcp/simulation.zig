@@ -238,70 +238,46 @@ test "startAdvancing should fail when zero frames are requested" {
 }
 
 test "advanceSimulation should advance the frames and wait until advancing ends" {
-    const Functions = struct {
-        fn advance(context: *mcp.Context, is_done: *std.atomic.Value(bool)) anyerror!SimulationState {
-            defer is_done.store(true, .release);
-            return advanceSimulation(context, &.{ .frames = 3 });
+    const FrameTick = struct {
+        advanced_frames: usize = 0,
+
+        fn tick(self: *@This(), testing_context: *mcp.TestingContext) !void {
+            const simulation = &testing_context.core.simulation;
+            if (simulation.advance != null) {
+                simulation.processFrame();
+                self.advanced_frames += 1;
+            }
         }
     };
     var testing_context = mcp.TestingContext.init(.{});
     defer testing_context.deinit();
     testing_context.core.simulation.update(.practice, false);
     testing_context.core.simulation.setMode(.paused);
-    var game_context = testing_context.getGameContext();
-    var context = testing_context.getContext();
 
-    var is_done = std.atomic.Value(bool).init(false);
-    var advancing = try testing.io.concurrent(Functions.advance, .{ &context, &is_done });
-    var advanced_frames: usize = 0;
-    while (!is_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
-        if (testing_context.core.simulation.advance != null) {
-            testing_context.core.simulation.processFrame();
-            advanced_frames += 1;
-        }
-        std.Thread.yield() catch {};
-    }
+    var frame_tick = FrameTick{};
+    const advancing = try testing_context.runOnServerThread(advanceSimulation, &.{ .frames = 3 }, &frame_tick, FrameTick.tick);
     try testing.expectEqual(SimulationState{
         .is_allowed = true,
         .mode = .paused,
         .speed = 0.5,
         .frames_left_to_advance = null,
-    }, try advancing.await(testing.io));
-    try testing.expectEqual(3, advanced_frames);
+    }, try advancing.result);
+    try testing.expectEqual(3, frame_tick.advanced_frames);
 }
 
 test "advanceSimulation should fail when controlling the simulation is not allowed" {
-    const Functions = struct {
-        fn advance(context: *mcp.Context, message: *std.Io.Writer, is_done: *std.atomic.Value(bool)) !void {
-            defer is_done.store(true, .release);
-            defer sdk.misc.error_context.clear();
-            if (advanceSimulation(context, &.{ .frames = 3 })) |_| {
-                return error.TestUnexpectedResult;
-            } else |err| {
-                try message.print("{s}: {f}", .{ @errorName(err), sdk.misc.error_context });
-            }
-        }
-    };
     var testing_context = mcp.TestingContext.init(.{});
     defer testing_context.deinit();
-    var game_context = testing_context.getGameContext();
-    var context = testing_context.getContext();
-    var message = std.Io.Writer.Allocating.init(testing.allocator);
-    defer message.deinit();
 
-    var is_done = std.atomic.Value(bool).init(false);
-    var advancing = try testing.io.concurrent(Functions.advance, .{ &context, &message.writer, &is_done });
-    while (!is_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
-        std.Thread.yield() catch {};
-    }
-    try advancing.await(testing.io);
+    const advancing = try testing_context.runOnServerThread(advanceSimulation, &.{ .frames = 3 }, {}, null);
+    try testing.expectError(error.SimulationControlNotAllowed, advancing.result);
+    const message = try testing.allocator.print("{f}", .{advancing.error_context});
+    defer testing.allocator.free(message);
     try testing.expectEqualStrings(
-        \\SimulationControlNotAllowed: 1) Failed to advance the simulation.
+        \\1) Failed to advance the simulation.
         \\2) Failed to start advancing the simulation.
         \\3) Controlling the simulation is not allowed here. It is allowed in practice, replay playback and offline matches.
         \\
-    , message.written());
+    , message);
     try testing.expectEqual(null, testing_context.core.simulation.advance);
 }

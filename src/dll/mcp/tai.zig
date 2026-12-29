@@ -810,74 +810,53 @@ test "startPlaying should apply the settings and play and fail without changes f
 }
 
 test "playTai should wait until playing ends and return the state" {
-    const Functions = struct {
-        fn play(context: *mcp.Context, is_done: *std.atomic.Value(bool)) anyerror!TaiState {
-            defer is_done.store(true, .release);
-            return playTai(context, &.{});
-        }
-    };
-    var testing_context = mcp.TestingContext.init(.{});
-    defer testing_context.deinit();
-    const core_instance = &testing_context.core;
-    try core_instance.tool_assisted_input.sequence.appendSlice(testing.allocator, &.{ .{}, .{} });
-    var game_context = testing_context.getGameContext();
-    var context = testing_context.getContext();
-    var input_override = game.InputOverride{};
+    const PlayTick = struct {
+        input_override: game.InputOverride = .{},
+        played_frames: usize = 0,
 
-    var is_done = std.atomic.Value(bool).init(false);
-    var playing = try testing.io.concurrent(Functions.play, .{ &context, &is_done });
-    var played_frames: usize = 0;
-    while (!is_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
-        if (core_instance.tool_assisted_input.mode == .play) {
+        fn tick(self: *@This(), testing_context: *mcp.TestingContext) !void {
+            const core_instance = &testing_context.core;
+            if (core_instance.tool_assisted_input.mode != .play) {
+                return;
+            }
             core_instance.tool_assisted_input.processFrame(
-                &input_override,
+                &self.input_override,
                 .practice,
                 false,
                 &core_instance.save_states,
                 &core_instance.tai_editor.selection,
             );
-            played_frames += 1;
-        }
-        std.Thread.yield() catch {};
-    }
-    const state = try playing.await(testing.io);
-    try testing.expectEqual(.idle, state.mode);
-    try testing.expectEqual(3, played_frames);
-}
-
-test "playTai should fail with the reason when playing does not finish" {
-    const Functions = struct {
-        fn play(context: *mcp.Context, message: *std.Io.Writer, is_done: *std.atomic.Value(bool)) !void {
-            defer is_done.store(true, .release);
-            defer sdk.misc.error_context.clear();
-            if (playTai(context, &.{})) |_| {
-                return error.TestUnexpectedResult;
-            } else |err| {
-                try message.print("{s}: {f}", .{ @errorName(err), sdk.misc.error_context });
-            }
+            self.played_frames += 1;
         }
     };
     var testing_context = mcp.TestingContext.init(.{});
     defer testing_context.deinit();
-    const core_instance = &testing_context.core;
-    try core_instance.tool_assisted_input.sequence.appendSlice(testing.allocator, &.{ .{}, .{} });
-    var game_context = testing_context.getGameContext();
-    var context = testing_context.getContext();
-    var message = std.Io.Writer.Allocating.init(testing.allocator);
-    defer message.deinit();
+    try testing_context.core.tool_assisted_input.sequence.appendSlice(testing.allocator, &.{ .{}, .{} });
 
-    var is_done = std.atomic.Value(bool).init(false);
-    var playing = try testing.io.concurrent(Functions.play, .{ &context, &message.writer, &is_done });
-    while (!is_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
-        core_instance.tool_assisted_input.stop();
-        std.Thread.yield() catch {};
-    }
-    try playing.await(testing.io);
+    var play_tick = PlayTick{};
+    const playing = try testing_context.runOnServerThread(playTai, &.{}, &play_tick, PlayTick.tick);
+    const state = try playing.result;
+    try testing.expectEqual(.idle, state.mode);
+    try testing.expectEqual(3, play_tick.played_frames);
+}
+
+test "playTai should fail with the reason when playing does not finish" {
+    const Functions = struct {
+        fn stopPlaying(_: void, testing_context: *mcp.TestingContext) !void {
+            testing_context.core.tool_assisted_input.stop();
+        }
+    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    try testing_context.core.tool_assisted_input.sequence.appendSlice(testing.allocator, &.{ .{}, .{} });
+
+    const playing = try testing_context.runOnServerThread(playTai, &.{}, {}, Functions.stopPlaying);
+    try testing.expectError(error.Canceled, playing.result);
+    const message = try testing.allocator.print("{f}", .{playing.error_context});
+    defer testing.allocator.free(message);
     try testing.expectEqualStrings(
-        \\Canceled: 1) Failed to play tool assisted input.
+        \\1) Failed to play tool assisted input.
         \\2) Playing was stopped.
         \\
-    , message.written());
+    , message);
 }

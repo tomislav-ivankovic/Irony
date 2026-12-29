@@ -7,6 +7,7 @@ pub const GameContext = @import("misc.zig").GameContext;
 pub const GameQueue = @import("misc.zig").GameQueue;
 pub const onMainThread = @import("misc.zig").onMainThread;
 pub const TestingContext = @import("misc.zig").TestingContext;
+pub const ServerThreadResult = @import("misc.zig").ServerThreadResult;
 pub const get_recording_state = @import("recording.zig").get_recording_state;
 pub const start_recording = @import("recording.zig").start_recording;
 pub const play_recording = @import("recording.zig").play_recording;

@@ -963,75 +963,48 @@ test "startLoading should fail when the recording has unsaved changes and discar
 
 test "saveRecording and loadRecording should save and load the recording and wait until they complete" {
     const Functions = struct {
-        fn save(context: *mcp.Context, is_done: *std.atomic.Value(bool)) anyerror!RecordingState {
-            defer is_done.store(true, .release);
-            return saveRecording(context, &.{ .file_name = .fromArray("save_and_load.irony".*) });
-        }
-        fn load(context: *mcp.Context, is_done: *std.atomic.Value(bool)) anyerror!RecordingState {
-            defer is_done.store(true, .release);
-            return loadRecording(context, &.{ .file_name = .fromArray("save_and_load.irony".*) });
+        fn updateController(_: void, testing_context: *mcp.TestingContext) !void {
+            testing_context.core.controller.update(core.Controller.frame_time, {}, null);
         }
     };
     var testing_context = mcp.TestingContext.init(.{});
     defer testing_context.deinit();
     try testing_context.core.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{}, .{} });
-    var game_context = testing_context.getGameContext();
-    var context = testing_context.getContext();
     defer std.Io.Dir.cwd().deleteFile(testing.io, "recordings\\save_and_load.irony") catch {};
 
-    var is_saving_done = std.atomic.Value(bool).init(false);
-    var saving = try testing.io.concurrent(Functions.save, .{ &context, &is_saving_done });
-    while (!is_saving_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
-        testing_context.core.controller.update(core.Controller.frame_time, {}, null);
-        std.Thread.yield() catch {};
-    }
-    const saved_state = try saving.await(testing.io);
+    const saving = try testing_context.runOnServerThread(saveRecording, &.{
+        .file_name = .fromArray("save_and_load.irony".*),
+    }, {}, Functions.updateController);
+    const saved_state = try saving.result;
     try testing.expectEqualStrings("recordings\\save_and_load.irony", saved_state.file_path.?.asSlice());
     try testing.expectEqual(false, saved_state.contains_unsaved_changes);
 
     testing_context.core.controller.clear();
-    var is_loading_done = std.atomic.Value(bool).init(false);
-    var loading = try testing.io.concurrent(Functions.load, .{ &context, &is_loading_done });
-    while (!is_loading_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
-        testing_context.core.controller.update(core.Controller.frame_time, {}, null);
-        std.Thread.yield() catch {};
-    }
-    const loaded_state = try loading.await(testing.io);
+    const loading = try testing_context.runOnServerThread(loadRecording, &.{
+        .file_name = .fromArray("save_and_load.irony".*),
+    }, {}, Functions.updateController);
+    const loaded_state = try loading.result;
     try testing.expectEqual(3, loaded_state.total_frames);
     try testing.expectEqualStrings("recordings\\save_and_load.irony", loaded_state.file_path.?.asSlice());
 }
 
 test "loadRecording should fail with the error context of the failed load" {
     const Functions = struct {
-        fn load(context: *mcp.Context, message: *std.Io.Writer, is_done: *std.atomic.Value(bool)) !void {
-            defer is_done.store(true, .release);
-            defer sdk.misc.error_context.clear();
-            if (loadRecording(context, &.{ .file_name = .fromArray("missing.irony".*) })) |_| {
-                return error.TestUnexpectedResult;
-            } else |err| {
-                try message.print("{s}: {f}", .{ @errorName(err), sdk.misc.error_context });
-            }
+        fn updateController(_: void, testing_context: *mcp.TestingContext) !void {
+            testing_context.core.controller.update(core.Controller.frame_time, {}, null);
         }
     };
     var testing_context = mcp.TestingContext.init(.{});
     defer testing_context.deinit();
-    var game_context = testing_context.getGameContext();
-    var context = testing_context.getContext();
-    var message = std.Io.Writer.Allocating.init(testing.allocator);
-    defer message.deinit();
 
-    var is_done = std.atomic.Value(bool).init(false);
-    var loading = try testing.io.concurrent(Functions.load, .{ &context, &message.writer, &is_done });
-    while (!is_done.load(.acquire)) {
-        testing_context.queue.process(testing.io, &game_context);
-        testing_context.core.controller.update(core.Controller.frame_time, {}, null);
-        std.Thread.yield() catch {};
-    }
-    try loading.await(testing.io);
-    try testing.expectStringStartsWith(message.written(),
-        \\FileNotFound: 1) Failed to load the recording.
+    const loading = try testing_context.runOnServerThread(loadRecording, &.{
+        .file_name = .fromArray("missing.irony".*),
+    }, {}, Functions.updateController);
+    try testing.expectError(error.FileNotFound, loading.result);
+    const message = try testing.allocator.print("{f}", .{loading.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectStringStartsWith(message,
+        \\1) Failed to load the recording.
         \\2) Failed to complete the operation.
         \\3) Failed to load recording: recordings\missing.irony
         \\
