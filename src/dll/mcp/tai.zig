@@ -5,7 +5,7 @@ const game = @import("../game/root.zig");
 const model = @import("../model/root.zig");
 const mcp = @import("root.zig");
 
-pub const get_tai_state = sdk.mcp.Tool(mcp.Context).from(NoArguments, TaiState, .{
+pub const get_tai_state = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, TaiState, .{
     .metadata = .{
         .name = "get_tai_state",
         .title = "Get Tool Assisted Input State",
@@ -63,17 +63,12 @@ pub const edit_tai_sequence = sdk.mcp.Tool(mcp.Context).from(EditSequenceArgumen
         \\Takes at most 3600 rows per call. The edit is one step that undo_tai_edit reverts
         \\and selects the new rows in Irony's TAI window. Returns the counts of deleted and inserted rows.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = false,
-            .open_world = false,
-        },
+        .annotations = .destructive_change,
     },
     .function = mcp.onMainThread(editTaiSequence),
 });
 
-pub const undo_tai_edit = sdk.mcp.Tool(mcp.Context).from(NoArguments, TaiState, .{
+pub const undo_tai_edit = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, TaiState, .{
     .metadata = .{
         .name = "undo_tai_edit",
         .title = "Undo Tool Assisted Input Edit",
@@ -82,17 +77,12 @@ pub const undo_tai_edit = sdk.mcp.Tool(mcp.Context).from(NoArguments, TaiState, 
         \\or by hand in Irony's TAI window, because both share the same history. Fails when there is nothing to undo.
         \\Returns the state after undoing.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = false,
-            .open_world = false,
-        },
+        .annotations = .destructive_change,
     },
     .function = mcp.onMainThread(undoTaiEdit),
 });
 
-pub const redo_tai_edit = sdk.mcp.Tool(mcp.Context).from(NoArguments, TaiState, .{
+pub const redo_tai_edit = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, TaiState, .{
     .metadata = .{
         .name = "redo_tai_edit",
         .title = "Redo Tool Assisted Input Edit",
@@ -100,12 +90,7 @@ pub const redo_tai_edit = sdk.mcp.Tool(mcp.Context).from(NoArguments, TaiState, 
         \\Applies the last undone edit of the tool assisted input sequence again.
         \\Fails when there is nothing to redo. Returns the state after redoing.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = false,
-            .open_world = false,
-        },
+        .annotations = .destructive_change,
     },
     .function = mcp.onMainThread(redoTaiEdit),
 });
@@ -125,7 +110,7 @@ pub const select_tai_rows = sdk.mcp.Tool(mcp.Context).from(SelectRowsArguments, 
     .function = mcp.onMainThread(selectTaiRows),
 });
 
-pub const clear_tai_sequence = sdk.mcp.Tool(mcp.Context).from(NoArguments, TaiState, .{
+pub const clear_tai_sequence = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, TaiState, .{
     .metadata = .{
         .name = "clear_tai_sequence",
         .title = "Clear Tool Assisted Input Sequence",
@@ -134,17 +119,12 @@ pub const clear_tai_sequence = sdk.mcp.Tool(mcp.Context).from(NoArguments, TaiSt
         \\so neither this nor earlier edits can be undone. To delete rows undoably, use edit_tai_sequence.
         \\Returns the state after clearing.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = true,
-            .open_world = false,
-        },
+        .annotations = .destructive_idempotent_change,
     },
     .function = mcp.onMainThread(clearTaiSequence),
 });
 
-pub const import_tai_from_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, TaiState, .{
+pub const import_tai_from_recording = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, TaiState, .{
     .metadata = .{
         .name = "import_tai_from_recording",
         .title = "Import Tool Assisted Input From Recording",
@@ -153,12 +133,7 @@ pub const import_tai_from_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments
         \\and clears the undo history, so neither this nor earlier edits can be undone.
         \\Fails when the recording has no frames. Returns the state after importing.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = true,
-            .open_world = false,
-        },
+        .annotations = .destructive_idempotent_change,
     },
     .function = mcp.onMainThread(importTaiFromRecording),
 });
@@ -175,17 +150,12 @@ pub const play_tai = sdk.mcp.Tool(mcp.Context).from(PlayArguments, TaiState, .{
         \\the restore failed or tool assisted input is not allowed here. Without wait, returns once playing started.
         \\Repeat never finishes, so it requires wait to be false. Returns the state after playing or starting.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = false,
-            .idempotent = false,
-            .open_world = false,
-        },
+        .annotations = .change,
     },
     .function = playTai,
 });
 
-pub const stop_tai = sdk.mcp.Tool(mcp.Context).from(NoArguments, TaiState, .{
+pub const stop_tai = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, TaiState, .{
     .metadata = .{
         .name = "stop_tai",
         .title = "Stop Tool Assisted Input",
@@ -196,8 +166,6 @@ pub const stop_tai = sdk.mcp.Tool(mcp.Context).from(NoArguments, TaiState, .{
     },
     .function = mcp.onMainThread(stopTai),
 });
-
-const NoArguments = struct {};
 
 const Range = core.ToolAssistedInput.PlayConfig.Range;
 const RecordingMode = core.TaiRecordingCoordinator.Mode;
@@ -357,7 +325,7 @@ const EditOutput = struct {
     sequence_length: usize,
 };
 
-fn getTaiState(context: *mcp.GameContext, _: *const NoArguments) anyerror!TaiState {
+fn getTaiState(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!TaiState {
     return .fromCore(context.core);
 }
 
@@ -440,7 +408,7 @@ fn editTaiSequence(context: *mcp.GameContext, arguments: *const EditSequenceArgu
     };
 }
 
-fn undoTaiEdit(context: *mcp.GameContext, _: *const NoArguments) anyerror!TaiState {
+fn undoTaiEdit(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!TaiState {
     context.core.tai_editor.undo(&context.core.tool_assisted_input) catch |err| {
         sdk.misc.error_context.append("Failed to undo the last tool assisted input edit.", .{});
         return err;
@@ -448,7 +416,7 @@ fn undoTaiEdit(context: *mcp.GameContext, _: *const NoArguments) anyerror!TaiSta
     return .fromCore(context.core);
 }
 
-fn redoTaiEdit(context: *mcp.GameContext, _: *const NoArguments) anyerror!TaiState {
+fn redoTaiEdit(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!TaiState {
     context.core.tai_editor.redo(&context.core.tool_assisted_input) catch |err| {
         sdk.misc.error_context.append("Failed to redo the last undone tool assisted input edit.", .{});
         return err;
@@ -485,12 +453,12 @@ fn selectTaiRows(context: *mcp.GameContext, arguments: *const SelectRowsArgument
     return .fromCore(context.core);
 }
 
-fn clearTaiSequence(context: *mcp.GameContext, _: *const NoArguments) anyerror!TaiState {
+fn clearTaiSequence(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!TaiState {
     context.core.tai_editor.clear(&context.core.tool_assisted_input);
     return .fromCore(context.core);
 }
 
-fn importTaiFromRecording(context: *mcp.GameContext, _: *const NoArguments) anyerror!TaiState {
+fn importTaiFromRecording(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!TaiState {
     const controller = &context.core.controller;
     if (controller.getTotalFrames() == 0) {
         sdk.misc.error_context.new("The recording has no frames to import.", .{});
@@ -545,7 +513,7 @@ fn startPlaying(context: *mcp.GameContext, arguments: *const PlayArguments) anye
     };
 }
 
-fn stopTai(context: *mcp.GameContext, _: *const NoArguments) anyerror!TaiState {
+fn stopTai(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!TaiState {
     context.core.tool_assisted_input.stop();
     return .fromCore(context.core);
 }

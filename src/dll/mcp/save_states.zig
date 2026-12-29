@@ -4,7 +4,7 @@ const core = @import("../core/root.zig");
 const game = @import("../game/root.zig");
 const mcp = @import("root.zig");
 
-pub const get_save_states = sdk.mcp.Tool(mcp.Context).from(NoArguments, SaveStates, .{
+pub const get_save_states = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, SaveStates, .{
     .metadata = .{
         .name = "get_save_states",
         .title = "Get Save States",
@@ -27,12 +27,7 @@ pub const take_snapshot = sdk.mcp.Tool(mcp.Context).from(SlotArguments, SaveStat
         \\Waits until the snapshot is taken on the next game frame.
         \\Fails when save states are not allowed. Returns the save states after taking the snapshot.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = false,
-            .open_world = false,
-        },
+        .annotations = .destructive_change,
     },
     .function = takeSnapshot,
 });
@@ -46,12 +41,7 @@ pub const restore_save_state = sdk.mcp.Tool(mcp.Context).from(SlotArguments, Sav
         \\Fails when the slot is empty or save states are not allowed.
         \\Returns the save states after restoring.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = true,
-            .open_world = false,
-        },
+        .annotations = .destructive_idempotent_change,
     },
     .function = restoreSaveState,
 });
@@ -64,17 +54,10 @@ pub const clear_save_state = sdk.mcp.Tool(mcp.Context).from(SlotArguments, SaveS
         \\Empties the slot and cancels the request waiting for the next game frame when it is for the same slot.
         \\Returns the save states after the change.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = true,
-            .open_world = false,
-        },
+        .annotations = .destructive_idempotent_change,
     },
     .function = mcp.onMainThread(clearSaveState),
 });
-
-const NoArguments = struct {};
 
 const SlotArguments = struct {
     slot: core.SaveStateSlot,
@@ -124,7 +107,7 @@ const SaveStates = struct {
     }
 };
 
-fn getSaveStates(context: *mcp.GameContext, _: *const NoArguments) anyerror!SaveStates {
+fn getSaveStates(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!SaveStates {
     return .fromSaveStates(&context.core.save_states);
 }
 

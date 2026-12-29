@@ -3,7 +3,7 @@ const sdk = @import("../../sdk/root.zig");
 const game = @import("../game/root.zig");
 const mcp = @import("root.zig");
 
-pub const list_characters = sdk.mcp.Tool(mcp.Context).from(NoArguments, CharactersOutput, .{
+pub const list_characters = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, CharactersOutput, .{
     .metadata = .{
         .name = "list_characters",
         .title = "List Characters",
@@ -17,7 +17,7 @@ pub const list_characters = sdk.mcp.Tool(mcp.Context).from(NoArguments, Characte
     .function = mcp.onMainThread(listCharacters),
 });
 
-pub const list_stages = sdk.mcp.Tool(mcp.Context).from(NoArguments, StagesOutput, .{
+pub const list_stages = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, StagesOutput, .{
     .metadata = .{
         .name = "list_stages",
         .title = "List Stages",
@@ -31,8 +31,6 @@ pub const list_stages = sdk.mcp.Tool(mcp.Context).from(NoArguments, StagesOutput
     .function = mcp.onMainThread(listStages),
 });
 
-const NoArguments = struct {};
-
 const CharactersOutput = struct {
     characters: game.Catalog.Entities,
 };
@@ -41,7 +39,7 @@ const StagesOutput = struct {
     stages: game.Catalog.Entities,
 };
 
-fn listCharacters(context: *mcp.GameContext, _: *const NoArguments) anyerror!CharactersOutput {
+fn listCharacters(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!CharactersOutput {
     const characters = context.catalog.characters orelse {
         sdk.misc.error_context.new("The game has not loaded its character list yet.", .{});
         return error.CatalogNotLoaded;
@@ -49,7 +47,7 @@ fn listCharacters(context: *mcp.GameContext, _: *const NoArguments) anyerror!Cha
     return .{ .characters = characters };
 }
 
-fn listStages(context: *mcp.GameContext, _: *const NoArguments) anyerror!StagesOutput {
+fn listStages(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!StagesOutput {
     const stages = context.catalog.stages orelse {
         sdk.misc.error_context.new("The game has not loaded its stage list yet.", .{});
         return error.CatalogNotLoaded;

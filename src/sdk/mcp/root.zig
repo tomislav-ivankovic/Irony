@@ -6,5 +6,6 @@ pub const RequestHeaders = @import("server.zig").RequestHeaders;
 pub const ServerInfo = @import("server.zig").ServerInfo;
 pub const ToolMetadata = @import("server.zig").ToolMetadata;
 pub const ToolAnnotations = @import("server.zig").ToolAnnotations;
+pub const NoArguments = @import("server.zig").NoArguments;
 pub const Tool = @import("server.zig").Tool;
 pub const Server = @import("server.zig").Server;

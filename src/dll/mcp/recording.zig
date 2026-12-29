@@ -5,7 +5,7 @@ const game = @import("../game/root.zig");
 const model = @import("../model/root.zig");
 const mcp = @import("root.zig");
 
-pub const get_recording_state = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+pub const get_recording_state = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, RecordingState, .{
     .metadata = .{
         .name = "get_recording_state",
         .title = "Get Recording State",
@@ -20,7 +20,7 @@ pub const get_recording_state = sdk.mcp.Tool(mcp.Context).from(NoArguments, Reco
     .function = mcp.onMainThread(getRecordingState),
 });
 
-pub const start_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+pub const start_recording = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, RecordingState, .{
     .metadata = .{
         .name = "start_recording",
         .title = "Start Recording",
@@ -35,7 +35,7 @@ pub const start_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, Recordin
     .function = mcp.onMainThread(startRecording),
 });
 
-pub const play_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+pub const play_recording = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, RecordingState, .{
     .metadata = .{
         .name = "play_recording",
         .title = "Play Recording",
@@ -50,7 +50,7 @@ pub const play_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, Recording
     .function = mcp.onMainThread(playRecording),
 });
 
-pub const pause_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+pub const pause_recording = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, RecordingState, .{
     .metadata = .{
         .name = "pause_recording",
         .title = "Pause Recording",
@@ -63,7 +63,7 @@ pub const pause_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, Recordin
     .function = mcp.onMainThread(pauseRecording),
 });
 
-pub const go_live = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+pub const go_live = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, RecordingState, .{
     .metadata = .{
         .name = "go_live",
         .title = "Go Live",
@@ -103,7 +103,7 @@ pub const set_playback_speed = sdk.mcp.Tool(mcp.Context).from(SetPlaybackSpeedAr
     .function = mcp.onMainThread(setPlaybackSpeed),
 });
 
-pub const clear_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, RecordingState, .{
+pub const clear_recording = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, RecordingState, .{
     .metadata = .{
         .name = "clear_recording",
         .title = "Clear Recording",
@@ -111,12 +111,7 @@ pub const clear_recording = sdk.mcp.Tool(mcp.Context).from(NoArguments, Recordin
         \\Deletes all frames of the recording, including unsaved ones, forgets its file and goes live.
         \\Returns the recording state after the change.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = true,
-            .open_world = false,
-        },
+        .annotations = .destructive_idempotent_change,
     },
     .function = mcp.onMainThread(clearRecording),
 });
@@ -149,12 +144,7 @@ pub const save_recording = sdk.mcp.Tool(mcp.Context).from(SaveRecordingArguments
         \\Pauses at the current frame, which stops recording or playing. Goes live when there is no current frame.
         \\Returns the recording state after saving.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = true,
-            .open_world = false,
-        },
+        .annotations = .destructive_idempotent_change,
     },
     .function = saveRecording,
 });
@@ -169,12 +159,7 @@ pub const load_recording = sdk.mcp.Tool(mcp.Context).from(LoadRecordingArguments
         \\unless discard_unsaved_changes is true. Pauses at the last frame of the loaded recording.
         \\Keeps the current recording when loading fails. Returns the recording state after loading.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = true,
-            .open_world = false,
-        },
+        .annotations = .destructive_idempotent_change,
     },
     .function = loadRecording,
 });
@@ -187,17 +172,10 @@ pub const delete_recording = sdk.mcp.Tool(mcp.Context).from(FileNameArguments, F
         \\Deletes the file with the given name from Irony's recordings directory.
         \\Does not change the recording that is currently open in Irony.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = true,
-            .idempotent = true,
-            .open_world = false,
-        },
+        .annotations = .destructive_idempotent_change,
     },
     .function = deleteRecording,
 });
-
-const NoArguments = struct {};
 
 const GoToFrameArguments = struct {
     frame_index: usize,
@@ -290,29 +268,29 @@ const RecordingFiles = struct {
 
 const PathBuffer = [sdk.os.max_file_path_length]u8;
 
-fn getRecordingState(context: *mcp.GameContext, _: *const NoArguments) anyerror!RecordingState {
+fn getRecordingState(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!RecordingState {
     return .fromController(&context.core.controller);
 }
 
-fn startRecording(context: *mcp.GameContext, _: *const NoArguments) anyerror!RecordingState {
+fn startRecording(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!RecordingState {
     const controller = &context.core.controller;
     controller.record();
     return expectMode(controller, .recording, "start recording");
 }
 
-fn playRecording(context: *mcp.GameContext, _: *const NoArguments) anyerror!RecordingState {
+fn playRecording(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!RecordingState {
     const controller = &context.core.controller;
     controller.play();
     return expectMode(controller, .playing, "play the recording");
 }
 
-fn pauseRecording(context: *mcp.GameContext, _: *const NoArguments) anyerror!RecordingState {
+fn pauseRecording(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!RecordingState {
     const controller = &context.core.controller;
     controller.pause();
     return expectMode(controller, .paused, "pause the recording");
 }
 
-fn goLive(context: *mcp.GameContext, _: *const NoArguments) anyerror!RecordingState {
+fn goLive(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!RecordingState {
     const controller = &context.core.controller;
     controller.stop();
     return expectMode(controller, .live, "go live");
@@ -350,7 +328,7 @@ fn setPlaybackSpeed(context: *mcp.GameContext, arguments: *const SetPlaybackSpee
     return .fromController(controller);
 }
 
-fn clearRecording(context: *mcp.GameContext, _: *const NoArguments) anyerror!RecordingState {
+fn clearRecording(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!RecordingState {
     const controller = &context.core.controller;
     controller.clear();
     const state = RecordingState.fromController(controller);

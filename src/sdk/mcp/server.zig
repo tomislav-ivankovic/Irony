@@ -42,13 +42,36 @@ pub const ToolAnnotations = struct {
         .open_world = false,
     };
 
+    pub const change = ToolAnnotations{
+        .read_only = false,
+        .destructive = false,
+        .idempotent = false,
+        .open_world = false,
+    };
+
     pub const idempotent_change = ToolAnnotations{
         .read_only = false,
         .destructive = false,
         .idempotent = true,
         .open_world = false,
     };
+
+    pub const destructive_change = ToolAnnotations{
+        .read_only = false,
+        .destructive = true,
+        .idempotent = false,
+        .open_world = false,
+    };
+
+    pub const destructive_idempotent_change = ToolAnnotations{
+        .read_only = false,
+        .destructive = true,
+        .idempotent = true,
+        .open_world = false,
+    };
 };
+
+pub const NoArguments = struct {};
 
 pub fn Tool(comptime Context: type) type {
     return struct {

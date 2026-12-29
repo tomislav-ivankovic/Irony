@@ -3,7 +3,7 @@ const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
 const mcp = @import("root.zig");
 
-pub const get_simulation_state = sdk.mcp.Tool(mcp.Context).from(NoArguments, SimulationState, .{
+pub const get_simulation_state = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, SimulationState, .{
     .metadata = .{
         .name = "get_simulation_state",
         .title = "Get Simulation State",
@@ -42,17 +42,10 @@ pub const advance_simulation = sdk.mcp.Tool(mcp.Context).from(AdvanceSimulationA
         \\when the simulation mode changes or controlling the simulation stops being allowed.
         \\Fails when controlling the simulation is not allowed. Returns the simulation state after advancing.
         ,
-        .annotations = .{
-            .read_only = false,
-            .destructive = false,
-            .idempotent = false,
-            .open_world = false,
-        },
+        .annotations = .change,
     },
     .function = advanceSimulation,
 });
-
-const NoArguments = struct {};
 
 const SetSimulationModeArguments = struct {
     mode: core.Simulation.Mode,
@@ -81,7 +74,7 @@ const SimulationState = struct {
     }
 };
 
-fn getSimulationState(context: *mcp.GameContext, _: *const NoArguments) anyerror!SimulationState {
+fn getSimulationState(context: *mcp.GameContext, _: *const sdk.mcp.NoArguments) anyerror!SimulationState {
     return .fromSimulation(&context.core.simulation);
 }
 
