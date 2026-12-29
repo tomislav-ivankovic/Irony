@@ -157,7 +157,7 @@ test "getLogs should return the latest entries at the level or more severe, olde
     try testing.expectEqualStrings("mcp", output.entries[1].scope.?);
     try testing.expectEqualStrings("Message: 4", output.entries[1].message);
 
-    var all_output = try getLogsFrom(logger)(&context, &.{ .level = .debug });
+    var all_output = try getLogsFrom(logger)(&context, &.{ .level = .debug, .limit = 4 });
     defer deinitLogsOutput(&context, &all_output);
     try testing.expectEqual(4, all_output.entries.len);
     try testing.expectEqualStrings("Message: 1", all_output.entries[0].message);
