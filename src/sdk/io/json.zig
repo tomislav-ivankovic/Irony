@@ -458,7 +458,7 @@ pub fn writeJsonValue(
     whitespace: *const JsonWhitespace,
     selection: ?*const JsonSelection,
 ) !void {
-    return writeValueWithSelection(writer, TypeInfo.fromType(Type), value, whitespace, selection) catch |err| {
+    return writeValueWithSelection(writer, TypeInfo.fromType(Type), @ptrCast(value), whitespace, selection) catch |err| {
         misc.error_context.append("Failed to write root value.", .{});
         return err;
     };
@@ -494,7 +494,7 @@ pub fn writeJsonValueInner(
     whitespace: *const JsonWhitespace,
     selection: ?*const JsonSelection,
 ) !void {
-    return writeValueWithSelection(writer, TypeInfo.fromType(Type), value, whitespace, selection) catch |err| {
+    return writeValueWithSelection(writer, TypeInfo.fromType(Type), @ptrCast(value), whitespace, selection) catch |err| {
         misc.error_context.append("Failed to write inner value.", .{});
         return err;
     };
@@ -666,7 +666,7 @@ fn writeLargeArray(
     };
     for (slice, 0..) |*element, index| {
         errdefer misc.error_context.append("Failed to write array element at index: {}", .{index});
-        writeValueWithSelection(writer, TypeInfo.fromType(Element), element, &.none, selection) catch |err| {
+        writeValueWithSelection(writer, TypeInfo.fromType(Element), @ptrCast(element), &.none, selection) catch |err| {
             misc.error_context.append("Failed to write element value.", .{});
             return err;
         };
@@ -5330,6 +5330,27 @@ test "writeJsonValue should write bounded strings and byte slices as JSON string
         \\    "ij"
         \\  ]
         \\}
+    , writer.buffered());
+}
+
+test "write functions should write slices that are the value itself or the elements of a large array" {
+    const value: []const u8 = "ab";
+    const elements = [_][]const u8{ "cd", "ef" };
+    var buffer: [64]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buffer);
+    try writeJsonValue([]const u8, &value, &writer, &.none, null);
+    try writer.writeByte(' ');
+    try writeJsonValueInner([]const u8, &value, &writer, &.none, null);
+    try writer.writeByte(' ');
+    try writeLargeJsonArray([]const u8, &elements, &writer, null);
+    try writer.writeByte(' ');
+    try writeLargeJsonArrayInner([]const u8, &elements, &writer, null);
+    try testing.expectEqualStrings(
+        \\"ab" "ab" [
+        \\"cd",
+        \\"ef"] [
+        \\"cd",
+        \\"ef"]
     , writer.buffered());
 }
 
