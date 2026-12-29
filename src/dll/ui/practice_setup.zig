@@ -54,7 +54,7 @@ pub const PracticeSetup = struct {
             imgui.igBeginDisabled(disabled);
             defer imgui.igEndDisabled();
             if (imgui.igButton("Confirm", .{})) {
-                practice_setup.request(request.?);
+                _ = practice_setup.request(request.?);
             }
         }
         if (!practice_setup.is_allowed) {
@@ -281,7 +281,7 @@ test "should request the practice setup with the selected values when confirm is
             ctx.itemClick("//$FOCUSED/###3", imgui.ImGuiMouseButton_Left, 0);
             ctx.itemClick("Confirm", imgui.ImGuiMouseButton_Left, 0);
 
-            const request = practice_setup.pending_request orelse return error.TestUnexpectedResult;
+            const request = practice_setup.getPendingRequest() orelse return error.TestUnexpectedResult;
             try testing.expectEqual(model.PlayerId.player_2, request.side);
             try testing.expectEqual(2, request.character_id);
             try testing.expectEqual(1, request.opponent_character_id);
@@ -319,7 +319,7 @@ test "should fill the selection from the current frame" {
             ctx.setRef("Window");
             ctx.itemClick("Confirm", imgui.ImGuiMouseButton_Left, 0);
 
-            const request = practice_setup.pending_request orelse return error.TestUnexpectedResult;
+            const request = practice_setup.getPendingRequest() orelse return error.TestUnexpectedResult;
             try testing.expectEqual(model.PlayerId.player_2, request.side);
             try testing.expectEqual(8, request.character_id);
             try testing.expectEqual(7, request.opponent_character_id);
@@ -350,7 +350,7 @@ test "should not request the practice setup when it is not allowed" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window");
             ctx.itemClick("Confirm", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(null, practice_setup.pending_request);
+            try testing.expectEqual(null, practice_setup.getPendingRequest());
         }
     };
     const context = try sdk.ui.getTestingContext();
@@ -491,10 +491,7 @@ test "only next arrow should be enabled and select the first character when the 
 test "should cancel the practice setup when cancel is clicked while busy" {
     const Test = struct {
         var ui_setup = PracticeSetup{};
-        var practice_setup = core.PracticeSetup{
-            .is_allowed = true,
-            .pending_request = .{ .side = .player_1, .character_id = 1, .opponent_character_id = 2, .stage_id = 3 },
-        };
+        var practice_setup = core.PracticeSetup{ .is_allowed = true };
         const catalog = game.Catalog{};
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -506,10 +503,11 @@ test "should cancel the practice setup when cancel is clicked while busy" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("Window");
             ctx.itemClick("Cancel", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(null, practice_setup.pending_request);
+            try testing.expectEqual(null, practice_setup.getPendingRequest());
             try testing.expectEqual(true, practice_setup.is_cancel_requested);
         }
     };
+    _ = Test.practice_setup.request(.{ .side = .player_1, .character_id = 1, .opponent_character_id = 2, .stage_id = 3 });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
