@@ -42,6 +42,9 @@ const tools = [_]sdk.mcp.Tool(mcp.Context){
     mcp.play_tai,
     mcp.stop_tai,
     mcp.setup_practice,
+    mcp.get_camera_state,
+    mcp.set_camera_mode,
+    mcp.place_free_look_camera,
 };
 
 const HttpServer = sdk.mcp.HttpServer(mcp.Context);

@@ -1,3 +1,6 @@
+pub const get_camera_state = @import("camera.zig").get_camera_state;
+pub const set_camera_mode = @import("camera.zig").set_camera_mode;
+pub const place_free_look_camera = @import("camera.zig").place_free_look_camera;
 pub const list_characters = @import("catalog.zig").list_characters;
 pub const list_stages = @import("catalog.zig").list_stages;
 pub const get_frame = @import("frames.zig").get_frame;
