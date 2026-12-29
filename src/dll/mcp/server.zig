@@ -41,6 +41,7 @@ const tools = [_]sdk.mcp.Tool(mcp.Context){
     mcp.import_tai_from_recording,
     mcp.play_tai,
     mcp.stop_tai,
+    mcp.setup_practice,
 };
 
 const HttpServer = sdk.mcp.HttpServer(mcp.Context);

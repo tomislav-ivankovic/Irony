@@ -146,7 +146,7 @@ pub fn onMainThread(comptime function: anytype) fn (
 pub fn waitForOperation(
     context: *Context,
     operation_id: core.OperationId,
-    comptime part: enum { controller, save_states, tool_assisted_input },
+    comptime part: enum { controller, save_states, tool_assisted_input, practice_setup },
     comptime getOutput: anytype,
 ) !FunctionOutput(getOutput) {
     const Output = FunctionOutput(getOutput);

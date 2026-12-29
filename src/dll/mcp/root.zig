@@ -9,6 +9,7 @@ pub const onMainThread = @import("misc.zig").onMainThread;
 pub const waitForOperation = @import("misc.zig").waitForOperation;
 pub const TestingContext = @import("misc.zig").TestingContext;
 pub const ServerThreadResult = @import("misc.zig").ServerThreadResult;
+pub const setup_practice = @import("practice_setup.zig").setup_practice;
 pub const get_recording_state = @import("recording.zig").get_recording_state;
 pub const start_recording = @import("recording.zig").start_recording;
 pub const play_recording = @import("recording.zig").play_recording;
