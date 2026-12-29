@@ -9,6 +9,7 @@ pub const GameContext = struct {
     allocator: std.mem.Allocator,
     core: *core.Core,
     catalog: *const game.Catalog,
+    is_in_online_match: bool,
 };
 
 pub const GameQueue = sdk.misc.CallQueue(GameContext, 16);
@@ -25,6 +26,7 @@ pub const TestingContext = struct {
     catalog: game.Catalog,
     queue: GameQueue,
     used_bytes: std.atomic.Value(usize),
+    is_in_online_match: bool,
 
     const Self = @This();
 
@@ -37,6 +39,7 @@ pub const TestingContext = struct {
             .catalog = catalog,
             .queue = .empty,
             .used_bytes = .init(0),
+            .is_in_online_match = false,
         };
     }
 
@@ -50,6 +53,7 @@ pub const TestingContext = struct {
             .allocator = std.testing.allocator,
             .core = &self.core,
             .catalog = &self.catalog,
+            .is_in_online_match = self.is_in_online_match,
         };
     }
 

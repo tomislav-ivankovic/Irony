@@ -16,6 +16,7 @@ pub const get_frame = sdk.mcp.Tool(mcp.Context).from(GetFrameArguments, model.Fr
         \\the stage (stage_id, walls, floor_gimmicks), the camera and two players (players/0 and players/1)
         \\with their character, animation and move, attack, health, input, position, hurt_cylinders, hit_lines and more.
         \\A whole frame is a few thousand tokens. The output is the frame itself, for example: /players/0/health.
+        \\Fails during online matches, also for recorded frames.
         ,
         .annotations = .query,
         .selectable = true,
@@ -33,6 +34,7 @@ pub const get_frames = sdk.mcp.Tool(mcp.Context).from(GetFramesArguments, Frames
         \\to 60 (one second) and has no maximum. Fewer frames are returned when the recording ends sooner.
         \\Whole frames are about 15 KB each, so select only what is needed for long ranges.
         \\The output contains start and frames, for example: /frames/*/players/0/health.
+        \\Fails during online matches, also for recorded frames.
         ,
         .annotations = .query,
         .selectable = true,
@@ -56,6 +58,10 @@ const FramesOutput = struct {
 };
 
 fn getFrame(context: *mcp.GameContext, arguments: *const GetFrameArguments) anyerror!model.Frame {
+    expectNotInOnlineMatch(context) catch |err| {
+        sdk.misc.error_context.append("Failed to get the frame.", .{});
+        return err;
+    };
     const controller = &context.core.controller;
     if (arguments.frame_index) |frame_index| {
         const frame = controller.getFrameAt(frame_index) orelse {
@@ -75,6 +81,10 @@ fn getFrame(context: *mcp.GameContext, arguments: *const GetFrameArguments) anye
 }
 
 fn getFrames(context: *mcp.GameContext, arguments: *const GetFramesArguments) anyerror!FramesOutput {
+    expectNotInOnlineMatch(context) catch |err| {
+        sdk.misc.error_context.append("Failed to get the frames.", .{});
+        return err;
+    };
     const controller = &context.core.controller;
     const total_frames = controller.getTotalFrames();
     const start = arguments.start orelse controller.getCurrentFrameIndex() orelse {
@@ -101,6 +111,14 @@ fn getFrames(context: *mcp.GameContext, arguments: *const GetFramesArguments) an
 
 fn deinitFrames(context: *mcp.Context, output: *FramesOutput) void {
     context.allocator.free(output.frames);
+}
+
+// Also covers recorded frames, because frames recorded during the match could be read with a delay of one frame.
+fn expectNotInOnlineMatch(context: *const mcp.GameContext) !void {
+    if (context.is_in_online_match) {
+        sdk.misc.error_context.new("Reading frames is not allowed during online matches.", .{});
+        return error.OnlineMatch;
+    }
 }
 
 const testing = std.testing;
@@ -272,4 +290,23 @@ test "deinitFrames should free the frames with the allocator of the context" {
         .frames = try testing.allocator.dupe(model.Frame, &.{ .{}, .{} }),
     };
     deinitFrames(&context, &output);
+}
+
+test "getFrame and getFrames should fail during online matches, also for recorded frames" {
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    try testing_context.core.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
+    testing_context.is_in_online_match = true;
+    var context = testing_context.getGameContext();
+    defer sdk.misc.error_context.clear();
+
+    try testing.expectError(error.OnlineMatch, getFrame(&context, &.{ .frame_index = 0 }));
+    const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        \\1) Failed to get the frame.
+        \\2) Reading frames is not allowed during online matches.
+        \\
+    , message);
+    try testing.expectError(error.OnlineMatch, getFrames(&context, &.{ .start = 0 }));
 }

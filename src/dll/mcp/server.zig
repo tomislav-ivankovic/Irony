@@ -89,12 +89,14 @@ pub const Server = struct {
         io: std.Io,
         core_instance: *core.Core,
         catalog: *const game.Catalog,
+        is_in_online_match: bool,
     ) void {
         var game_context = mcp.GameContext{
             .io = io,
             .allocator = self.allocator,
             .core = core_instance,
             .catalog = catalog,
+            .is_in_online_match = is_in_online_match,
         };
         self.queue.process(io, &game_context);
     }

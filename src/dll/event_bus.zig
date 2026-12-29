@@ -223,7 +223,15 @@ pub const EventBus = struct {
 
     pub fn afterEngineTick(self: *Self, io: std.Io, game_memory: *game.Memory(build_info.game)) void {
         self.core.afterEngineTick(game_memory);
-        self.mcp_server.processCalls(io, &self.core, &game_memory.catalog);
+        const source = game.Capturer(build_info.game).captureSource(
+            game_memory.player_1.toConstPointer(),
+            game_memory.player_2.toConstPointer(),
+            game_memory.match.toConstPointer(),
+            game_memory.replay_mode.toConstPointer(),
+            &game_memory.functions,
+        );
+        const is_in_online_match = source == .live_game and game.isOnline(build_info.game, game_memory) != false;
+        self.mcp_server.processCalls(io, &self.core, &game_memory.catalog, is_in_online_match);
     }
 
     pub fn beforeGameplayTick(
