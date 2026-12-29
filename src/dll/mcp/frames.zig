@@ -11,6 +11,7 @@ pub const get_frame = sdk.mcp.Tool(mcp.Context).from(GetFrameArguments, model.Fr
         .description =
         \\Returns one frame of the recording, or the current frame when frame_index is omitted.
         \\The current frame is the frame of the game when live, otherwise the frame of the recording that is shown.
+        \\Frames are only captured in matches, so in menus the live frame is the last frame of the previous match.
         \\A frame contains the game, the match state (match_phase, frames_since_round_start, frames_left_in_round, ...),
         \\the stage (stage_id, walls, floor_gimmicks), the camera and two players (players/0 and players/1)
         \\with their character, animation and move, attack, health, input, position, hurt_cylinders, hit_lines and more.
