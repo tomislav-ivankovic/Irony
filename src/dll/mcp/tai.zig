@@ -60,12 +60,12 @@ pub const edit_tai_sequence = sdk.mcp.Tool(mcp.Context).from(EditSequenceArgumen
         \\Deletes delete_count rows of the tool assisted input sequence starting at the row start
         \\and inserts the rows in their place. Start defaults to 0 and delete_count to all rows from start,
         \\so only giving rows replaces the whole sequence. Delete_count 0 inserts, empty rows deletes.
-        \\Takes at most 3600 rows per call. The edit is one step that undo_tai_edit reverts
-        \\and selects the new rows in Irony's TAI window. Returns the counts of deleted and inserted rows.
+        \\The edit is one step that undo_tai_edit reverts and selects the new rows in Irony's TAI window.
+        \\Returns the counts of deleted and inserted rows.
         ,
         .annotations = .destructive_change,
     },
-    .function = mcp.onMainThread(editTaiSequence),
+    .raw_function = editTaiSequenceRaw,
 });
 
 pub const undo_tai_edit = sdk.mcp.Tool(mcp.Context).from(sdk.mcp.NoArguments, TaiState, .{
@@ -228,11 +228,14 @@ const GetSequenceArguments = struct {
 };
 
 const EditSequenceArguments = struct {
-    rows: Rows,
+    rows: []const SequenceItem,
     start: usize = 0,
     delete_count: ?usize = null,
+};
 
-    const Rows = sdk.misc.BoundedArray(3600, SequenceItem, .{}, false);
+const EditRangeArguments = struct {
+    start: usize = 0,
+    delete_count: ?usize = null,
 };
 
 const SelectRowsArguments = struct {
@@ -371,6 +374,46 @@ fn deinitSequenceOutput(context: *mcp.Context, output: *SequenceOutput) void {
     context.allocator.free(output.rows);
 }
 
+fn editTaiSequenceRaw(context: *mcp.Context, body: []const u8) anyerror!EditOutput {
+    const range = sdk.mcp.json_rpc.readParams(struct { arguments: EditRangeArguments }, body) catch |err| {
+        sdk.misc.error_context.append("Failed to read start and delete_count. ({s})", .{@errorName(err)});
+        return error.InvalidArguments;
+    };
+    var rows = readRows(context.allocator, body) catch |err| {
+        sdk.misc.error_context.append("Failed to read rows. ({s})", .{@errorName(err)});
+        return error.InvalidArguments;
+    };
+    defer rows.deinit(context.allocator);
+    return mcp.onMainThread(editTaiSequence)(context, &.{
+        .rows = rows.items,
+        .start = range.arguments.start,
+        .delete_count = range.arguments.delete_count,
+    });
+}
+
+fn readRows(allocator: std.mem.Allocator, body: []const u8) !std.ArrayList(SequenceItem) {
+    var reader = std.Io.Reader.fixed(body);
+    var scratch_buffer: [1024]u8 = undefined;
+    var scratch_allocator = std.heap.FixedBufferAllocator.init(&scratch_buffer);
+    var json_reader = std.json.Reader.init(scratch_allocator.allocator(), &reader);
+    defer json_reader.deinit();
+    sdk.mcp.json_rpc.seekParam(&json_reader, scratch_allocator.allocator(), &.{ "arguments", "rows" }) catch |err| {
+        sdk.misc.error_context.append("Failed to find rows.", .{});
+        return err;
+    };
+    return sdk.io.readLargeJsonArrayInner(
+        SequenceItem,
+        allocator,
+        &json_reader,
+        scratch_allocator.allocator(),
+        null,
+        &.strict,
+    ) catch |err| {
+        sdk.misc.error_context.append("Failed to read the array of rows.", .{});
+        return err;
+    };
+}
+
 fn editTaiSequence(context: *mcp.GameContext, arguments: *const EditSequenceArguments) anyerror!EditOutput {
     const tai = &context.core.tool_assisted_input;
     const editor = &context.core.tai_editor;
@@ -383,7 +426,7 @@ fn editTaiSequence(context: *mcp.GameContext, arguments: *const EditSequenceArgu
         return error.StartOutOfRange;
     }
     const delete_count = @min(arguments.delete_count orelse len, len - arguments.start);
-    const rows = arguments.rows.asSlice();
+    const rows = arguments.rows;
     editor.selection = .{
         .start = .{ .index = arguments.start, .player_id = .player_1 },
         .end = .{ .index = arguments.start + (delete_count -| 1), .player_id = .player_2 },
@@ -615,19 +658,19 @@ test "editTaiSequence should replace, insert and delete rows as one undoable edi
     var context = testing_context.getGameContext();
 
     try testing.expectEqual(EditOutput{ .start = 0, .deleted = 2, .inserted = 3, .sequence_length = 3 }, try editTaiSequence(&context, &.{
-        .rows = .fromArray([_]SequenceItem{
+        .rows = &[_]SequenceItem{
             .{ .player_1 = .{ .button_1 = true } },
             .{ .player_1 = .{ .button_2 = true } },
             .{ .player_1 = .{ .button_3 = true } },
-        }),
+        },
     }));
     try testing.expectEqual(EditOutput{ .start = 1, .deleted = 0, .inserted = 1, .sequence_length = 4 }, try editTaiSequence(&context, &.{
-        .rows = .fromArray([_]SequenceItem{.{ .player_2 = .{ .heat = true } }}),
+        .rows = &[_]SequenceItem{.{ .player_2 = .{ .heat = true } }},
         .start = 1,
         .delete_count = 0,
     }));
     try testing.expectEqual(EditOutput{ .start = 2, .deleted = 2, .inserted = 0, .sequence_length = 2 }, try editTaiSequence(&context, &.{
-        .rows = .empty,
+        .rows = &.{},
         .start = 2,
         .delete_count = 10,
     }));
@@ -650,7 +693,7 @@ test "editTaiSequence should fail without changes when start is after the end of
     var context = testing_context.getGameContext();
     defer sdk.misc.error_context.clear();
 
-    try testing.expectError(error.StartOutOfRange, editTaiSequence(&context, &.{ .rows = .empty, .start = 3 }));
+    try testing.expectError(error.StartOutOfRange, editTaiSequence(&context, &.{ .rows = &.{}, .start = 3 }));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
     defer testing.allocator.free(message);
     try testing.expectEqualStrings("1) Start 3 is after the end of the sequence with 2 rows.\n", message);
@@ -694,7 +737,7 @@ test "clearTaiSequence should delete all rows and clear the undo history" {
     var testing_context = mcp.TestingContext.init(.{});
     defer testing_context.deinit();
     var context = testing_context.getGameContext();
-    _ = try editTaiSequence(&context, &.{ .rows = .fromArray([_]SequenceItem{ .{}, .{} }) });
+    _ = try editTaiSequence(&context, &.{ .rows = &[_]SequenceItem{ .{}, .{} } });
 
     const state = try clearTaiSequence(&context, &.{});
     try testing.expectEqual(0, state.sequence_length);
@@ -711,7 +754,7 @@ test "importTaiFromRecording should replace the sequence with the inputs of the 
     frame_2.getPlayerById(.player_2).input = .{ .button_2 = true };
     try core_instance.controller.recording.appendSlice(testing.allocator, &.{ frame_1, frame_2 });
     var context = testing_context.getGameContext();
-    _ = try editTaiSequence(&context, &.{ .rows = .fromArray([_]SequenceItem{.{}}) });
+    _ = try editTaiSequence(&context, &.{ .rows = &[_]SequenceItem{.{}} });
 
     const state = try importTaiFromRecording(&context, &.{});
     try testing.expectEqual(false, state.can_undo);
@@ -725,7 +768,7 @@ test "importTaiFromRecording should fail without changes when the recording has 
     var testing_context = mcp.TestingContext.init(.{});
     defer testing_context.deinit();
     var context = testing_context.getGameContext();
-    _ = try editTaiSequence(&context, &.{ .rows = .fromArray([_]SequenceItem{.{}}) });
+    _ = try editTaiSequence(&context, &.{ .rows = &[_]SequenceItem{.{}} });
     defer sdk.misc.error_context.clear();
 
     try testing.expectError(error.EmptyRecording, importTaiFromRecording(&context, &.{}));
@@ -804,4 +847,53 @@ test "playTai should fail with the reason when playing does not finish" {
         \\3) Playing was stopped.
         \\
     , message);
+}
+
+test "editTaiSequenceRaw should read any number of rows and the range from the request body" {
+    const Body = struct { text: []const u8 };
+    const Functions = struct {
+        fn edit(context: *mcp.Context, body: *const Body) anyerror!EditOutput {
+            return editTaiSequenceRaw(context, body.text);
+        }
+    };
+    var body = std.Io.Writer.Allocating.init(testing.allocator);
+    defer body.deinit();
+    try body.writer.writeAll(
+        \\{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"edit_tai_sequence","arguments":{"start":0,"rows":[
+    );
+    for (0..5000) |index| {
+        try body.writer.writeAll(if (index == 0) "" else ",");
+        try body.writer.writeAll(
+            \\{"player_1":"df1+2"}
+        );
+    }
+    try body.writer.writeAll("]}}}");
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+
+    const run = try testing_context.runOnServerThread(Functions.edit, &.{ .text = body.written() }, {}, null);
+    try testing.expectEqual(EditOutput{ .start = 0, .deleted = 0, .inserted = 5000, .sequence_length = 5000 }, try run.result);
+    try testing.expectEqual(
+        SequenceItem{ .player_1 = .{ .down = true, .forward = true, .button_1 = true, .button_2 = true } },
+        testing_context.core.tool_assisted_input.sequence.items[4999],
+    );
+}
+
+test "editTaiSequenceRaw should fail with invalid arguments when a row can not be read" {
+    const Body = struct { text: []const u8 };
+    const Functions = struct {
+        fn edit(context: *mcp.Context, body: *const Body) anyerror!EditOutput {
+            return editTaiSequenceRaw(context, body.text);
+        }
+    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+
+    const run = try testing_context.runOnServerThread(Functions.edit, &.{
+        .text =
+        \\{"params":{"arguments":{"rows":[{"player_1":"df+x"}]}}}
+        ,
+    }, {}, null);
+    try testing.expectError(error.InvalidArguments, run.result);
+    try testing.expectEqual(0, testing_context.core.tool_assisted_input.sequence.items.len);
 }
