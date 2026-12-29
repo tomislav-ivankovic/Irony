@@ -107,7 +107,7 @@ pub const ToolAssistedInput = struct {
                 if (mode.restore_slot) |slot| {
                     if (save_states.states.get(slot) != null) {
                         std.log.info("Requesting the restore of {s} before the first input.", .{slot.getName()});
-                        save_states.request(.{ .slot = slot, .action = .restore });
+                        _ = save_states.request(.{ .slot = slot, .action = .restore });
                     } else {
                         std.log.info("Not restoring {s} before the first input because it is empty.", .{slot.getName()});
                     }
@@ -490,19 +490,19 @@ test "should request restoring the restore slot together with the first input wh
 
     input.play_config.restore_slot = .slot_3;
     input.play();
-    try testing.expectEqual(null, save_states.pending_request);
+    try testing.expectEqual(null, save_states.getPendingRequest());
 
     input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
     try testing.expectEqual(
         core.SaveStateRequest{ .slot = .slot_3, .action = .restore },
-        save_states.pending_request,
+        save_states.getPendingRequest(),
     );
 
     save_states.cancelRequest();
     input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(model.Input{ .button_2 = true }, input_override.player_1.?.current_input);
-    try testing.expectEqual(null, save_states.pending_request);
+    try testing.expectEqual(null, save_states.getPendingRequest());
 }
 
 test "should request restoring the restore slot only once when repeating" {
@@ -522,13 +522,13 @@ test "should request restoring the restore slot only once when repeating" {
     input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(
         core.SaveStateRequest{ .slot = .slot_1, .action = .restore },
-        save_states.pending_request,
+        save_states.getPendingRequest(),
     );
 
     save_states.cancelRequest();
     input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
-    try testing.expectEqual(null, save_states.pending_request);
+    try testing.expectEqual(null, save_states.getPendingRequest());
 }
 
 test "should not request restoring the restore slot when it is empty" {
@@ -545,7 +545,7 @@ test "should not request restoring the restore slot when it is empty" {
 
     input.processFrame(&input_override, .practice, false, &save_states);
     try testing.expectEqual(model.Input{ .button_1 = true }, input_override.player_1.?.current_input);
-    try testing.expectEqual(null, save_states.pending_request);
+    try testing.expectEqual(null, save_states.getPendingRequest());
 }
 
 test "should request fast simulation until the frame after the last input only once when playing with fast simulation" {

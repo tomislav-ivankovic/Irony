@@ -50,7 +50,7 @@ fn drawRow(save_states: *core.SaveStates(.{}), slot: core.SaveStateSlot, state: 
     }
 
     _ = imgui.igTableNextColumn();
-    drawStateText(save_states.pending_request, slot, state);
+    drawStateText(save_states.getPendingRequest(), slot, state);
 
     _ = imgui.igTableNextColumn();
     drawRestoreButton(save_states, slot);
@@ -95,7 +95,7 @@ fn getSlotKeyName(slot: core.SaveStateSlot) [:0]const u8 {
 }
 
 fn hasPendingRequest(save_states: *const core.SaveStates(.{}), slot: core.SaveStateSlot) bool {
-    const request = save_states.pending_request orelse return false;
+    const request = save_states.getPendingRequest() orelse return false;
     return request.slot == slot;
 }
 
@@ -113,7 +113,7 @@ fn drawRestoreButton(save_states: *core.SaveStates(.{}), slot: core.SaveStateSlo
     defer imgui.igEndDisabled();
 
     if (imgui.igButton(" ↧ ###restore", .{})) {
-        save_states.request(.{ .slot = slot, .action = .restore });
+        _ = save_states.request(.{ .slot = slot, .action = .restore });
     }
     if (imgui.igIsItemHovered(0)) {
         imgui.igSetTooltip("Restore [%s]", getSlotKeyName(slot).ptr);
@@ -127,7 +127,7 @@ fn handleRestoreShortcut(save_states: *core.SaveStates(.{}), slot: core.SaveStat
     if (!imgui.igShortcut_Nil(getSlotKey(slot), imgui.ImGuiInputFlags_RouteGlobal)) {
         return;
     }
-    save_states.request(.{ .slot = slot, .action = .restore });
+    _ = save_states.request(.{ .slot = slot, .action = .restore });
 }
 
 fn isTakeSnapshotDisabled(save_states: *const core.SaveStates(.{}), slot: core.SaveStateSlot) bool {
@@ -142,7 +142,7 @@ fn drawTakeSnapshotButton(save_states: *core.SaveStates(.{}), slot: core.SaveSta
     defer imgui.igEndDisabled();
 
     if (imgui.igButton(" 📷 ###take_snapshot", .{})) {
-        save_states.request(.{ .slot = slot, .action = .take_snapshot });
+        _ = save_states.request(.{ .slot = slot, .action = .take_snapshot });
     }
     if (imgui.igIsItemHovered(0)) {
         imgui.igSetTooltip("Take Snapshot [Ctrl + %s]", getSlotKeyName(slot).ptr);
@@ -157,7 +157,7 @@ fn handleTakeSnapshotShortcut(save_states: *core.SaveStates(.{}), slot: core.Sav
     if (!imgui.igShortcut_Nil(key_chord, imgui.ImGuiInputFlags_RouteGlobal)) {
         return;
     }
-    save_states.request(.{ .slot = slot, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = slot, .action = .take_snapshot });
 }
 
 fn isClearSlotDisabled(save_states: *const core.SaveStates(.{}), slot: core.SaveStateSlot) bool {
@@ -261,12 +261,12 @@ test "should draw pending snapshot or pending restore instead of the state of th
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("//Window/table");
 
-            save_states.request(.{ .slot = .slot_3, .action = .take_snapshot });
+            _ = save_states.request(.{ .slot = .slot_3, .action = .take_snapshot });
             ctx.yield(1);
             try ctx.expectItemExists("slot_3/Pending snapshot...");
             try ctx.expectItemExists("slot_4/Snapshot");
 
-            save_states.request(.{ .slot = .slot_4, .action = .restore });
+            _ = save_states.request(.{ .slot = .slot_4, .action = .restore });
             ctx.yield(1);
             try ctx.expectItemExists("slot_4/Pending restore...");
             try ctx.expectItemExists("slot_3/Empty");
@@ -294,7 +294,7 @@ test "should request taking a snapshot into the slot when take snapshot is click
             ctx.itemClick("slot_5/###take_snapshot", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(
                 core.SaveStateRequest{ .slot = .slot_5, .action = .take_snapshot },
-                save_states.pending_request,
+                save_states.getPendingRequest(),
             );
         }
     };
@@ -320,7 +320,7 @@ test "should request restoring the slot when restore is clicked" {
             ctx.itemClick("slot_6/###restore", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(
                 core.SaveStateRequest{ .slot = .slot_6, .action = .restore },
-                save_states.pending_request,
+                save_states.getPendingRequest(),
             );
         }
     };
@@ -368,7 +368,7 @@ test "restore and clear slot should be disabled when the slot is empty" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("//Window/table");
             ctx.itemClick("slot_8/###restore", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(null, save_states.pending_request);
+            try testing.expectEqual(null, save_states.getPendingRequest());
             const clear_slot_flags = ctx.itemInfo("slot_8/###clear_slot", 0).ItemFlags;
             try testing.expect(clear_slot_flags & imgui.ImGuiItemFlags_Disabled != 0);
         }
@@ -393,19 +393,19 @@ test "restore and take snapshot should do nothing on the row with the pending re
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("//Window/table");
 
-            save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
+            _ = save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
             ctx.itemClick("slot_2/###restore", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(
                 core.SaveStateRequest{ .slot = .slot_2, .action = .take_snapshot },
-                save_states.pending_request,
+                save_states.getPendingRequest(),
             );
             try testing.expectEqual(core.SaveState{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } }, save_states.states.get(.slot_2));
 
-            save_states.request(.{ .slot = .slot_2, .action = .restore });
+            _ = save_states.request(.{ .slot = .slot_2, .action = .restore });
             ctx.itemClick("slot_2/###take_snapshot", imgui.ImGuiMouseButton_Left, 0);
             try testing.expectEqual(
                 core.SaveStateRequest{ .slot = .slot_2, .action = .restore },
-                save_states.pending_request,
+                save_states.getPendingRequest(),
             );
         }
     };
@@ -437,7 +437,7 @@ test "should draw cancel request instead of clear slot on the row with the pendi
     };
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
-    Test.save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
+    _ = Test.save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -455,14 +455,14 @@ test "should cancel the pending request when cancel request is clicked" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.setRef("//Window/table");
             ctx.itemClick("slot_3/###cancel_request", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(null, save_states.pending_request);
+            try testing.expectEqual(null, save_states.getPendingRequest());
             try testing.expectEqual(core.SaveState{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } }, save_states.states.get(.slot_3));
         }
     };
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
     Test.save_states.states.set(.slot_3, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
-    Test.save_states.request(.{ .slot = .slot_3, .action = .restore });
+    _ = Test.save_states.request(.{ .slot = .slot_3, .action = .restore });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -479,12 +479,12 @@ test "should request restoring the slot when its number key is pressed" {
             ctx.keyPress(imgui.ImGuiKey_1, 1);
             try testing.expectEqual(
                 core.SaveStateRequest{ .slot = .slot_1, .action = .restore },
-                save_states.pending_request,
+                save_states.getPendingRequest(),
             );
             ctx.keyPress(imgui.ImGuiKey_0, 1);
             try testing.expectEqual(
                 core.SaveStateRequest{ .slot = .slot_10, .action = .restore },
-                save_states.pending_request,
+                save_states.getPendingRequest(),
             );
         }
     };
@@ -509,12 +509,12 @@ test "should request taking a snapshot into the slot when ctrl and its number ke
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_3, 1);
             try testing.expectEqual(
                 core.SaveStateRequest{ .slot = .slot_3, .action = .take_snapshot },
-                save_states.pending_request,
+                save_states.getPendingRequest(),
             );
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_0, 1);
             try testing.expectEqual(
                 core.SaveStateRequest{ .slot = .slot_10, .action = .take_snapshot },
-                save_states.pending_request,
+                save_states.getPendingRequest(),
             );
         }
     };
@@ -535,7 +535,7 @@ test "restore shortcut should do nothing when the slot is empty" {
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.keyPress(imgui.ImGuiKey_2, 1);
-            try testing.expectEqual(null, save_states.pending_request);
+            try testing.expectEqual(null, save_states.getPendingRequest());
         }
     };
     Test.save_states = .init(testing.allocator);
@@ -554,18 +554,18 @@ test "shortcuts should do nothing for the slot with the pending request" {
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
-            save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
+            _ = save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
             ctx.keyPress(imgui.ImGuiKey_4, 1);
             try testing.expectEqual(
                 core.SaveStateRequest{ .slot = .slot_4, .action = .take_snapshot },
-                save_states.pending_request,
+                save_states.getPendingRequest(),
             );
 
-            save_states.request(.{ .slot = .slot_4, .action = .restore });
+            _ = save_states.request(.{ .slot = .slot_4, .action = .restore });
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_4, 1);
             try testing.expectEqual(
                 core.SaveStateRequest{ .slot = .slot_4, .action = .restore },
-                save_states.pending_request,
+                save_states.getPendingRequest(),
             );
         }
     };
@@ -598,7 +598,7 @@ test "shortcuts should do nothing while a modal popup is open" {
             ctx.yield(1);
             ctx.keyPress(imgui.ImGuiKey_5, 1);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_6, 1);
-            try testing.expectEqual(null, save_states.pending_request);
+            try testing.expectEqual(null, save_states.getPendingRequest());
             ctx.popupCloseAll();
         }
     };
@@ -632,7 +632,7 @@ test "restore and take snapshot should be disabled when save states are not allo
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
     Test.save_states.states.set(.slot_1, .{ .snapshot = .{ .id = 0, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } });
-    Test.save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
+    _ = Test.save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -648,7 +648,7 @@ test "shortcuts should do nothing when save states are not allowed" {
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             ctx.keyPress(imgui.ImGuiKey_1, 1);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_2, 1);
-            try testing.expectEqual(null, save_states.pending_request);
+            try testing.expectEqual(null, save_states.getPendingRequest());
         }
     };
     Test.save_states = .init(testing.allocator);

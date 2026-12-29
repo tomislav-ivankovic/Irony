@@ -82,10 +82,17 @@ pub fn SaveStates(comptime config: SaveStatesConfig) type {
             available: config.Snapshots,
         } = .not_initialized,
         states: std.EnumArray(SaveStateSlot, ?SaveState) = .initFill(null),
-        pending_request: ?SaveStateRequest = null,
+        pending: ?Pending = null,
+        recent_operations: core.RecentOperations(max_recent_operations) = .{},
         is_allowed: bool = false,
 
         const Self = @This();
+        const Pending = struct {
+            request: SaveStateRequest,
+            operation_id: core.OperationId,
+        };
+
+        pub const max_recent_operations = 8;
 
         pub fn init(allocator: std.mem.Allocator) Self {
             return .{ .allocator = allocator };
@@ -98,24 +105,36 @@ pub fn SaveStates(comptime config: SaveStatesConfig) type {
             }
             self.snapshots = .not_initialized;
             self.states = .initFill(null);
-            self.pending_request = null;
+            self.pending = null;
         }
 
-        pub fn request(self: *Self, new_request: SaveStateRequest) void {
-            self.pending_request = new_request;
+        pub fn request(self: *Self, new_request: SaveStateRequest) core.OperationId {
+            self.cancelPending(error.Replaced, "The request was replaced by a newer request.", .{});
+            const operation_id = self.recent_operations.start();
+            self.pending = .{ .request = new_request, .operation_id = operation_id };
+            return operation_id;
         }
 
         pub fn cancelRequest(self: *Self) void {
-            self.pending_request = null;
+            self.cancelPending(error.Canceled, "The request was canceled.", .{});
         }
 
         pub fn clearSlot(self: *Self, slot: SaveStateSlot) void {
-            if (self.pending_request) |pending_request| {
+            if (self.getPendingRequest()) |pending_request| {
                 if (pending_request.slot == slot) {
-                    self.pending_request = null;
+                    self.cancelPending(error.Canceled, "The request was canceled because {t} was cleared.", .{slot});
                 }
             }
             self.removeState(slot);
+        }
+
+        pub fn getPendingRequest(self: *const Self) ?SaveStateRequest {
+            const pending = self.pending orelse return null;
+            return pending.request;
+        }
+
+        pub fn getOperationStatus(self: *const Self, id: core.OperationId) core.OperationStatus {
+            return self.recent_operations.getStatus(id);
         }
 
         pub fn update(
@@ -126,12 +145,12 @@ pub fn SaveStates(comptime config: SaveStatesConfig) type {
         ) void {
             self.is_allowed = isAllowed(source, is_online);
             if (!self.is_allowed) {
-                if (self.pending_request) |pending_request| {
+                if (self.getPendingRequest()) |pending_request| {
                     std.log.info(
                         "Cancelled the pending request for {s} because save states are not allowed.",
                         .{pending_request.slot.getName()},
                     );
-                    self.pending_request = null;
+                    self.cancelPending(error.NotAllowed, not_allowed_message, .{});
                 }
             }
             const game_memory = game_memory_maybe orelse return;
@@ -148,16 +167,15 @@ pub fn SaveStates(comptime config: SaveStatesConfig) type {
         ) ?SaveState.Snapshot {
             self.is_allowed = isAllowed(source, is_online);
             self.removeInvalidStates(game_memory);
-            const pending_request = self.pending_request orelse return null;
-            self.pending_request = null;
+            const pending = self.pending orelse return null;
+            self.pending = null;
+            const pending_request = pending.request;
             if (!self.is_allowed) {
+                sdk.misc.error_context.new(not_allowed_message, .{});
                 if (!builtin.is_test) {
-                    sdk.misc.error_context.new(
-                        "Save states are only allowed in practice mode, offline matches and replay playback.",
-                        .{},
-                    );
                     sdk.misc.error_context.logWarning(error.NotAllowed);
                 }
+                self.failOperation(pending.operation_id, error.NotAllowed);
                 return null;
             }
             switch (pending_request.action) {
@@ -168,21 +186,47 @@ pub fn SaveStates(comptime config: SaveStatesConfig) type {
                         frame_pipeline,
                         previous_frame_pipeline,
                     ) catch |err| {
+                        sdk.misc.error_context.append("Failed to take a snapshot into {t}.", .{pending_request.slot});
                         if (!builtin.is_test) {
-                            sdk.misc.error_context.append("Failed to take a snapshot into {t}.", .{pending_request.slot});
                             sdk.misc.error_context.logError(err);
                         }
+                        self.failOperation(pending.operation_id, err);
+                        return null;
                     };
+                    self.recent_operations.finish(pending.operation_id, .succeeded);
                     return null;
                 },
-                .restore => return self.restore(game_memory, pending_request.slot) catch |err| {
-                    if (!builtin.is_test) {
+                .restore => {
+                    const snapshot = self.restore(game_memory, pending_request.slot) catch |err| {
                         sdk.misc.error_context.append("Failed to restore the state from {t}.", .{pending_request.slot});
-                        sdk.misc.error_context.logError(err);
-                    }
-                    return null;
+                        if (!builtin.is_test) {
+                            sdk.misc.error_context.logError(err);
+                        }
+                        self.failOperation(pending.operation_id, err);
+                        return null;
+                    };
+                    self.recent_operations.finish(pending.operation_id, .succeeded);
+                    return snapshot;
                 },
             }
+        }
+
+        const not_allowed_message = "Save states are only allowed in practice mode, offline matches and replay playback.";
+
+        // Uses its own error context, because canceling is not caused by an error on this thread.
+        fn cancelPending(self: *Self, err: anyerror, comptime format: []const u8, args: anytype) void {
+            const pending = self.pending orelse return;
+            self.pending = null;
+            var error_context = @TypeOf(sdk.misc.error_context){};
+            error_context.new(format, args);
+            self.recent_operations.finish(pending.operation_id, .{ .failed = .{ .err = err, .error_context = error_context } });
+        }
+
+        fn failOperation(self: *Self, operation_id: core.OperationId, err: anyerror) void {
+            self.recent_operations.finish(operation_id, .{ .failed = .{
+                .err = err,
+                .error_context = sdk.misc.error_context.save(),
+            } });
         }
 
         fn isAllowed(source_maybe: ?model.Source, is_online: ?bool) bool {
@@ -396,10 +440,10 @@ test "take snapshot request should take a snapshot with the battle generation on
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_3, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_3, .action = .take_snapshot });
     try testing.expectEqual(0, MockSnapshots.init_call_count);
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
-    try testing.expectEqual(null, save_states.pending_request);
+    try testing.expectEqual(null, save_states.getPendingRequest());
     try testing.expectEqual(1, MockSnapshots.init_call_count);
     const snapshots = &save_states.snapshots.available;
     try testing.expectEqual(1, snapshots.save_call_count);
@@ -416,9 +460,9 @@ test "take snapshot request should discard the old snapshot of the slot" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
-    save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     const snapshots = &save_states.snapshots.available;
     try testing.expectEqual(2, snapshots.save_call_count);
@@ -436,12 +480,12 @@ test "restore request should restore the snapshot of the slot with the battle ge
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
-    save_states.request(.{ .slot = .slot_6, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_6, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     battle_generation = 4;
-    save_states.request(.{ .slot = .slot_2, .action = .restore });
+    _ = save_states.request(.{ .slot = .slot_2, .action = .restore });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     const snapshots = &save_states.snapshots.available;
     try testing.expectEqual(1, snapshots.load_call_count);
@@ -458,7 +502,7 @@ test "take snapshot request should store the frame pipelines and return null" {
 
     const frame_pipeline = core.FramePipeline{ .hit_detector = .{ .player_1_move_already_connected = true } };
     const previous_frame_pipeline = core.FramePipeline{ .hit_detector = .{ .player_2_move_already_connected = true } };
-    save_states.request(.{ .slot = .slot_5, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_5, .action = .take_snapshot });
     try testing.expectEqual(
         null,
         save_states.beforeTick(&game_memory, .practice, false, &frame_pipeline, &previous_frame_pipeline),
@@ -482,9 +526,9 @@ test "restore request should return the restored snapshot" {
 
     const frame_pipeline = core.FramePipeline{ .hit_detector = .{ .player_1_move_already_connected = true } };
     const previous_frame_pipeline = core.FramePipeline{ .hit_detector = .{ .player_2_move_already_connected = true } };
-    save_states.request(.{ .slot = .slot_8, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_8, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &frame_pipeline, &previous_frame_pipeline);
-    save_states.request(.{ .slot = .slot_8, .action = .restore });
+    _ = save_states.request(.{ .slot = .slot_8, .action = .restore });
     try testing.expectEqual(
         SaveState.Snapshot{
             .id = 100,
@@ -502,7 +546,7 @@ test "restore request should return null when the slot is empty" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_1, .action = .restore });
+    _ = save_states.request(.{ .slot = .slot_1, .action = .restore });
     try testing.expectEqual(null, save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{}));
 }
 
@@ -513,7 +557,7 @@ test "restore request should do nothing when the slot is empty" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_1, .action = .restore });
+    _ = save_states.request(.{ .slot = .slot_1, .action = .restore });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     try testing.expectEqual(0, MockSnapshots.init_call_count);
 }
@@ -524,7 +568,7 @@ test "clearSlot should discard the snapshot and empty the slot" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_5, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_5, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     save_states.clearSlot(.slot_5);
     const snapshots = &save_states.snapshots.available;
@@ -537,20 +581,20 @@ test "clearSlot should cancel the pending request of the same slot" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_7, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_7, .action = .take_snapshot });
     save_states.clearSlot(.slot_7);
-    try testing.expectEqual(null, save_states.pending_request);
+    try testing.expectEqual(null, save_states.getPendingRequest());
 }
 
 test "clearSlot should keep the pending request of a different slot" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_7, .action = .restore });
+    _ = save_states.request(.{ .slot = .slot_7, .action = .restore });
     save_states.clearSlot(.slot_8);
     try testing.expectEqual(
         SaveStateRequest{ .slot = .slot_7, .action = .restore },
-        save_states.pending_request,
+        save_states.getPendingRequest(),
     );
 }
 
@@ -560,15 +604,15 @@ test "update should keep the pending request of a slot whose state it removes" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_10, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_10, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     save_states.snapshots.available.invalid_ids = &.{100};
-    save_states.request(.{ .slot = .slot_10, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_10, .action = .take_snapshot });
     save_states.update(&game_memory, .practice, false);
     try testing.expectEqual(null, save_states.states.get(.slot_10));
     try testing.expectEqual(
         SaveStateRequest{ .slot = .slot_10, .action = .take_snapshot },
-        save_states.pending_request,
+        save_states.getPendingRequest(),
     );
 }
 
@@ -578,9 +622,9 @@ test "update should remove the states whose snapshots are invalid" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_3, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_3, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
-    save_states.request(.{ .slot = .slot_8, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_8, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     const snapshots = &save_states.snapshots.available;
     snapshots.invalid_ids = &.{100};
@@ -600,9 +644,9 @@ test "update should check the snapshot of every state with the battle generation
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
-    save_states.request(.{ .slot = .slot_9, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_9, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     const snapshots = &save_states.snapshots.available;
     snapshots.is_valid_call_count = 0;
@@ -619,7 +663,7 @@ test "update should do nothing without game memory" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     const snapshots = &save_states.snapshots.available;
     snapshots.invalid_ids = &.{100};
@@ -638,11 +682,11 @@ test "before tick should remove the states whose snapshots are invalid before pr
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_6, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_6, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     const snapshots = &save_states.snapshots.available;
     snapshots.invalid_ids = &.{100};
-    save_states.request(.{ .slot = .slot_6, .action = .restore });
+    _ = save_states.request(.{ .slot = .slot_6, .action = .restore });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     try testing.expectEqual(0, snapshots.load_call_count);
     try testing.expectEqual(1, snapshots.discard_call_count);
@@ -657,8 +701,8 @@ test "a later request should replace the pending one" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
-    save_states.request(.{ .slot = .slot_3, .action = .restore });
+    _ = save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_3, .action = .restore });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     try testing.expectEqual(0, MockSnapshots.init_call_count);
     try testing.expectEqual(null, save_states.states.get(.slot_2));
@@ -671,9 +715,9 @@ test "cancelRequest should stop the pending request from being processed" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_5, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_5, .action = .take_snapshot });
     save_states.cancelRequest();
-    try testing.expectEqual(null, save_states.pending_request);
+    try testing.expectEqual(null, save_states.getPendingRequest());
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     try testing.expectEqual(0, MockSnapshots.init_call_count);
     try testing.expectEqual(null, save_states.states.get(.slot_5));
@@ -688,9 +732,9 @@ test "requests should not try to initialize snapshots again after initialization
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_1, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_1, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
-    save_states.request(.{ .slot = .slot_1, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_1, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     try testing.expectEqual(1, MockSnapshots.init_call_count);
     try testing.expectEqual(null, save_states.states.get(.slot_1));
@@ -702,7 +746,7 @@ test "deinit should deinit snapshots when they are initialized" {
     const game_memory = game.Memory(build_info.game).testingInit(.{ .battle_generation = &battle_generation });
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
 
-    save_states.request(.{ .slot = .slot_1, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_1, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
     save_states.deinit();
     try testing.expectEqual(1, MockSnapshots.deinit_call_count);
@@ -717,9 +761,9 @@ test "requests should be dropped when the source does not allow save states" {
         var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
         defer save_states.deinit();
 
-        save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
+        _ = save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
         _ = save_states.beforeTick(&game_memory, source, true, &.{}, &.{});
-        try testing.expectEqual(null, save_states.pending_request);
+        try testing.expectEqual(null, save_states.getPendingRequest());
         try testing.expectEqual(0, MockSnapshots.init_call_count);
         try testing.expectEqual(null, save_states.states.get(.slot_2));
     }
@@ -731,11 +775,11 @@ test "restore request should be dropped when the source does not allow save stat
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_3, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_3, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
-    save_states.request(.{ .slot = .slot_3, .action = .restore });
+    _ = save_states.request(.{ .slot = .slot_3, .action = .restore });
     _ = save_states.beforeTick(&game_memory, .live_game, true, &.{}, &.{});
-    try testing.expectEqual(null, save_states.pending_request);
+    try testing.expectEqual(null, save_states.getPendingRequest());
     try testing.expectEqual(0, save_states.snapshots.available.load_call_count);
 }
 
@@ -745,10 +789,10 @@ test "requests should be processed in replay playback" {
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_4, .action = .take_snapshot });
     _ = save_states.beforeTick(&game_memory, .replay_playback, false, &.{}, &.{});
     try testing.expectEqual(SaveState{ .snapshot = .{ .id = 100, .frame_pipeline = .{}, .previous_frame_pipeline = .{} } }, save_states.states.get(.slot_4));
-    save_states.request(.{ .slot = .slot_4, .action = .restore });
+    _ = save_states.request(.{ .slot = .slot_4, .action = .restore });
     _ = save_states.beforeTick(&game_memory, .replay_playback, false, &.{}, &.{});
     try testing.expectEqual(1, save_states.snapshots.available.load_call_count);
 }
@@ -799,12 +843,148 @@ test "update should cancel the pending request when save states are not allowed"
     var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
     defer save_states.deinit();
 
-    save_states.request(.{ .slot = .slot_5, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_5, .action = .take_snapshot });
     save_states.update(null, .practice, false);
     try testing.expectEqual(
         SaveStateRequest{ .slot = .slot_5, .action = .take_snapshot },
-        save_states.pending_request,
+        save_states.getPendingRequest(),
     );
     save_states.update(null, null, false);
-    try testing.expectEqual(null, save_states.pending_request);
+    try testing.expectEqual(null, save_states.getPendingRequest());
+}
+
+test "getOperationStatus should return in progress until the request is processed and then succeeded" {
+    const battle_generation: u64 = 0;
+    const game_memory = game.Memory(build_info.game).testingInit(.{ .battle_generation = &battle_generation });
+    var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
+    defer save_states.deinit();
+
+    const take_id = save_states.request(.{ .slot = .slot_1, .action = .take_snapshot });
+    try testing.expectEqual(.in_progress, save_states.getOperationStatus(take_id));
+    _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
+    try testing.expectEqual(.succeeded, save_states.getOperationStatus(take_id));
+
+    const restore_id = save_states.request(.{ .slot = .slot_1, .action = .restore });
+    try testing.expectEqual(.in_progress, save_states.getOperationStatus(restore_id));
+    _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
+    try testing.expectEqual(.succeeded, save_states.getOperationStatus(restore_id));
+}
+
+test "getOperationStatus should return the error and error context of a request that failed" {
+    const battle_generation: u64 = 0;
+    const game_memory = game.Memory(build_info.game).testingInit(.{ .battle_generation = &battle_generation });
+    var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
+    defer save_states.deinit();
+    defer sdk.misc.error_context.clear();
+
+    const id = save_states.request(.{ .slot = .slot_4, .action = .restore });
+    _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
+    const failure = switch (save_states.getOperationStatus(id)) {
+        .failed => |failure| failure,
+        else => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(error.EmptySlot, failure.err);
+    const message = try testing.allocator.print("{f}", .{failure.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        \\1) Failed to restore the state from slot_4.
+        \\2) Save state slot_4 is empty.
+        \\
+    , message);
+}
+
+test "getOperationStatus should return not allowed for a request processed where save states are not allowed" {
+    const battle_generation: u64 = 0;
+    const game_memory = game.Memory(build_info.game).testingInit(.{ .battle_generation = &battle_generation });
+    var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
+    defer save_states.deinit();
+    defer sdk.misc.error_context.clear();
+
+    const id = save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
+    _ = save_states.beforeTick(&game_memory, .live_game, true, &.{}, &.{});
+    const failure = switch (save_states.getOperationStatus(id)) {
+        .failed => |failure| failure,
+        else => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(error.NotAllowed, failure.err);
+    const message = try testing.allocator.print("{f}", .{failure.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        "1) Save states are only allowed in practice mode, offline matches and replay playback.\n",
+        message,
+    );
+}
+
+test "getOperationStatus should return not allowed for a request canceled by update where save states are not allowed" {
+    var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
+    defer save_states.deinit();
+
+    const id = save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
+    save_states.update(null, .live_game, true);
+    const failure = switch (save_states.getOperationStatus(id)) {
+        .failed => |failure| failure,
+        else => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(error.NotAllowed, failure.err);
+}
+
+test "getOperationStatus should return replaced for a request replaced by a later request" {
+    const battle_generation: u64 = 0;
+    const game_memory = game.Memory(build_info.game).testingInit(.{ .battle_generation = &battle_generation });
+    var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
+    defer save_states.deinit();
+
+    const first_id = save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
+    const second_id = save_states.request(.{ .slot = .slot_3, .action = .take_snapshot });
+    const failure = switch (save_states.getOperationStatus(first_id)) {
+        .failed => |failure| failure,
+        else => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(error.Replaced, failure.err);
+    const message = try testing.allocator.print("{f}", .{failure.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings("1) The request was replaced by a newer request.\n", message);
+    _ = save_states.beforeTick(&game_memory, .practice, false, &.{}, &.{});
+    try testing.expectEqual(.succeeded, save_states.getOperationStatus(second_id));
+}
+
+test "getOperationStatus should return canceled for a request canceled by cancelRequest or by clearing its slot" {
+    var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
+    defer save_states.deinit();
+
+    const canceled_id = save_states.request(.{ .slot = .slot_5, .action = .take_snapshot });
+    save_states.cancelRequest();
+    const canceled_failure = switch (save_states.getOperationStatus(canceled_id)) {
+        .failed => |failure| failure,
+        else => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(error.Canceled, canceled_failure.err);
+    const canceled_message = try testing.allocator.print("{f}", .{canceled_failure.error_context});
+    defer testing.allocator.free(canceled_message);
+    try testing.expectEqualStrings("1) The request was canceled.\n", canceled_message);
+
+    const cleared_id = save_states.request(.{ .slot = .slot_6, .action = .take_snapshot });
+    save_states.clearSlot(.slot_6);
+    const cleared_failure = switch (save_states.getOperationStatus(cleared_id)) {
+        .failed => |failure| failure,
+        else => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(error.Canceled, cleared_failure.err);
+    const cleared_message = try testing.allocator.print("{f}", .{cleared_failure.error_context});
+    defer testing.allocator.free(cleared_message);
+    try testing.expectEqualStrings("1) The request was canceled because slot_6 was cleared.\n", cleared_message);
+}
+
+test "canceling a request should keep the error context of the thread unchanged" {
+    var save_states = SaveStates(.{ .Snapshots = MockSnapshots }).init(testing.allocator);
+    defer save_states.deinit();
+    sdk.misc.error_context.new("Unrelated error.", .{});
+    defer sdk.misc.error_context.clear();
+
+    _ = save_states.request(.{ .slot = .slot_1, .action = .take_snapshot });
+    _ = save_states.request(.{ .slot = .slot_2, .action = .take_snapshot });
+    save_states.cancelRequest();
+    const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings("1) Unrelated error.\n", message);
 }
