@@ -11,6 +11,7 @@ pub const Core = struct {
     previous_frame_pipeline: core.FramePipeline,
     automation: core.Automation(.{}),
     tool_assisted_input: core.ToolAssistedInput,
+    tai_editor: core.TaiEditor,
     controller: core.Controller,
     tai_recording_coordinator: core.TaiRecordingCoordinator,
     camera_director: core.CameraDirector,
@@ -27,6 +28,7 @@ pub const Core = struct {
             .previous_frame_pipeline = .{},
             .automation = .{},
             .tool_assisted_input = core.ToolAssistedInput.init(allocator),
+            .tai_editor = .init(allocator),
             .controller = core.Controller.init(allocator),
             .tai_recording_coordinator = .{},
             .camera_director = .{},
@@ -40,6 +42,7 @@ pub const Core = struct {
         self.practice_setup.abort(game_memory_maybe);
         self.save_states.deinit();
         self.controller.deinit();
+        self.tai_editor.deinit();
         self.tool_assisted_input.deinit();
     }
 

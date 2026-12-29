@@ -27,7 +27,7 @@ pub const TaiControls = struct {
         self: *Self,
         tai: *core.ToolAssistedInput,
         coordinator: *core.TaiRecordingCoordinator,
-        selection: *const ui.TaiEditor.Selection,
+        selection: *const core.TaiEditor.Selection,
         save_states: *const core.SaveStates(.{}),
     ) void {
         if (imgui.igIsWindowFocused(imgui.ImGuiFocusedFlags_RootAndChildWindows)) {
@@ -60,7 +60,7 @@ pub const TaiControls = struct {
         self: *const Self,
         tai: *core.ToolAssistedInput,
         coordinator: *core.TaiRecordingCoordinator,
-        selection: *const ui.TaiEditor.Selection,
+        selection: *const core.TaiEditor.Selection,
     ) void {
         const tai_config = &tai.play_config;
         if (self.play_only_selection) {
@@ -298,7 +298,7 @@ test "should put tai in play mode when play button is clicked or F10 key is pres
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
-        var selection = ui.TaiEditor.Selection.initial;
+        var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -335,7 +335,7 @@ test "should put tai in idle mode when stop button is clicked or F11 key is pres
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
-        var selection = ui.TaiEditor.Selection.initial;
+        var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -372,7 +372,7 @@ test "should put coordinator in selected mode when record mode dropdown is used"
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
-        var selection = ui.TaiEditor.Selection.initial;
+        var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -411,7 +411,7 @@ test "should toggle repeat when repeat button is clicked or Ctrl+R is pressed" {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
-        var selection = ui.TaiEditor.Selection.initial;
+        var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -453,7 +453,7 @@ test "should toggle between selection and whole sequence when selection button i
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
-        var selection = ui.TaiEditor.Selection.initial;
+        var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -526,7 +526,7 @@ test "should toggle fast simulation when fast simulation button is clicked or Ct
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
-        var selection = ui.TaiEditor.Selection.initial;
+        var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -568,7 +568,7 @@ test "should set restore slot of play config when restore slot dropdown is used"
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
-        var selection = ui.TaiEditor.Selection.initial;
+        var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -602,7 +602,7 @@ test "restore slot dropdown should show the state type of every slot and disable
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{};
-        var selection = ui.TaiEditor.Selection.initial;
+        var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {
@@ -635,7 +635,7 @@ test "should fall back to don't restore when the selected restore slot becomes e
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var coordinator = core.TaiRecordingCoordinator{};
         var controls = TaiControls{ .restore_slot = .slot_9 };
-        var selection = ui.TaiEditor.Selection.initial;
+        var selection = core.TaiEditor.Selection.initial;
         var save_states = core.SaveStates(.{}).init(testing.allocator);
 
         fn guiFunction(_: sdk.ui.TestContext) !void {

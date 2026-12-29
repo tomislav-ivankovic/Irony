@@ -1,7 +1,7 @@
 const std = @import("std");
 const sdk = @import("../../sdk/root.zig");
 const model = @import("../model/root.zig");
-const core = @import("../core/root.zig");
+const core = @import("root.zig");
 
 pub const TaiEditor = struct {
     allocator: std.mem.Allocator,

@@ -290,6 +290,7 @@ pub const EventBus = struct {
             &self.core.controller,
             &self.core.camera_director,
             &self.core.tool_assisted_input,
+            &self.core.tai_editor,
             &self.core.tai_recording_coordinator,
             &self.core.save_states,
             &self.core.simulation,

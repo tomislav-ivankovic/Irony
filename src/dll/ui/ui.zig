@@ -40,7 +40,7 @@ pub const Ui = struct {
             .views = .{},
             .playback_controls = .{},
             .settings = .init(allocator),
-            .tai = .init(allocator),
+            .tai = .{},
             .simulation_controls = .{},
             .practice_setup = .{},
             .logs = .{},
@@ -49,7 +49,6 @@ pub const Ui = struct {
     }
 
     pub fn deinit(self: *Self) void {
-        self.tai.deinit();
         self.settings.deinit();
     }
 
@@ -83,6 +82,7 @@ pub const Ui = struct {
         controller: *core.Controller,
         camera_director: *core.CameraDirector,
         tai: *core.ToolAssistedInput,
+        tai_editor: *core.TaiEditor,
         tai_coordinator: *core.TaiRecordingCoordinator,
         save_states: *core.SaveStates(.{}),
         simulation: *core.Simulation,
@@ -181,6 +181,7 @@ pub const Ui = struct {
             settings,
             controller,
             tai,
+            tai_editor,
             tai_coordinator,
             save_states,
             simulation,

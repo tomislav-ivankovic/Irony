@@ -8,19 +8,18 @@ const ui = @import("root.zig");
 
 pub const TaiTableConfig = struct {
     Controller: type = core.Controller,
-    Editor: type = ui.TaiEditor,
+    Editor: type = core.TaiEditor,
 };
 
 pub fn TaiTable(comptime config: TaiTableConfig) type {
     return struct {
-        editor: config.Editor,
-        state: State,
-        previous_selection: ui.TaiEditor.Selection,
-        previous_frame_index: ?usize,
-        previous_tai_mode: TaiMode,
-        previous_hovered_index: ?usize,
-        frame_index_before_hover: ?usize,
-        scroll_area_visible_height: f32,
+        state: State = .idle,
+        previous_selection: core.TaiEditor.Selection = .initial,
+        previous_frame_index: ?usize = null,
+        previous_tai_mode: TaiMode = .idle,
+        previous_hovered_index: ?usize = null,
+        frame_index_before_hover: ?usize = null,
+        scroll_area_visible_height: f32 = 0,
 
         const Self = @This();
         const State = union(enum) {
@@ -58,32 +57,16 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
         const table_route = imgui.ImGuiInputFlags_RouteFocused;
         const window_route = imgui.ImGuiInputFlags_RouteFocused | imgui.ImGuiInputFlags_RouteFromRootWindow;
 
-        pub fn init(allocator: std.mem.Allocator) Self {
-            return .{
-                .editor = .init(allocator),
-                .state = .idle,
-                .previous_selection = .initial,
-                .previous_tai_mode = .idle,
-                .previous_frame_index = null,
-                .previous_hovered_index = null,
-                .frame_index_before_hover = null,
-                .scroll_area_visible_height = 0,
-            };
-        }
-
-        pub fn deinit(self: *Self) void {
-            self.editor.deinit();
-        }
-
         pub fn draw(
             self: *Self,
             tai: *core.ToolAssistedInput,
+            editor: *config.Editor,
             controller: *config.Controller,
             enable_player_1: *bool,
             enable_player_2: *bool,
         ) void {
             defer self.previous_frame_index = controller.getCurrentFrameIndex();
-            defer self.previous_selection = self.editor.selection;
+            defer self.previous_selection = editor.selection;
 
             const frame_padding = imgui.igGetStyle().*.FramePadding.y;
             const scroll_area_screen_top = block: {
@@ -103,30 +86,30 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
             defer imgui.igEndTable();
 
-            const frame_start_selection = self.editor.selection;
+            const frame_start_selection = editor.selection;
 
             if (imgui.igIsWindowFocused(imgui.ImGuiFocusedFlags_ChildWindows)) {
                 claimTypingKeys();
-                self.handleKeyboardSelect(tai.sequence.items.len);
-                self.handleSelectAllShortcut(tai.sequence.items.len);
-                self.handleClearValuesShortcut(tai.sequence.items.len);
-                self.handleEditShortcut(tai);
-                self.handleConfirmEditShortcut(tai.sequence.items.len);
-                self.handleMoveShortcut(tai.sequence.items.len);
-                self.handleSwapShortcut(tai.sequence.items.len);
+                self.handleKeyboardSelect(editor, tai.sequence.items.len);
+                self.handleSelectAllShortcut(editor, tai.sequence.items.len);
+                self.handleClearValuesShortcut(editor, tai.sequence.items.len);
+                self.handleEditShortcut(editor, tai);
+                self.handleConfirmEditShortcut(editor, tai.sequence.items.len);
+                self.handleMoveShortcut(editor, tai.sequence.items.len);
+                self.handleSwapShortcut(editor, tai.sequence.items.len);
             }
             if (imgui.igIsWindowFocused(imgui.ImGuiFocusedFlags_RootAndChildWindows)) {
                 handleEnabledShortcut(enable_player_1, .player_1);
                 handleEnabledShortcut(enable_player_2, .player_2);
                 self.handleCancelShortcut();
-                self.handleUndoShortcut(tai);
-                self.handleRedoShortcut(tai);
-                self.handleImportShortcut(tai, controller);
+                self.handleUndoShortcut(editor, tai);
+                self.handleRedoShortcut(editor, tai);
+                self.handleImportShortcut(editor, tai, controller);
                 self.handleClearShortcut(tai);
-                self.handleInsertShortcut();
-                self.handleDeleteShortcut(tai.sequence.items.len);
-                self.handleCopyShortcut(tai);
-                self.handlePasteShortcut(tai.sequence.items.len);
+                self.handleInsertShortcut(editor);
+                self.handleDeleteShortcut(editor, tai.sequence.items.len);
+                self.handleCopyShortcut(editor, tai);
+                self.handlePasteShortcut(editor, tai.sequence.items.len);
             }
 
             imgui.igTableSetupScrollFreeze(0, 1);
@@ -140,8 +123,8 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
 
             const header_color = imgui.igGetStyle().*.Colors[imgui.ImGuiCol_TableHeaderBg];
 
-            self.drawImportConfirmDialog(tai, controller);
-            self.drawClearConfirmDialog(tai);
+            self.drawImportConfirmDialog(editor, tai, controller);
+            self.drawClearConfirmDialog(editor, tai);
 
             var player_divide_screen_x: f32 = 0;
             if (imgui.igTableNextColumn()) {
@@ -170,7 +153,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_HeaderActive, header_color);
                 defer imgui.igPopStyleColor(2);
 
-                self.drawUndoButton(tai);
+                drawUndoButton(editor, tai);
                 imgui.igSameLine(0, 0);
                 imgui.igTableHeader("");
             }
@@ -185,7 +168,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_HeaderActive, header_color);
                 defer imgui.igPopStyleColor(2);
 
-                self.drawSwapButton(null, tai.sequence.items.len);
+                drawSwapButton(editor, null, tai.sequence.items.len);
                 imgui.igSameLine(0, 0);
                 imgui.igTableHeader("");
             }
@@ -196,7 +179,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_HeaderActive, header_color);
                 defer imgui.igPopStyleColor(2);
 
-                self.drawRedoButton(tai);
+                drawRedoButton(editor, tai);
                 imgui.igSameLine(0, 0);
                 imgui.igTableHeader("");
             }
@@ -215,7 +198,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 imgui.igPushStyleColor_Vec4(imgui.ImGuiCol_HeaderActive, header_color);
                 defer imgui.igPopStyleColor(2);
 
-                self.drawImportButton(tai, controller);
+                self.drawImportButton(editor, tai, controller);
                 imgui.igSameLine(0, imgui.igGetStyle().*.ItemInnerSpacing.x);
                 self.drawClearButton(tai);
                 imgui.igSameLine(0, 0);
@@ -235,6 +218,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
 
                     const index = std.math.cast(usize, c_index) orelse break;
                     const moved_index = self.findSimulatedMoveIndex(
+                        editor,
                         index,
                         .destination_to_source,
                         &clipper,
@@ -243,11 +227,11 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                     const frame_maybe = controller.getFrameAt(index);
 
                     if (imgui.igTableNextColumn() and moved_index < tai.sequence.items.len) {
-                        self.drawMoveButton(moved_index, tai.sequence.items.len);
+                        self.drawMoveButton(editor, moved_index, tai.sequence.items.len);
                     }
                     if (imgui.igTableNextColumn()) {
-                        const p1_index = if (self.editor.selection.isPlayerIdInside(.player_1)) moved_index else index;
-                        self.drawInputCellContent(.player_1, p1_index, &frame_start_selection, tai, frame_maybe);
+                        const p1_index = if (editor.selection.isPlayerIdInside(.player_1)) moved_index else index;
+                        self.drawInputCellContent(editor, .player_1, p1_index, &frame_start_selection, tai, frame_maybe);
                     }
                     if (imgui.igTableNextColumn() and index < tai.sequence.items.len) {
                         if (frame_maybe) |frame| {
@@ -255,7 +239,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                         }
                     }
                     if (imgui.igTableNextColumn() and index < tai.sequence.items.len) {
-                        self.drawSwapButton(index, tai.sequence.items.len);
+                        drawSwapButton(editor, index, tai.sequence.items.len);
                     }
                     if (imgui.igTableNextColumn() and index < tai.sequence.items.len) {
                         if (frame_maybe) |frame| {
@@ -263,14 +247,14 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                         }
                     }
                     if (imgui.igTableNextColumn()) {
-                        const p2_index = if (self.editor.selection.isPlayerIdInside(.player_2)) moved_index else index;
-                        self.drawInputCellContent(.player_2, p2_index, &frame_start_selection, tai, frame_maybe);
+                        const p2_index = if (editor.selection.isPlayerIdInside(.player_2)) moved_index else index;
+                        self.drawInputCellContent(editor, .player_2, p2_index, &frame_start_selection, tai, frame_maybe);
                     }
                     if (imgui.igTableNextColumn()) {
-                        self.drawInsertButton(index);
+                        drawInsertButton(editor, index);
                         if (index < tai.sequence.items.len) {
                             imgui.igSameLine(0, imgui.igGetStyle().*.ItemInnerSpacing.x);
-                            self.drawDeleteButton(index, tai.sequence.items.len);
+                            drawDeleteButton(editor, index, tai.sequence.items.len);
                         }
                     }
                 }
@@ -282,22 +266,22 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 .player_divide_screen_x = player_divide_screen_x,
             };
 
-            self.handleMouseEdit(tai);
-            self.handleMouseSelect(&clipper, &dimensions, tai.sequence.items.len);
-            self.handleMouseMove(&clipper, tai.sequence.items.len);
+            self.handleMouseEdit(editor, tai);
+            self.handleMouseSelect(editor, &clipper, &dimensions, tai.sequence.items.len);
+            self.handleMouseMove(editor, &clipper, tai.sequence.items.len);
 
-            self.editor.commit(tai) catch |err| {
+            editor.commit(tai) catch |err| {
                 sdk.misc.error_context.append("Failed to commit tool assisted input change.", .{});
                 sdk.misc.error_context.logError(err);
-                self.editor.discardUncommitted();
+                editor.discardUncommitted();
             };
 
-            self.syncWithController(controller, tai);
-            self.keepSelectionVisible(&clipper, &dimensions);
+            self.syncWithController(editor, controller, tai);
+            self.keepSelectionVisible(editor, &clipper, &dimensions);
             self.handleEdgeScrolling(&dimensions);
         }
 
-        fn syncWithController(self: *Self, controller: *config.Controller, tai: *const core.ToolAssistedInput) void {
+        fn syncWithController(self: *Self, editor: *config.Editor, controller: *config.Controller, tai: *const core.ToolAssistedInput) void {
             const current_hovered_index: ?usize = if (imgui.igTableGetHoveredRow() > 0) block: {
                 break :block @intCast(imgui.igTableGetHoveredRow() - 1);
             } else null;
@@ -313,11 +297,11 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
 
             const current_frame_index = controller.getCurrentFrameIndex();
-            const current_selection = self.editor.selection;
+            const current_selection = editor.selection;
             if (current_frame_index != self.previous_frame_index) {
                 if (current_frame_index) |index| {
                     if (index < tai.sequence.items.len) {
-                        self.editor.selection = .{
+                        editor.selection = .{
                             .start = .{ .index = index, .player_id = .player_1 },
                             .end = .{ .index = index, .player_id = .player_2 },
                         };
@@ -351,11 +335,12 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
 
         fn keepSelectionVisible(
             self: *const Self,
+            editor: *const config.Editor,
             clipper: *const imgui.ImGuiListClipper,
             dimensions: *const Dimensions,
         ) void {
             switch (self.state) {
-                .idle => switch (std.meta.eql(self.editor.selection, self.previous_selection)) {
+                .idle => switch (std.meta.eql(editor.selection, self.previous_selection)) {
                     true => return,
                     false => {},
                 },
@@ -365,7 +350,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 },
                 .selecting, .moving, .confirming => return,
             }
-            const selection = &self.editor.selection;
+            const selection = &editor.selection;
             const row_height = clipper.ItemsHeight;
             const selection_start_top = row_height * @as(f32, @floatFromInt(selection.start.index));
             const selection_end_top = row_height * @as(f32, @floatFromInt(selection.end.index));
@@ -417,9 +402,10 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
 
         fn drawInputCellContent(
             self: *Self,
+            editor: *config.Editor,
             player_id: model.PlayerId,
             index: usize,
-            frame_start_selection: *const ui.TaiEditor.Selection,
+            frame_start_selection: *const core.TaiEditor.Selection,
             tai: *const core.ToolAssistedInput,
             frame_maybe: ?*const model.Frame,
         ) void {
@@ -467,7 +453,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 .editing => |*editing| switch (cell_type) {
                     .normal => drawInputCellText(player_id, index, tai, frame_maybe),
                     .selected => imgui.igText("%s", &editing.text_buffer),
-                    .active => self.drawInputCellEditWidget(editing, tai.sequence.items.len),
+                    .active => self.drawInputCellEditWidget(editor, editing, tai.sequence.items.len),
                 },
                 else => drawInputCellText(player_id, index, tai, frame_maybe),
             }
@@ -515,7 +501,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn drawInputCellEditWidget(self: *Self, editing: *State.Editing, sequence_len: usize) void {
+        fn drawInputCellEditWidget(self: *Self, editor: *config.Editor, editing: *State.Editing, sequence_len: usize) void {
             imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_FramePadding, .{});
             defer imgui.igPopStyleVar(1);
             const Callbacks = struct {
@@ -550,16 +536,16 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 editing.input_activated = true;
             }
             if (editing.input_activated and !imgui.igIsItemActive()) {
-                const selection = &self.editor.selection;
+                const selection = &editor.selection;
                 if (selection.start.index == sequence_len and selection.end.index == sequence_len) {
-                    self.editor.insertRows() catch |err| {
+                    editor.insertRows() catch |err| {
                         sdk.misc.error_context.append("Failed to insert a row.", .{});
                         sdk.misc.error_context.logError(err);
                     };
                 }
                 const text = std.mem.sliceTo(&editing.text_buffer, 0);
                 const input = model.Input.parse(text);
-                self.editor.setValues(input, sequence_len) catch |err| {
+                editor.setValues(input, sequence_len) catch |err| {
                     sdk.misc.error_context.append("Failed to set table values.", .{});
                     sdk.misc.error_context.logError(err);
                 };
@@ -635,6 +621,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
 
         fn handleMouseSelect(
             self: *Self,
+            editor: *config.Editor,
             clipper: *const imgui.ImGuiListClipper,
             dimensions: *const Dimensions,
             sequence_len: usize,
@@ -648,12 +635,12 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                     const mods = imgui.igGetIO_Nil().*.KeyMods;
                     if (mods == 0) {
                         self.state = .selecting;
-                        self.editor.selection = .{ .start = cell, .end = cell };
+                        editor.selection = .{ .start = cell, .end = cell };
                     } else if (mods == imgui.ImGuiMod_Shift) {
                         self.state = .selecting;
-                        self.editor.selection.end = cell;
-                    } else if (mods == imgui.ImGuiMod_Alt and self.editor.selection.isCellInside(cell.player_id, cell.index)) {
-                        self.editor.selection = self.editor.selection.clampIndices(sequence_len);
+                        editor.selection.end = cell;
+                    } else if (mods == imgui.ImGuiMod_Alt and editor.selection.isCellInside(cell.player_id, cell.index)) {
+                        editor.selection = editor.selection.clampIndices(sequence_len);
                         self.state = .{ .moving = .{ .handle_index = cell.index } };
                     }
                 },
@@ -676,13 +663,13 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                     if (index > sequence_len) {
                         index = sequence_len;
                     }
-                    self.editor.selection.end = .{ .player_id = player_id, .index = index };
+                    editor.selection.end = .{ .player_id = player_id, .index = index };
                 },
                 else => {},
             }
         }
 
-        fn handleKeyboardSelect(self: *Self, sequence_len: usize) void {
+        fn handleKeyboardSelect(self: *Self, editor: *config.Editor, sequence_len: usize) void {
             if (self.state != .idle) {
                 return;
             }
@@ -702,13 +689,13 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             const left_pressed_shift = imgui.igShortcut_Nil(shift | imgui.ImGuiKey_LeftArrow, flags);
             const right_pressed_shift = imgui.igShortcut_Nil(shift | imgui.ImGuiKey_RightArrow, flags);
 
-            const selection = &self.editor.selection;
-            var next_cell = self.editor.selection.end;
+            const selection = &editor.selection;
+            var next_cell = editor.selection.end;
             const enter_pressed = enter_pressed_main or enter_pressed_keypad;
             const shift_enter_pressed = shift_enter_pressed_main or shift_enter_pressed_keypad;
             if (enter_pressed) {
                 if (selection.start.index == sequence_len and selection.end.index == sequence_len) {
-                    self.editor.insertRows() catch |err| {
+                    editor.insertRows() catch |err| {
                         sdk.misc.error_context.append("Failed to insert row.", .{});
                         sdk.misc.error_context.logError(err);
                     };
@@ -765,7 +752,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn handleMouseEdit(self: *Self, tai: *const core.ToolAssistedInput) void {
+        fn handleMouseEdit(self: *Self, editor: *config.Editor, tai: *const core.ToolAssistedInput) void {
             if (self.state != .idle) {
                 return;
             }
@@ -775,7 +762,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             if (imgui.igGetIO_Nil().*.KeyMods != 0) {
                 return;
             }
-            const cell = &self.editor.selection.end;
+            const cell = &editor.selection.end;
             if (!std.meta.eql(getHoveredCell(), cell.*)) {
                 return;
             }
@@ -797,20 +784,20 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             self.state = .{ .editing = .{ .text_buffer = buffer, .select_all = true } };
         }
 
-        fn handleSelectAllShortcut(self: *Self, sequence_len: usize) void {
+        fn handleSelectAllShortcut(self: *Self, editor: *config.Editor, sequence_len: usize) void {
             if (self.state != .idle) {
                 return;
             }
             if (!imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_A, table_route)) {
                 return;
             }
-            self.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 0, .player_id = .player_1 },
                 .end = .{ .index = sequence_len, .player_id = .player_2 },
             };
         }
 
-        fn handleClearValuesShortcut(self: *Self, sequence_len: usize) void {
+        fn handleClearValuesShortcut(self: *Self, editor: *config.Editor, sequence_len: usize) void {
             if (self.state != .idle) {
                 return;
             }
@@ -824,16 +811,16 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             );
             const Direction = enum { up, down };
             const direction: Direction = if (backspace_pressed) .down else if (shift_backspace_pressed) .up else return;
-            const selection = &self.editor.selection;
+            const selection = &editor.selection;
             if (selection.start.index == sequence_len and selection.end.index == sequence_len) {
                 return;
             }
-            self.editor.setValues(.{}, sequence_len) catch |err| {
+            editor.setValues(.{}, sequence_len) catch |err| {
                 sdk.misc.error_context.append("Failed to set table values.", .{});
                 sdk.misc.error_context.logError(err);
                 return;
             };
-            var next_cell = self.editor.selection.end;
+            var next_cell = editor.selection.end;
             if (direction == .up and next_cell.index > 0) {
                 next_cell.index -= 1;
             }
@@ -854,12 +841,12 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn handleEditShortcut(self: *Self, tai: *const core.ToolAssistedInput) void {
+        fn handleEditShortcut(self: *Self, editor: *config.Editor, tai: *const core.ToolAssistedInput) void {
             imgui.igSetNextFrameWantCaptureKeyboard(true);
             switch (self.state) {
                 .idle => switch (imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_E, table_route)) {
                     true => {
-                        const cell = &self.editor.selection.end;
+                        const cell = &editor.selection.end;
                         if (cell.index >= tai.sequence.items.len) {
                             self.state = .{ .editing = .{ .text_buffer = State.Editing.empty_buffer, .select_all = true } };
                             return;
@@ -944,7 +931,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn handleConfirmEditShortcut(self: *Self, sequence_len: usize) void {
+        fn handleConfirmEditShortcut(self: *Self, editor: *config.Editor, sequence_len: usize) void {
             const editing = switch (self.state) {
                 .editing => |*editing| editing,
                 else => return,
@@ -973,10 +960,10 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 }
                 return;
             };
-            const selection = &self.editor.selection;
+            const selection = &editor.selection;
             var set_values_sequence_len = sequence_len;
             if (selection.start.index == sequence_len and selection.end.index == sequence_len) {
-                self.editor.insertRows() catch |err| {
+                editor.insertRows() catch |err| {
                     sdk.misc.error_context.append("Failed to insert row.", .{});
                     sdk.misc.error_context.logError(err);
                     return;
@@ -985,13 +972,13 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
             const text = std.mem.sliceTo(&editing.text_buffer, 0);
             const input = model.Input.parse(text);
-            self.editor.setValues(input, set_values_sequence_len) catch |err| {
+            editor.setValues(input, set_values_sequence_len) catch |err| {
                 sdk.misc.error_context.append("Failed to set table values.", .{});
                 sdk.misc.error_context.logError(err);
                 return;
             };
             self.state = .idle;
-            var next_cell = self.editor.selection.end;
+            var next_cell = editor.selection.end;
             if (direction == .up and next_cell.index > 0) {
                 next_cell.index -= 1;
             }
@@ -1075,19 +1062,19 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             self.state = .idle;
         }
 
-        fn isUndoDisabled(self: *const Self) bool {
-            return !self.editor.canUndo();
+        fn isUndoDisabled(editor: *const config.Editor) bool {
+            return !editor.canUndo();
         }
 
-        fn drawUndoButton(self: *Self, tai: *core.ToolAssistedInput) void {
+        fn drawUndoButton(editor: *config.Editor, tai: *core.ToolAssistedInput) void {
             imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_FramePadding, .{});
             defer imgui.igPopStyleVar(1);
 
-            imgui.igBeginDisabled(self.isUndoDisabled());
+            imgui.igBeginDisabled(isUndoDisabled(editor));
             defer imgui.igEndDisabled();
 
             if (imgui.igButton(" ↶ ###undo", .{})) {
-                self.editor.undo(tai) catch |err| {
+                editor.undo(tai) catch |err| {
                     sdk.misc.error_context.append("Failed to undo.", .{});
                     sdk.misc.error_context.logError(err);
                 };
@@ -1097,35 +1084,35 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn handleUndoShortcut(self: *Self, tai: *core.ToolAssistedInput) void {
+        fn handleUndoShortcut(self: *Self, editor: *config.Editor, tai: *core.ToolAssistedInput) void {
             if (self.state != .idle) {
                 return;
             }
-            if (self.isUndoDisabled()) {
+            if (isUndoDisabled(editor)) {
                 return;
             }
             if (!imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_Z, window_route | imgui.ImGuiInputFlags_Repeat)) {
                 return;
             }
-            self.editor.undo(tai) catch |err| {
+            editor.undo(tai) catch |err| {
                 sdk.misc.error_context.append("Failed to undo.", .{});
                 sdk.misc.error_context.logError(err);
             };
         }
 
-        fn isRedoDisabled(self: *const Self) bool {
-            return !self.editor.canRedo();
+        fn isRedoDisabled(editor: *const config.Editor) bool {
+            return !editor.canRedo();
         }
 
-        fn drawRedoButton(self: *Self, tai: *core.ToolAssistedInput) void {
+        fn drawRedoButton(editor: *config.Editor, tai: *core.ToolAssistedInput) void {
             imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_FramePadding, .{});
             defer imgui.igPopStyleVar(1);
 
-            imgui.igBeginDisabled(self.isRedoDisabled());
+            imgui.igBeginDisabled(isRedoDisabled(editor));
             defer imgui.igEndDisabled();
 
             if (imgui.igButton(" ↷ ###redo", .{})) {
-                self.editor.redo(tai) catch |err| {
+                editor.redo(tai) catch |err| {
                     sdk.misc.error_context.append("Failed to redo.", .{});
                     sdk.misc.error_context.logError(err);
                 };
@@ -1135,17 +1122,17 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn handleRedoShortcut(self: *Self, tai: *core.ToolAssistedInput) void {
+        fn handleRedoShortcut(self: *Self, editor: *config.Editor, tai: *core.ToolAssistedInput) void {
             if (self.state != .idle) {
                 return;
             }
-            if (self.isRedoDisabled()) {
+            if (isRedoDisabled(editor)) {
                 return;
             }
             if (!imgui.igShortcut_Nil(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_Y, window_route | imgui.ImGuiInputFlags_Repeat)) {
                 return;
             }
-            self.editor.redo(tai) catch |err| {
+            editor.redo(tai) catch |err| {
                 sdk.misc.error_context.append("Failed to redo.", .{});
                 sdk.misc.error_context.logError(err);
             };
@@ -1155,7 +1142,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             return controller.getTotalFrames() == 0;
         }
 
-        fn drawImportButton(self: *Self, tai: *core.ToolAssistedInput, controller: *const config.Controller) void {
+        fn drawImportButton(self: *Self, editor: *config.Editor, tai: *core.ToolAssistedInput, controller: *const config.Controller) void {
             imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_FramePadding, .{});
             defer imgui.igPopStyleVar(1);
 
@@ -1164,7 +1151,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
 
             if (imgui.igButton(" → ###import", .{})) {
                 if (tai.sequence.items.len == 0) {
-                    self.editor.importFromRecording(tai, controller) catch |err| {
+                    editor.importFromRecording(tai, controller) catch |err| {
                         sdk.misc.error_context.append("Failed to import tool assisted inputs from recording.", .{});
                         sdk.misc.error_context.logError(err);
                     };
@@ -1177,7 +1164,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn drawImportConfirmDialog(self: *Self, tai: *core.ToolAssistedInput, controller: *const config.Controller) void {
+        fn drawImportConfirmDialog(self: *Self, editor: *config.Editor, tai: *core.ToolAssistedInput, controller: *const config.Controller) void {
             const is_confirm_open = self.state == .confirming and self.state.confirming == .import;
             var next_confirm_open = is_confirm_open;
             const action = ui.drawConfirmDialog(
@@ -1190,7 +1177,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 "Cancel",
             );
             if (action == .confirm) {
-                self.editor.importFromRecording(tai, controller) catch |err| {
+                editor.importFromRecording(tai, controller) catch |err| {
                     sdk.misc.error_context.append("Failed to import tool assisted inputs from recording.", .{});
                     sdk.misc.error_context.logError(err);
                 };
@@ -1200,7 +1187,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn handleImportShortcut(self: *Self, tai: *core.ToolAssistedInput, controller: *const config.Controller) void {
+        fn handleImportShortcut(self: *Self, editor: *config.Editor, tai: *core.ToolAssistedInput, controller: *const config.Controller) void {
             if (self.state != .idle) {
                 return;
             }
@@ -1211,7 +1198,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 return;
             }
             if (tai.sequence.items.len == 0) {
-                self.editor.importFromRecording(tai, controller) catch |err| {
+                editor.importFromRecording(tai, controller) catch |err| {
                     sdk.misc.error_context.append("Failed to import tool assisted inputs from recording.", .{});
                     sdk.misc.error_context.logError(err);
                 };
@@ -1239,7 +1226,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn drawClearConfirmDialog(self: *Self, tai: *core.ToolAssistedInput) void {
+        fn drawClearConfirmDialog(self: *Self, editor: *config.Editor, tai: *core.ToolAssistedInput) void {
             const is_confirm_open = self.state == .confirming and self.state.confirming == .clear;
             var next_confirm_open = is_confirm_open;
             const action = ui.drawConfirmDialog(
@@ -1252,7 +1239,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 "Cancel",
             );
             if (action == .confirm) {
-                self.editor.clear(tai);
+                editor.clear(tai);
             }
             if (is_confirm_open and !next_confirm_open) {
                 self.state = .idle;
@@ -1272,7 +1259,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             self.state = .{ .confirming = .clear };
         }
 
-        fn drawMoveButton(self: *Self, index: usize, sequence_len: usize) void {
+        fn drawMoveButton(self: *Self, editor: *config.Editor, index: usize, sequence_len: usize) void {
             imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_FramePadding, .{});
             defer imgui.igPopStyleVar(1);
 
@@ -1286,7 +1273,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 imgui.igPopStyleColor(2);
             };
 
-            const selection = &self.editor.selection;
+            const selection = &editor.selection;
             _ = imgui.igButton(" ⋯ ###move", .{});
             if (imgui.igIsItemActivated()) {
                 if (!selection.isIndexInside(index)) {
@@ -1341,14 +1328,15 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn handleMouseMove(self: *Self, clipper: *const imgui.ImGuiListClipper, sequence_len: usize) void {
+        fn handleMouseMove(self: *Self, editor: *config.Editor, clipper: *const imgui.ImGuiListClipper, sequence_len: usize) void {
             if (self.state != .moving or imgui.igIsMouseDown_Nil(imgui.ImGuiMouseButton_Left)) {
                 return;
             }
             defer self.state = .idle;
-            const selection = &self.editor.selection;
+            const selection = &editor.selection;
             const source_min_index = selection.getMinIndex();
             const destination_min_index = self.findSimulatedMoveIndex(
+                editor,
                 source_min_index,
                 .source_to_destination,
                 clipper,
@@ -1357,7 +1345,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             if (source_min_index == destination_min_index) {
                 return;
             }
-            self.editor.move(destination_min_index, sequence_len) catch |err| {
+            editor.move(destination_min_index, sequence_len) catch |err| {
                 sdk.misc.error_context.append("Failed to move inputs.", .{});
                 sdk.misc.error_context.logError(err);
             };
@@ -1365,6 +1353,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
 
         fn findSimulatedMoveIndex(
             self: *const Self,
+            editor: *const config.Editor,
             index: usize,
             direction: enum { source_to_destination, destination_to_source },
             clipper: *const imgui.ImGuiListClipper,
@@ -1390,7 +1379,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 return index;
             }
 
-            const selection = &self.editor.selection;
+            const selection = &editor.selection;
             var source_min_index = selection.getMinIndex();
             var source_max_index = selection.getMaxIndex();
             const number_of_rows = selection.getNumberOfRows();
@@ -1424,7 +1413,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             return index;
         }
 
-        fn handleMoveShortcut(self: *Self, sequence_len: usize) void {
+        fn handleMoveShortcut(self: *Self, editor: *config.Editor, sequence_len: usize) void {
             if (self.state != .idle) {
                 return;
             }
@@ -1436,31 +1425,31 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 imgui.ImGuiMod_Alt | imgui.ImGuiKey_DownArrow,
                 table_route | imgui.ImGuiInputFlags_Repeat,
             );
-            const selection = &self.editor.selection;
+            const selection = &editor.selection;
             const min_index = selection.getMinIndex();
             const max_index = selection.getMaxIndex();
             if (up_pressed and !down_pressed and min_index > 0) {
-                self.editor.move(min_index - 1, sequence_len) catch |err| {
+                editor.move(min_index - 1, sequence_len) catch |err| {
                     sdk.misc.error_context.append("Failed to move inputs.", .{});
                     sdk.misc.error_context.logError(err);
                 };
             }
             if (down_pressed and !up_pressed and max_index + 1 < sequence_len) {
-                self.editor.move(min_index + 1, sequence_len) catch |err| {
+                editor.move(min_index + 1, sequence_len) catch |err| {
                     sdk.misc.error_context.append("Failed to move inputs.", .{});
                     sdk.misc.error_context.logError(err);
                 };
             }
         }
 
-        fn drawSwapButton(self: *Self, index_maybe: ?usize, sequence_len: usize) void {
+        fn drawSwapButton(editor: *config.Editor, index_maybe: ?usize, sequence_len: usize) void {
             imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_FramePadding, .{});
             defer imgui.igPopStyleVar(1);
 
             imgui.igBeginDisabled(sequence_len == 0);
             defer imgui.igEndDisabled();
 
-            const selection = &self.editor.selection;
+            const selection = &editor.selection;
             if (imgui.igButton(" ⇄ ###swap", .{})) {
                 if (index_maybe) |index| {
                     if (!selection.isIndexInside(index)) {
@@ -1475,7 +1464,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                         .end = .{ .index = sequence_len - 1, .player_id = .player_2 },
                     };
                 }
-                self.editor.swapSides(sequence_len) catch |err| {
+                editor.swapSides(sequence_len) catch |err| {
                     sdk.misc.error_context.append("Failed to swap input sides.", .{});
                     sdk.misc.error_context.logError(err);
                 };
@@ -1512,13 +1501,13 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn handleSwapShortcut(self: *Self, sequence_len: usize) void {
+        fn handleSwapShortcut(self: *Self, editor: *config.Editor, sequence_len: usize) void {
             if (self.state != .idle) {
                 return;
             }
             const left_pressed = imgui.igShortcut_Nil(imgui.ImGuiMod_Alt | imgui.ImGuiKey_LeftArrow, table_route);
             const right_pressed = imgui.igShortcut_Nil(imgui.ImGuiMod_Alt | imgui.ImGuiKey_RightArrow, table_route);
-            const selection = &self.editor.selection;
+            const selection = &editor.selection;
             const swap = block: {
                 if (selection.start.player_id == selection.end.player_id) {
                     if (left_pressed and !right_pressed and selection.start.player_id == .player_2) {
@@ -1533,26 +1522,26 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                 break :block false;
             };
             if (swap) {
-                self.editor.swapSides(sequence_len) catch |err| {
+                editor.swapSides(sequence_len) catch |err| {
                     sdk.misc.error_context.append("Failed to swap input sides.", .{});
                     sdk.misc.error_context.logError(err);
                 };
             }
         }
 
-        fn drawInsertButton(self: *Self, index: usize) void {
+        fn drawInsertButton(editor: *config.Editor, index: usize) void {
             imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_FramePadding, .{});
             defer imgui.igPopStyleVar(1);
 
-            const selection = &self.editor.selection;
+            const selection = &editor.selection;
             if (imgui.igButton(" ➕ ###insert", .{})) {
                 if (!selection.isIndexInside(index)) {
-                    self.editor.selection = .{
+                    editor.selection = .{
                         .start = .{ .index = index, .player_id = .player_1 },
                         .end = .{ .index = index, .player_id = .player_2 },
                     };
                 }
-                self.editor.insertRows() catch |err| {
+                editor.insertRows() catch |err| {
                     sdk.misc.error_context.append("Failed to insert rows.", .{});
                     sdk.misc.error_context.logError(err);
                 };
@@ -1580,24 +1569,24 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn handleInsertShortcut(self: *Self) void {
+        fn handleInsertShortcut(self: *Self, editor: *config.Editor) void {
             if (self.state != .idle) {
                 return;
             }
             if (!imgui.igShortcut_Nil(imgui.ImGuiKey_Insert, window_route | imgui.ImGuiInputFlags_Repeat)) {
                 return;
             }
-            self.editor.insertRows() catch |err| {
+            editor.insertRows() catch |err| {
                 sdk.misc.error_context.append("Failed to insert rows.", .{});
                 sdk.misc.error_context.logError(err);
             };
         }
 
-        fn drawDeleteButton(self: *Self, index: usize, sequence_len: usize) void {
+        fn drawDeleteButton(editor: *config.Editor, index: usize, sequence_len: usize) void {
             imgui.igPushStyleVar_Vec2(imgui.ImGuiStyleVar_FramePadding, .{});
             defer imgui.igPopStyleVar(1);
 
-            const selection = &self.editor.selection;
+            const selection = &editor.selection;
             if (imgui.igButton(" ⌫ ###delete", .{})) {
                 if (!selection.isIndexInside(index)) {
                     selection.* = .{
@@ -1605,7 +1594,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                         .end = .{ .index = index, .player_id = .player_2 },
                     };
                 }
-                self.editor.deleteRows(sequence_len) catch |err| {
+                editor.deleteRows(sequence_len) catch |err| {
                     sdk.misc.error_context.append("Failed to delete rows.", .{});
                     sdk.misc.error_context.logError(err);
                 };
@@ -1638,7 +1627,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn handleDeleteShortcut(self: *Self, sequence_len: usize) void {
+        fn handleDeleteShortcut(self: *Self, editor: *config.Editor, sequence_len: usize) void {
             if (self.state != .idle) {
                 return;
             }
@@ -1648,13 +1637,13 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             if (!imgui.igShortcut_Nil(imgui.ImGuiKey_Delete, window_route | imgui.ImGuiInputFlags_Repeat)) {
                 return;
             }
-            self.editor.deleteRows(sequence_len) catch |err| {
+            editor.deleteRows(sequence_len) catch |err| {
                 sdk.misc.error_context.append("Failed to delete rows.", .{});
                 sdk.misc.error_context.logError(err);
             };
         }
 
-        fn handleCopyShortcut(self: *Self, tai: *const core.ToolAssistedInput) void {
+        fn handleCopyShortcut(self: *Self, editor: *config.Editor, tai: *const core.ToolAssistedInput) void {
             if (self.state != .idle) {
                 return;
             }
@@ -1669,7 +1658,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
                     imgui.igSetClipboardText(text);
                 }
             }.call;
-            if (self.editor.copy(setClipboardText, tai)) {
+            if (editor.copy(setClipboardText, tai)) {
                 sdk.ui.toasts.send(.info, null, "Copied selection to clipboard.", .{});
             } else |err| {
                 sdk.misc.error_context.append("Failed to copy selection.", .{});
@@ -1677,7 +1666,7 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             }
         }
 
-        fn handlePasteShortcut(self: *Self, sequence_len: usize) void {
+        fn handlePasteShortcut(self: *Self, editor: *config.Editor, sequence_len: usize) void {
             if (self.state != .idle) {
                 return;
             }
@@ -1688,14 +1677,14 @@ pub fn TaiTable(comptime config: TaiTableConfig) type {
             if (text == null) {
                 return;
             }
-            self.editor.paste(std.mem.sliceTo(text, 0), sequence_len) catch |err| {
+            editor.paste(std.mem.sliceTo(text, 0), sequence_len) catch |err| {
                 sdk.misc.error_context.append("Failed to paste into table.", .{});
                 sdk.misc.error_context.logError(err);
                 return;
             };
         }
 
-        fn getHoveredCell() ?ui.TaiEditor.Selection.Cell {
+        fn getHoveredCell() ?core.TaiEditor.Selection.Cell {
             const player_id: model.PlayerId = switch (imgui.igTableGetHoveredColumn()) {
                 1, 2 => .player_1,
                 4, 5 => .player_2,
@@ -1743,20 +1732,20 @@ const MockController = struct {
 };
 
 const MockEditor = struct {
-    selection: ui.TaiEditor.Selection = .initial,
+    selection: core.TaiEditor.Selection = .initial,
     can_undo: bool = false,
     can_redo: bool = false,
     insert_rows_call_count: usize = 0,
-    insert_rows_selection: ?ui.TaiEditor.Selection = null,
+    insert_rows_selection: ?core.TaiEditor.Selection = null,
     delete_rows_call_count: usize = 0,
-    delete_rows_selection: ?ui.TaiEditor.Selection = null,
+    delete_rows_selection: ?core.TaiEditor.Selection = null,
     move_call_count: usize = 0,
-    move_selection: ?ui.TaiEditor.Selection = null,
+    move_selection: ?core.TaiEditor.Selection = null,
     move_destination: ?usize = null,
     swap_sides_call_count: usize = 0,
-    swap_sides_selection: ?ui.TaiEditor.Selection = null,
+    swap_sides_selection: ?core.TaiEditor.Selection = null,
     set_values_call_count: usize = 0,
-    set_values_selection: ?ui.TaiEditor.Selection = null,
+    set_values_selection: ?core.TaiEditor.Selection = null,
     set_values_value: ?model.Input = null,
     copy_call_count: usize = 0,
     paste_call_count: usize = 0,
@@ -1769,12 +1758,6 @@ const MockEditor = struct {
 
     const Self = @This();
     pub const copied_text = "copied text";
-
-    pub fn init(_: std.mem.Allocator) Self {
-        return .{};
-    }
-
-    pub fn deinit(_: *Self) void {}
 
     pub fn commit(_: *Self, _: *core.ToolAssistedInput) !void {}
 
@@ -1860,7 +1843,8 @@ test "should select cell when clicking it and extend selection when shift clicki
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -1868,7 +1852,7 @@ test "should select cell when clicking it and extend selection when shift clicki
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1877,23 +1861,22 @@ test "should select cell when clicking it and extend selection when shift clicki
 
             ctx.mouseMove("table/$$2/player_2", imgui.ImGuiTestOpFlags_NoCheckHoveredId);
             ctx.mouseClick(imgui.ImGuiMouseButton_Left);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 2, .player_id = .player_2 },
                 .end = .{ .index = 2, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
 
             ctx.keyDown(imgui.ImGuiKey_LeftShift);
             ctx.mouseMove("table/$$4/player_1", imgui.ImGuiTestOpFlags_NoCheckHoveredId);
             ctx.mouseClick(imgui.ImGuiMouseButton_Left);
             ctx.keyUp(imgui.ImGuiKey_LeftShift);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 2, .player_id = .player_2 },
                 .end = .{ .index = 4, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -1902,7 +1885,8 @@ test "should select range when dragging mouse across cells and clamp it to the l
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -1910,7 +1894,7 @@ test "should select range when dragging mouse across cells and clamp it to the l
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1920,16 +1904,16 @@ test "should select range when dragging mouse across cells and clamp it to the l
             ctx.mouseMove("table/$$1/player_1", imgui.ImGuiTestOpFlags_NoCheckHoveredId);
             ctx.mouseDown(imgui.ImGuiMouseButton_Left);
             ctx.mouseMove("table/$$3/player_2", imgui.ImGuiTestOpFlags_NoCheckHoveredId);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
             ctx.mouseUp(imgui.ImGuiMouseButton_Left);
             ctx.mouseMove("table/$$4/player_2", imgui.ImGuiTestOpFlags_NoCheckHoveredId);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
 
             ctx.mouseMove("table/$$0/player_1", imgui.ImGuiTestOpFlags_NoCheckHoveredId);
             ctx.mouseDown(imgui.ImGuiMouseButton_Left);
@@ -1937,14 +1921,13 @@ test "should select range when dragging mouse across cells and clamp it to the l
             const position = imgui.igGetIO_Nil().*.MousePos;
             ctx.mouseMoveToPos(.{ .x = position.x, .y = position.y + 100 });
             ctx.mouseUp(imgui.ImGuiMouseButton_Left);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 0, .player_id = .player_1 },
                 .end = .{ .index = 5, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -1953,7 +1936,8 @@ test "should move selection with arrow keys and extend it with shift arrow keys"
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -1961,7 +1945,7 @@ test "should move selection with arrow keys and extend it with shift arrow keys"
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -1971,59 +1955,58 @@ test "should move selection with arrow keys and extend it with shift arrow keys"
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
             };
             ctx.keyPress(imgui.ImGuiKey_DownArrow, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
             ctx.keyPress(imgui.ImGuiKey_RightArrow, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_2 },
                 .end = .{ .index = 3, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
             ctx.keyPress(imgui.ImGuiMod_Shift | imgui.ImGuiKey_UpArrow, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_2 },
                 .end = .{ .index = 2, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
             ctx.keyPress(imgui.ImGuiMod_Shift | imgui.ImGuiKey_LeftArrow, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_2 },
                 .end = .{ .index = 2, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
             ctx.keyPress(imgui.ImGuiKey_LeftArrow, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 0, .player_id = .player_1 },
                 .end = .{ .index = 0, .player_id = .player_1 },
             };
             ctx.keyPress(imgui.ImGuiKey_UpArrow, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 0, .player_id = .player_1 },
                 .end = .{ .index = 0, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 5, .player_id = .player_2 },
                 .end = .{ .index = 5, .player_id = .player_2 },
             };
             ctx.keyPress(imgui.ImGuiKey_DownArrow, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 5, .player_id = .player_2 },
                 .end = .{ .index = 5, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2032,7 +2015,8 @@ test "should move selection with enter and shift enter and insert row when press
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2040,7 +2024,7 @@ test "should move selection with enter and shift enter and insert row when press
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2050,40 +2034,39 @@ test "should move selection with enter and shift enter and insert row when press
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_2 },
             };
             ctx.keyPress(imgui.ImGuiKey_Enter, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_2 },
                 .end = .{ .index = 3, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
             ctx.keyPress(imgui.ImGuiMod_Shift | imgui.ImGuiKey_Enter, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 2, .player_id = .player_2 },
                 .end = .{ .index = 2, .player_id = .player_2 },
-            }, table.editor.selection);
-            try testing.expectEqual(0, table.editor.insert_rows_call_count);
+            }, editor.selection);
+            try testing.expectEqual(0, editor.insert_rows_call_count);
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 5, .player_id = .player_1 },
                 .end = .{ .index = 5, .player_id = .player_1 },
             };
             ctx.keyPress(imgui.ImGuiKey_Enter, 1);
-            try testing.expectEqual(1, table.editor.insert_rows_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.insert_rows_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 5, .player_id = .player_1 },
                 .end = .{ .index = 5, .player_id = .player_1 },
-            }, table.editor.insert_rows_selection);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            }, editor.insert_rows_selection);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 6, .player_id = .player_1 },
                 .end = .{ .index = 6, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2092,7 +2075,8 @@ test "should move selection with keypad enter and shift keypad enter" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2100,7 +2084,7 @@ test "should move selection with keypad enter and shift keypad enter" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2110,24 +2094,23 @@ test "should move selection with keypad enter and shift keypad enter" {
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
             };
             ctx.keyPress(imgui.ImGuiKey_KeypadEnter, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
             ctx.keyPress(imgui.ImGuiMod_Shift | imgui.ImGuiKey_KeypadEnter, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2136,7 +2119,8 @@ test "should set values and move selection when pressing keypad enter or shift e
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2144,7 +2128,7 @@ test "should set values and move selection when pressing keypad enter or shift e
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2154,7 +2138,7 @@ test "should set values and move selection when pressing keypad enter or shift e
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
             };
@@ -2164,38 +2148,37 @@ test "should set values and move selection when pressing keypad enter or shift e
             ctx.keyChars("u");
             ctx.keyPress(imgui.ImGuiKey_KeypadEnter, 1);
             try testing.expect(imgui.igGetActiveID() != ctx.getID("table/$$2/##input"));
-            try testing.expectEqual(1, table.editor.set_values_call_count);
-            try testing.expectEqual(model.Input{ .up = true }, table.editor.set_values_value);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .up = true }, editor.set_values_value);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
 
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_E, 1);
             ctx.yield(2);
             ctx.keyChars("d");
             ctx.keyPress(imgui.ImGuiMod_Shift | imgui.ImGuiKey_Enter, 1);
-            try testing.expectEqual(2, table.editor.set_values_call_count);
-            try testing.expectEqual(model.Input{ .down = true }, table.editor.set_values_value);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(2, editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .down = true }, editor.set_values_value);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
 
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_E, 1);
             ctx.yield(2);
             ctx.keyChars("f");
             ctx.keyPress(imgui.ImGuiMod_Shift | imgui.ImGuiKey_KeypadEnter, 1);
-            try testing.expectEqual(3, table.editor.set_values_call_count);
-            try testing.expectEqual(model.Input{ .forward = true }, table.editor.set_values_value);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(3, editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .forward = true }, editor.set_values_value);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 1, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2204,7 +2187,8 @@ test "should select all cells when pressing ctrl+a" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2212,7 +2196,7 @@ test "should select all cells when pressing ctrl+a" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2222,19 +2206,18 @@ test "should select all cells when pressing ctrl+a" {
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 2, .player_id = .player_2 },
                 .end = .{ .index = 2, .player_id = .player_2 },
             };
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_A, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 0, .player_id = .player_1 },
                 .end = .{ .index = 5, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2243,7 +2226,8 @@ test "should edit cell starting with its value when double clicking it and set v
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2251,7 +2235,7 @@ test "should edit cell starting with its value when double clicking it and set v
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2264,8 +2248,8 @@ test "should edit cell starting with its value when double clicking it and set v
             try testing.expectEqual(ctx.getID("table/$$1/##input"), imgui.igGetActiveID());
             ctx.keyPress(imgui.ImGuiKey_Enter, 1);
             try testing.expect(imgui.igGetActiveID() != ctx.getID("table/$$1/##input"));
-            try testing.expectEqual(1, table.editor.set_values_call_count);
-            try testing.expectEqual(model.Input{ .down = true }, table.editor.set_values_value);
+            try testing.expectEqual(1, editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .down = true }, editor.set_values_value);
 
             ctx.mouseMove("table/$$1/player_1", imgui.ImGuiTestOpFlags_NoCheckHoveredId);
             ctx.mouseDoubleClick(imgui.ImGuiMouseButton_Left);
@@ -2273,20 +2257,19 @@ test "should edit cell starting with its value when double clicking it and set v
             ctx.keyChars("u1");
             ctx.keyPress(imgui.ImGuiKey_Enter, 1);
             try testing.expect(imgui.igGetActiveID() != ctx.getID("table/$$1/##input"));
-            try testing.expectEqual(2, table.editor.set_values_call_count);
-            try testing.expectEqual(model.Input{ .up = true, .button_1 = true }, table.editor.set_values_value);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(2, editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .up = true, .button_1 = true }, editor.set_values_value);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 1, .player_id = .player_1 },
-            }, table.editor.set_values_selection);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            }, editor.set_values_selection);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2295,7 +2278,8 @@ test "should edit cell starting with its value when pressing ctrl+e and cancel e
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2303,7 +2287,7 @@ test "should edit cell starting with its value when pressing ctrl+e and cancel e
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2313,7 +2297,7 @@ test "should edit cell starting with its value when pressing ctrl+e and cancel e
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 3, .player_id = .player_2 },
                 .end = .{ .index = 3, .player_id = .player_2 },
             };
@@ -2323,21 +2307,20 @@ test "should edit cell starting with its value when pressing ctrl+e and cancel e
             ctx.keyChars("1");
             ctx.keyPress(imgui.ImGuiKey_Escape, 1);
             try testing.expect(imgui.igGetActiveID() != ctx.getID("table/$$3/##input"));
-            try testing.expectEqual(0, table.editor.set_values_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(0, editor.set_values_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_2 },
                 .end = .{ .index = 3, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
 
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_E, 1);
             ctx.yield(2);
             ctx.keyPress(imgui.ImGuiKey_Enter, 1);
-            try testing.expectEqual(1, table.editor.set_values_call_count);
-            try testing.expectEqual(model.Input{ .button_4 = true }, table.editor.set_values_value);
+            try testing.expectEqual(1, editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .button_4 = true }, editor.set_values_value);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2346,7 +2329,8 @@ test "should edit cell starting with typed character and set values when pressin
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2354,7 +2338,7 @@ test "should edit cell starting with typed character and set values when pressin
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2364,7 +2348,7 @@ test "should edit cell starting with typed character and set values when pressin
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
             };
@@ -2374,20 +2358,19 @@ test "should edit cell starting with typed character and set values when pressin
             ctx.keyChars("1");
             ctx.keyPress(imgui.ImGuiKey_UpArrow, 1);
             try testing.expect(imgui.igGetActiveID() != ctx.getID("table/$$2/##input"));
-            try testing.expectEqual(1, table.editor.set_values_call_count);
-            try testing.expectEqual(model.Input{ .back = true, .button_1 = true }, table.editor.set_values_value);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .back = true, .button_1 = true }, editor.set_values_value);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
-            }, table.editor.set_values_selection);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            }, editor.set_values_selection);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 1, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2396,7 +2379,8 @@ test "should not trigger global shortcuts of typed keys when editing cell by typ
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
         var global_shortcut_call_count: usize = 0;
@@ -2408,7 +2392,7 @@ test "should not trigger global shortcuts of typed keys when editing cell by typ
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2418,7 +2402,7 @@ test "should not trigger global shortcuts of typed keys when editing cell by typ
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
             };
@@ -2432,7 +2416,6 @@ test "should not trigger global shortcuts of typed keys when editing cell by typ
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2441,7 +2424,8 @@ test "should insert row and set values when confirming edit on the last empty ro
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2449,7 +2433,7 @@ test "should insert row and set values when confirming edit on the last empty ro
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2459,7 +2443,7 @@ test "should insert row and set values when confirming edit on the last empty ro
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 5, .player_id = .player_1 },
                 .end = .{ .index = 5, .player_id = .player_1 },
             };
@@ -2469,21 +2453,20 @@ test "should insert row and set values when confirming edit on the last empty ro
             ctx.keyChars("2");
             ctx.keyPress(imgui.ImGuiKey_Enter, 1);
             try testing.expect(imgui.igGetActiveID() != ctx.getID("table/$$5/##input"));
-            try testing.expectEqual(1, table.editor.insert_rows_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.insert_rows_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 5, .player_id = .player_1 },
                 .end = .{ .index = 5, .player_id = .player_1 },
-            }, table.editor.insert_rows_selection);
-            try testing.expectEqual(1, table.editor.set_values_call_count);
-            try testing.expectEqual(model.Input{ .button_2 = true }, table.editor.set_values_value);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            }, editor.insert_rows_selection);
+            try testing.expectEqual(1, editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .button_2 = true }, editor.set_values_value);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 6, .player_id = .player_1 },
                 .end = .{ .index = 6, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2492,7 +2475,8 @@ test "should set values of the edited cell when clicking away from it" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2500,7 +2484,7 @@ test "should set values of the edited cell when clicking away from it" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2515,20 +2499,19 @@ test "should set values of the edited cell when clicking away from it" {
             ctx.mouseMove("table/$$3/player_1", imgui.ImGuiTestOpFlags_NoCheckHoveredId);
             ctx.mouseClick(imgui.ImGuiMouseButton_Left);
             try testing.expect(imgui.igGetActiveID() != ctx.getID("table/$$0/##input"));
-            try testing.expectEqual(1, table.editor.set_values_call_count);
-            try testing.expectEqual(model.Input{ .button_3 = true }, table.editor.set_values_value);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.set_values_call_count);
+            try testing.expectEqual(model.Input{ .button_3 = true }, editor.set_values_value);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 0, .player_id = .player_2 },
                 .end = .{ .index = 0, .player_id = .player_2 },
-            }, table.editor.set_values_selection);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            }, editor.set_values_selection);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2537,7 +2520,8 @@ test "should clear values and move selection when pressing backspace or shift ba
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2545,7 +2529,7 @@ test "should clear values and move selection when pressing backspace or shift ba
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2555,47 +2539,46 @@ test "should clear values and move selection when pressing backspace or shift ba
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_2 },
             };
             ctx.keyPress(imgui.ImGuiKey_Backspace, 1);
-            try testing.expectEqual(1, table.editor.set_values_call_count);
-            try testing.expectEqual(model.Input{}, table.editor.set_values_value);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.set_values_call_count);
+            try testing.expectEqual(model.Input{}, editor.set_values_value);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_2 },
-            }, table.editor.set_values_selection);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            }, editor.set_values_selection);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 4, .player_id = .player_2 },
                 .end = .{ .index = 4, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
 
             ctx.keyPress(imgui.ImGuiMod_Shift | imgui.ImGuiKey_Backspace, 1);
-            try testing.expectEqual(2, table.editor.set_values_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(2, editor.set_values_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 4, .player_id = .player_2 },
                 .end = .{ .index = 4, .player_id = .player_2 },
-            }, table.editor.set_values_selection);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            }, editor.set_values_selection);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_2 },
                 .end = .{ .index = 3, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 5, .player_id = .player_1 },
                 .end = .{ .index = 5, .player_id = .player_1 },
             };
             ctx.keyPress(imgui.ImGuiKey_Backspace, 1);
-            try testing.expectEqual(2, table.editor.set_values_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(2, editor.set_values_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 5, .player_id = .player_1 },
                 .end = .{ .index = 5, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2604,7 +2587,8 @@ test "should insert rows when clicking insert button or pressing insert key" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2612,51 +2596,50 @@ test "should insert rows when clicking insert button or pressing insert key" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             try tai.sequence.appendNTimes(tai.allocator, .{}, 5);
             ctx.setRef("Window");
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 0, .player_id = .player_1 },
                 .end = .{ .index = 0, .player_id = .player_1 },
             };
             ctx.itemClick("table/$$3/###insert", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(1, table.editor.insert_rows_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.insert_rows_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_2 },
-            }, table.editor.insert_rows_selection);
+            }, editor.insert_rows_selection);
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_2 },
             };
             ctx.itemClick("table/$$2/###insert", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(2, table.editor.insert_rows_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(2, editor.insert_rows_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_2 },
-            }, table.editor.insert_rows_selection);
+            }, editor.insert_rows_selection);
 
             ctx.windowFocus("", 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 4, .player_id = .player_2 },
                 .end = .{ .index = 4, .player_id = .player_2 },
             };
             ctx.keyPress(imgui.ImGuiKey_Insert, 1);
-            try testing.expectEqual(3, table.editor.insert_rows_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(3, editor.insert_rows_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 4, .player_id = .player_2 },
                 .end = .{ .index = 4, .player_id = .player_2 },
-            }, table.editor.insert_rows_selection);
+            }, editor.insert_rows_selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2665,7 +2648,8 @@ test "should delete rows when clicking delete button or pressing delete key" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2673,51 +2657,50 @@ test "should delete rows when clicking delete button or pressing delete key" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             try tai.sequence.appendNTimes(tai.allocator, .{}, 5);
             ctx.setRef("Window");
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 0, .player_id = .player_1 },
                 .end = .{ .index = 0, .player_id = .player_1 },
             };
             ctx.itemClick("table/$$3/###delete", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(1, table.editor.delete_rows_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.delete_rows_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_2 },
-            }, table.editor.delete_rows_selection);
+            }, editor.delete_rows_selection);
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_2 },
             };
             ctx.itemClick("table/$$2/###delete", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(2, table.editor.delete_rows_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(2, editor.delete_rows_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_2 },
-            }, table.editor.delete_rows_selection);
+            }, editor.delete_rows_selection);
 
             ctx.windowFocus("", 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 4, .player_id = .player_2 },
                 .end = .{ .index = 4, .player_id = .player_2 },
             };
             ctx.keyPress(imgui.ImGuiKey_Delete, 1);
-            try testing.expectEqual(3, table.editor.delete_rows_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(3, editor.delete_rows_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 4, .player_id = .player_2 },
                 .end = .{ .index = 4, .player_id = .player_2 },
-            }, table.editor.delete_rows_selection);
+            }, editor.delete_rows_selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2726,7 +2709,8 @@ test "should not delete rows when pressing delete key while sequence is empty" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2734,7 +2718,7 @@ test "should not delete rows when pressing delete key while sequence is empty" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2744,11 +2728,10 @@ test "should not delete rows when pressing delete key while sequence is empty" {
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
             ctx.keyPress(imgui.ImGuiKey_Delete, 1);
-            try testing.expectEqual(0, table.editor.delete_rows_call_count);
+            try testing.expectEqual(0, editor.delete_rows_call_count);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2757,7 +2740,8 @@ test "should swap sides of the row or all rows when clicking swap buttons" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2765,45 +2749,44 @@ test "should swap sides of the row or all rows when clicking swap buttons" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             try tai.sequence.appendNTimes(tai.allocator, .{}, 5);
             ctx.setRef("Window");
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 0, .player_id = .player_1 },
                 .end = .{ .index = 0, .player_id = .player_1 },
             };
             ctx.itemClick("table/$$2/###swap", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(1, table.editor.swap_sides_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.swap_sides_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_2 },
-            }, table.editor.swap_sides_selection);
+            }, editor.swap_sides_selection);
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_1 },
             };
             ctx.itemClick("table/$$2/###swap", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(2, table.editor.swap_sides_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(2, editor.swap_sides_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_1 },
-            }, table.editor.swap_sides_selection);
+            }, editor.swap_sides_selection);
 
             ctx.itemClick("table/swap/###swap", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(3, table.editor.swap_sides_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(3, editor.swap_sides_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 0, .player_id = .player_1 },
                 .end = .{ .index = 4, .player_id = .player_2 },
-            }, table.editor.swap_sides_selection);
+            }, editor.swap_sides_selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2812,7 +2795,8 @@ test "should swap sides when pressing alt+left or alt+right only towards the oth
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2820,7 +2804,7 @@ test "should swap sides when pressing alt+left or alt+right only towards the oth
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2830,44 +2814,43 @@ test "should swap sides when pressing alt+left or alt+right only towards the oth
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
             };
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_LeftArrow, 1);
-            try testing.expectEqual(0, table.editor.swap_sides_call_count);
+            try testing.expectEqual(0, editor.swap_sides_call_count);
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_RightArrow, 1);
-            try testing.expectEqual(1, table.editor.swap_sides_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.swap_sides_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
-            }, table.editor.swap_sides_selection);
+            }, editor.swap_sides_selection);
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 1, .player_id = .player_2 },
                 .end = .{ .index = 2, .player_id = .player_2 },
             };
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_RightArrow, 1);
-            try testing.expectEqual(1, table.editor.swap_sides_call_count);
+            try testing.expectEqual(1, editor.swap_sides_call_count);
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_LeftArrow, 1);
-            try testing.expectEqual(2, table.editor.swap_sides_call_count);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(2, editor.swap_sides_call_count);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_2 },
                 .end = .{ .index = 2, .player_id = .player_2 },
-            }, table.editor.swap_sides_selection);
+            }, editor.swap_sides_selection);
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_2 },
             };
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_LeftArrow, 1);
-            try testing.expectEqual(3, table.editor.swap_sides_call_count);
+            try testing.expectEqual(3, editor.swap_sides_call_count);
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_RightArrow, 1);
-            try testing.expectEqual(4, table.editor.swap_sides_call_count);
+            try testing.expectEqual(4, editor.swap_sides_call_count);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2876,7 +2859,8 @@ test "should move selected rows when pressing alt+up or alt+down unless they are
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2884,7 +2868,7 @@ test "should move selected rows when pressing alt+up or alt+down unless they are
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2894,34 +2878,33 @@ test "should move selected rows when pressing alt+up or alt+down unless they are
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_2 },
             };
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_UpArrow, 1);
-            try testing.expectEqual(1, table.editor.move_call_count);
-            try testing.expectEqual(1, table.editor.move_destination);
+            try testing.expectEqual(1, editor.move_call_count);
+            try testing.expectEqual(1, editor.move_destination);
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_DownArrow, 1);
-            try testing.expectEqual(2, table.editor.move_call_count);
-            try testing.expectEqual(3, table.editor.move_destination);
+            try testing.expectEqual(2, editor.move_call_count);
+            try testing.expectEqual(3, editor.move_destination);
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 0, .player_id = .player_1 },
                 .end = .{ .index = 1, .player_id = .player_2 },
             };
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_UpArrow, 1);
-            try testing.expectEqual(2, table.editor.move_call_count);
+            try testing.expectEqual(2, editor.move_call_count);
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 3, .player_id = .player_1 },
                 .end = .{ .index = 4, .player_id = .player_2 },
             };
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_DownArrow, 1);
-            try testing.expectEqual(2, table.editor.move_call_count);
+            try testing.expectEqual(2, editor.move_call_count);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2930,7 +2913,8 @@ test "should move row when dragging its move handle" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2938,35 +2922,34 @@ test "should move row when dragging its move handle" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             try tai.sequence.appendNTimes(tai.allocator, .{}, 5);
             ctx.setRef("Window");
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 4, .player_id = .player_1 },
                 .end = .{ .index = 4, .player_id = .player_1 },
             };
             ctx.mouseMove("table/$$1/###move", 0);
             ctx.mouseDown(imgui.ImGuiMouseButton_Left);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 1, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
             ctx.mouseMove("table/$$3/###move", imgui.ImGuiTestOpFlags_NoCheckHoveredId);
             ctx.mouseUp(imgui.ImGuiMouseButton_Left);
-            try testing.expectEqual(1, table.editor.move_call_count);
-            try testing.expectEqual(3, table.editor.move_destination);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.move_call_count);
+            try testing.expectEqual(3, editor.move_destination);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 1, .player_id = .player_2 },
-            }, table.editor.move_selection);
+            }, editor.move_selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -2975,7 +2958,8 @@ test "should not move rows when pressing escape while dragging move handle" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -2983,7 +2967,7 @@ test "should not move rows when pressing escape while dragging move handle" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -2995,11 +2979,10 @@ test "should not move rows when pressing escape while dragging move handle" {
             ctx.mouseMove("table/$$3/###move", imgui.ImGuiTestOpFlags_NoCheckHoveredId);
             ctx.keyPress(imgui.ImGuiKey_Escape, 1);
             ctx.mouseUp(imgui.ImGuiMouseButton_Left);
-            try testing.expectEqual(0, table.editor.move_call_count);
+            try testing.expectEqual(0, editor.move_call_count);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3008,7 +2991,8 @@ test "should move selected rows when alt dragging selected cells" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3016,14 +3000,14 @@ test "should move selected rows when alt dragging selected cells" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             try tai.sequence.appendNTimes(tai.allocator, .{}, 5);
             ctx.setRef("Window");
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_2 },
             };
@@ -3033,16 +3017,15 @@ test "should move selected rows when alt dragging selected cells" {
             ctx.mouseMove("table/$$2/player_1", imgui.ImGuiTestOpFlags_NoCheckHoveredId);
             ctx.mouseUp(imgui.ImGuiMouseButton_Left);
             ctx.keyUp(imgui.ImGuiKey_LeftAlt);
-            try testing.expectEqual(1, table.editor.move_call_count);
-            try testing.expectEqual(2, table.editor.move_destination);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(1, editor.move_call_count);
+            try testing.expectEqual(2, editor.move_destination);
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_2 },
-            }, table.editor.move_selection);
+            }, editor.move_selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3051,7 +3034,8 @@ test "should undo when clicking undo button or pressing ctrl+z only when undo is
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3059,7 +3043,7 @@ test "should undo when clicking undo button or pressing ctrl+z only when undo is
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3068,24 +3052,23 @@ test "should undo when clicking undo button or pressing ctrl+z only when undo is
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.can_undo = false;
+            editor.can_undo = false;
             ctx.itemClick("table/player_1_animation_frame/###undo", imgui.ImGuiMouseButton_Left, 0);
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_Z, 1);
-            try testing.expectEqual(0, table.editor.undo_call_count);
+            try testing.expectEqual(0, editor.undo_call_count);
 
-            table.editor.can_undo = true;
+            editor.can_undo = true;
             ctx.itemClick("table/player_1_animation_frame/###undo", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(1, table.editor.undo_call_count);
+            try testing.expectEqual(1, editor.undo_call_count);
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_Z, 1);
-            try testing.expectEqual(2, table.editor.undo_call_count);
+            try testing.expectEqual(2, editor.undo_call_count);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3094,7 +3077,8 @@ test "should redo when clicking redo button or pressing ctrl+y only when redo is
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3102,7 +3086,7 @@ test "should redo when clicking redo button or pressing ctrl+y only when redo is
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3111,24 +3095,23 @@ test "should redo when clicking redo button or pressing ctrl+y only when redo is
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.can_redo = false;
+            editor.can_redo = false;
             ctx.itemClick("table/player_2_animation_frame/###redo", imgui.ImGuiMouseButton_Left, 0);
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_Y, 1);
-            try testing.expectEqual(0, table.editor.redo_call_count);
+            try testing.expectEqual(0, editor.redo_call_count);
 
-            table.editor.can_redo = true;
+            editor.can_redo = true;
             ctx.itemClick("table/player_2_animation_frame/###redo", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(1, table.editor.redo_call_count);
+            try testing.expectEqual(1, editor.redo_call_count);
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_Y, 1);
-            try testing.expectEqual(2, table.editor.redo_call_count);
+            try testing.expectEqual(2, editor.redo_call_count);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3137,7 +3120,8 @@ test "should clear table only after confirming when clicking clear button or pre
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3145,7 +3129,7 @@ test "should clear table only after confirming when clicking clear button or pre
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3153,47 +3137,46 @@ test "should clear table only after confirming when clicking clear button or pre
 
             ctx.setRef("Window");
             ctx.itemClick("table/buttons/###clear", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(0, table.editor.clear_call_count);
+            try testing.expectEqual(0, editor.clear_call_count);
             ctx.setRef("//$FOCUSED");
             ctx.itemClick("Cancel", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(0, table.editor.clear_call_count);
+            try testing.expectEqual(0, editor.clear_call_count);
 
             ctx.setRef("Window");
             ctx.itemClick("table/buttons/###clear", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(0, table.editor.clear_call_count);
+            try testing.expectEqual(0, editor.clear_call_count);
             ctx.setRef("//$FOCUSED");
             ctx.itemClick("Clear", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(1, table.editor.clear_call_count);
+            try testing.expectEqual(1, editor.clear_call_count);
 
             ctx.setRef("Window");
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_Delete, 1);
-            try testing.expectEqual(1, table.editor.clear_call_count);
+            try testing.expectEqual(1, editor.clear_call_count);
             ctx.setRef("//$FOCUSED");
             ctx.itemClick("Cancel", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(1, table.editor.clear_call_count);
+            try testing.expectEqual(1, editor.clear_call_count);
 
             ctx.setRef("Window");
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_Delete, 1);
-            try testing.expectEqual(1, table.editor.clear_call_count);
+            try testing.expectEqual(1, editor.clear_call_count);
             ctx.setRef("//$FOCUSED");
             ctx.itemClick("Clear", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(2, table.editor.clear_call_count);
+            try testing.expectEqual(2, editor.clear_call_count);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3202,7 +3185,8 @@ test "should not ask to clear table when sequence is empty" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3210,7 +3194,7 @@ test "should not ask to clear table when sequence is empty" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3228,11 +3212,10 @@ test "should not ask to clear table when sequence is empty" {
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_Delete, 1);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(0, table.editor.clear_call_count);
+            try testing.expectEqual(0, editor.clear_call_count);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3242,7 +3225,8 @@ test "should import directly when sequence is empty and only after confirming wh
         const frames: [1]model.Frame = @splat(.{});
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{ .frames = &frames };
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3250,7 +3234,7 @@ test "should import directly when sequence is empty and only after confirming wh
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3258,7 +3242,7 @@ test "should import directly when sequence is empty and only after confirming wh
             ctx.itemClick("table/buttons/###import", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(1, table.editor.import_from_recording_call_count);
+            try testing.expectEqual(1, editor.import_from_recording_call_count);
 
             ctx.setRef("Window");
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
@@ -3266,53 +3250,52 @@ test "should import directly when sequence is empty and only after confirming wh
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_I, 1);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(2, table.editor.import_from_recording_call_count);
+            try testing.expectEqual(2, editor.import_from_recording_call_count);
 
             try tai.sequence.appendNTimes(tai.allocator, .{}, 1);
 
             ctx.setRef("Window");
             ctx.itemClick("table/buttons/###import", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(2, table.editor.import_from_recording_call_count);
+            try testing.expectEqual(2, editor.import_from_recording_call_count);
             ctx.setRef("//$FOCUSED");
             ctx.itemClick("Cancel", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(2, table.editor.import_from_recording_call_count);
+            try testing.expectEqual(2, editor.import_from_recording_call_count);
 
             ctx.setRef("Window");
             ctx.itemClick("table/buttons/###import", imgui.ImGuiMouseButton_Left, 0);
-            try testing.expectEqual(2, table.editor.import_from_recording_call_count);
+            try testing.expectEqual(2, editor.import_from_recording_call_count);
             ctx.setRef("//$FOCUSED");
             ctx.itemClick("Import", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(3, table.editor.import_from_recording_call_count);
+            try testing.expectEqual(3, editor.import_from_recording_call_count);
 
             ctx.setRef("Window");
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_I, 1);
-            try testing.expectEqual(3, table.editor.import_from_recording_call_count);
+            try testing.expectEqual(3, editor.import_from_recording_call_count);
             ctx.setRef("//$FOCUSED");
             ctx.itemClick("Cancel", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(3, table.editor.import_from_recording_call_count);
+            try testing.expectEqual(3, editor.import_from_recording_call_count);
 
             ctx.setRef("Window");
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_I, 1);
-            try testing.expectEqual(3, table.editor.import_from_recording_call_count);
+            try testing.expectEqual(3, editor.import_from_recording_call_count);
             ctx.setRef("//$FOCUSED");
             ctx.itemClick("Import", imgui.ImGuiMouseButton_Left, 0);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(4, table.editor.import_from_recording_call_count);
+            try testing.expectEqual(4, editor.import_from_recording_call_count);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3321,7 +3304,8 @@ test "should not import when recording is empty" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3329,7 +3313,7 @@ test "should not import when recording is empty" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3344,11 +3328,10 @@ test "should not import when recording is empty" {
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_I, 1);
             ctx.setRef("//$FOCUSED");
             try ctx.expectItemNotExists("Cancel");
-            try testing.expectEqual(0, table.editor.import_from_recording_call_count);
+            try testing.expectEqual(0, editor.import_from_recording_call_count);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3357,7 +3340,8 @@ test "should toggle player enabled flags when clicking checkbox or header or pre
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3365,7 +3349,7 @@ test "should toggle player enabled flags when clicking checkbox or header or pre
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3389,7 +3373,6 @@ test "should toggle player enabled flags when clicking checkbox or header or pre
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3398,7 +3381,8 @@ test "should copy selection to clipboard when pressing ctrl+c unless sequence is
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3406,7 +3390,7 @@ test "should copy selection to clipboard when pressing ctrl+c unless sequence is
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3416,18 +3400,17 @@ test "should copy selection to clipboard when pressing ctrl+c unless sequence is
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_C, 1);
-            try testing.expectEqual(0, table.editor.copy_call_count);
+            try testing.expectEqual(0, editor.copy_call_count);
             try ctx.expectClipboardText("");
 
             try tai.sequence.appendNTimes(tai.allocator, .{}, 1);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_C, 1);
-            try testing.expectEqual(1, table.editor.copy_call_count);
+            try testing.expectEqual(1, editor.copy_call_count);
             try ctx.expectClipboardText(MockEditor.copied_text);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3436,7 +3419,8 @@ test "should paste clipboard text when pressing ctrl+v" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3444,7 +3428,7 @@ test "should paste clipboard text when pressing ctrl+v" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3455,12 +3439,11 @@ test "should paste clipboard text when pressing ctrl+v" {
 
             imgui.igSetClipboardText("u1\nd2");
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_V, 1);
-            try testing.expectEqual(1, table.editor.paste_call_count);
-            try testing.expectEqualStrings("u1\nd2", table.editor.getPasteText());
+            try testing.expectEqual(1, editor.paste_call_count);
+            try testing.expectEqualStrings("u1\nd2", editor.getPasteText());
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3469,7 +3452,8 @@ test "should ignore table only shortcuts when focus is outside of the table" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3477,7 +3461,7 @@ test "should ignore table only shortcuts when focus is outside of the table" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3487,7 +3471,7 @@ test "should ignore table only shortcuts when focus is outside of the table" {
             ctx.windowFocus("", 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
             };
@@ -3497,18 +3481,17 @@ test "should ignore table only shortcuts when focus is outside of the table" {
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_E, 1);
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_DownArrow, 1);
             ctx.keyPress(imgui.ImGuiMod_Alt | imgui.ImGuiKey_RightArrow, 1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
             try testing.expect(imgui.igGetActiveID() != ctx.getID("table/$$2/##input"));
-            try testing.expectEqual(0, table.editor.set_values_call_count);
-            try testing.expectEqual(0, table.editor.move_call_count);
-            try testing.expectEqual(0, table.editor.swap_sides_call_count);
+            try testing.expectEqual(0, editor.set_values_call_count);
+            try testing.expectEqual(0, editor.move_call_count);
+            try testing.expectEqual(0, editor.swap_sides_call_count);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3517,7 +3500,8 @@ test "should ignore shortcuts while confirmation dialog is open" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3525,28 +3509,27 @@ test "should ignore shortcuts while confirmation dialog is open" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             try tai.sequence.appendNTimes(tai.allocator, .{}, 1);
-            table.editor.can_undo = true;
+            editor.can_undo = true;
             ctx.setRef("Window");
 
             ctx.itemClick("table/buttons/###clear", imgui.ImGuiMouseButton_Left, 0);
             ctx.keyPress(imgui.ImGuiKey_Delete, 1);
             ctx.keyPress(imgui.ImGuiKey_Insert, 1);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_Z, 1);
-            try testing.expectEqual(0, table.editor.delete_rows_call_count);
-            try testing.expectEqual(0, table.editor.insert_rows_call_count);
-            try testing.expectEqual(0, table.editor.undo_call_count);
+            try testing.expectEqual(0, editor.delete_rows_call_count);
+            try testing.expectEqual(0, editor.insert_rows_call_count);
+            try testing.expectEqual(0, editor.undo_call_count);
 
             ctx.setRef("//$FOCUSED");
             ctx.itemClick("Cancel", imgui.ImGuiMouseButton_Left, 0);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3555,7 +3538,8 @@ test "should ignore shortcuts while editing a cell" {
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3563,18 +3547,18 @@ test "should ignore shortcuts while editing a cell" {
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             try tai.sequence.appendNTimes(tai.allocator, .{}, 3);
-            table.editor.can_undo = true;
+            editor.can_undo = true;
             ctx.yield(1); // Make sure the window exists.
             ctx.setRef("Window");
             ctx.windowFocus(ctx.windowInfo("table", 0).ID, 0);
             ctx.yield(1); // Shortcuts get routed one frame after they become enabled.
 
-            table.editor.selection = .{
+            editor.selection = .{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
             };
@@ -3586,16 +3570,15 @@ test "should ignore shortcuts while editing a cell" {
             ctx.keyPress(imgui.ImGuiKey_Insert, 1);
             ctx.keyPress(imgui.ImGuiMod_Ctrl | imgui.ImGuiKey_V, 1);
             try testing.expectEqual(ctx.getID("table/$$2/##input"), imgui.igGetActiveID());
-            try testing.expectEqual(0, table.editor.undo_call_count);
-            try testing.expectEqual(0, table.editor.delete_rows_call_count);
-            try testing.expectEqual(0, table.editor.insert_rows_call_count);
-            try testing.expectEqual(0, table.editor.paste_call_count);
+            try testing.expectEqual(0, editor.undo_call_count);
+            try testing.expectEqual(0, editor.delete_rows_call_count);
+            try testing.expectEqual(0, editor.insert_rows_call_count);
+            try testing.expectEqual(0, editor.paste_call_count);
 
             ctx.keyPress(imgui.ImGuiKey_Escape, 1);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3605,7 +3588,8 @@ test "should select row of the current frame when controller frame changes while
         const frames: [5]model.Frame = @splat(.{});
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{ .mode = .pause, .frames = &frames, .current_frame_index = 0 };
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3613,7 +3597,7 @@ test "should select row of the current frame when controller frame changes while
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3622,14 +3606,13 @@ test "should select row of the current frame when controller frame changes while
 
             controller.current_frame_index = 3;
             ctx.yield(1);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 3, .player_id = .player_1 },
                 .end = .{ .index = 3, .player_id = .player_2 },
-            }, table.editor.selection);
+            }, editor.selection);
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3639,7 +3622,8 @@ test "should set controller frame to the selected row when selection changes whi
         const frames: [5]model.Frame = @splat(.{});
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{ .mode = .pause, .frames = &frames, .current_frame_index = 0 };
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3647,7 +3631,7 @@ test "should set controller frame to the selected row when selection changes whi
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3662,7 +3646,6 @@ test "should set controller frame to the selected row when selection changes whi
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3672,7 +3655,8 @@ test "should preview hovered row frame and restore previous frame when mouse lea
         const frames: [5]model.Frame = @splat(.{});
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{ .frames = &frames };
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3684,7 +3668,7 @@ test "should preview hovered row frame and restore previous frame when mouse lea
                 _ = imgui.igButton("Other", .{});
             }
             imgui.igEndChild();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3708,7 +3692,6 @@ test "should preview hovered row frame and restore previous frame when mouse lea
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3718,7 +3701,8 @@ test "should not sync with controller when controller is not paused or tool assi
         const frames: [5]model.Frame = @splat(.{});
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{ .mode = .playback, .frames = &frames, .current_frame_index = 0 };
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3726,18 +3710,18 @@ test "should not sync with controller when controller is not paused or tool assi
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
             try tai.sequence.appendNTimes(tai.allocator, .{}, 5);
             ctx.yield(1);
-            const initial_selection = table.editor.selection;
+            const initial_selection = editor.selection;
 
             controller.current_frame_index = 3;
             ctx.yield(2);
-            try testing.expectEqual(initial_selection, table.editor.selection);
-            table.editor.selection = .{
+            try testing.expectEqual(initial_selection, editor.selection);
+            editor.selection = .{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 1, .player_id = .player_1 },
             };
@@ -3748,11 +3732,11 @@ test "should not sync with controller when controller is not paused or tool assi
             controller.mode = .pause;
             controller.current_frame_index = 4;
             ctx.yield(2);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 1, .player_id = .player_1 },
                 .end = .{ .index = 1, .player_id = .player_1 },
-            }, table.editor.selection);
-            table.editor.selection = .{
+            }, editor.selection);
+            editor.selection = .{
                 .start = .{ .index = 2, .player_id = .player_1 },
                 .end = .{ .index = 2, .player_id = .player_1 },
             };
@@ -3761,7 +3745,6 @@ test "should not sync with controller when controller is not paused or tool assi
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }
@@ -3770,7 +3753,8 @@ test "should scroll to keep selection visible when moving selection with keyboar
     const Test = struct {
         var tai = core.ToolAssistedInput.init(testing.allocator);
         var controller = MockController{};
-        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }).init(testing.allocator);
+        var table = TaiTable(.{ .Controller = MockController, .Editor = MockEditor }){};
+        var editor = MockEditor{};
         var enable_player_1 = true;
         var enable_player_2 = true;
 
@@ -3778,7 +3762,7 @@ test "should scroll to keep selection visible when moving selection with keyboar
             imgui.igSetNextWindowSize(.{ .x = 600, .y = 400 }, imgui.ImGuiCond_Always);
             _ = imgui.igBegin("Window", null, imgui.ImGuiWindowFlags_NoMove);
             defer imgui.igEnd();
-            table.draw(&tai, &controller, &enable_player_1, &enable_player_2);
+            table.draw(&tai, &editor, &controller, &enable_player_1, &enable_player_2);
         }
 
         fn testFunction(ctx: sdk.ui.TestContext) !void {
@@ -3790,16 +3774,15 @@ test "should scroll to keep selection visible when moving selection with keyboar
 
             try testing.expectEqual(0, ctx.getScrollY(ctx.windowInfo("table", 0).ID));
             ctx.keyPress(imgui.ImGuiKey_DownArrow, 40);
-            try testing.expectEqual(ui.TaiEditor.Selection{
+            try testing.expectEqual(core.TaiEditor.Selection{
                 .start = .{ .index = 40, .player_id = .player_1 },
                 .end = .{ .index = 40, .player_id = .player_1 },
-            }, table.editor.selection);
+            }, editor.selection);
             try testing.expect(ctx.getScrollY(ctx.windowInfo("table", 0).ID) > 0);
             try ctx.expectItemExists("table/$$40/###insert");
         }
     };
     defer Test.tai.deinit();
-    defer Test.table.deinit();
     const context = try sdk.ui.getTestingContext();
     try context.runTest(.{}, Test.guiFunction, Test.testFunction);
 }

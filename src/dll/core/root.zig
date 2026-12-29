@@ -20,6 +20,7 @@ pub const SaveStateSlot = @import("save_states.zig").SaveStateSlot;
 pub const SaveStatesConfig = @import("save_states.zig").SaveStatesConfig;
 pub const SaveStates = @import("save_states.zig").SaveStates;
 pub const Simulation = @import("simulation.zig").Simulation;
+pub const TaiEditor = @import("tai_editor.zig").TaiEditor;
 pub const TaiRecordingCoordinator = @import("tai_recording_coordinator.zig").TaiRecordingCoordinator;
 pub const ThrowEscapeDetectorConfig = @import("throw_escape_detector.zig").ThrowEscapeDetectorConfig;
 pub const ThrowEscapeDetector = @import("throw_escape_detector.zig").ThrowEscapeDetector;

@@ -187,6 +187,7 @@ pub const Windows = struct {
         settings: *model.Settings,
         controller: *core.Controller,
         tai: *core.ToolAssistedInput,
+        tai_editor: *core.TaiEditor,
         tai_coordinator: *core.TaiRecordingCoordinator,
         save_states: *core.SaveStates(.{}),
         simulation: *core.Simulation,
@@ -203,7 +204,7 @@ pub const Windows = struct {
             .tai,
             .{ .size = .{ .x = 520, .y = 640 } },
             ui.Tai.draw,
-            .{ ui_tai, controller, tai, tai_coordinator, save_states },
+            .{ ui_tai, controller, tai, tai_editor, tai_coordinator, save_states },
         );
         self.drawWindow(
             .save_states,
@@ -358,6 +359,7 @@ test "should draw only the windows that are open" {
         var settings: model.Settings = .{};
         var controller: core.Controller = undefined;
         var tai: core.ToolAssistedInput = undefined;
+        var tai_editor: core.TaiEditor = undefined;
         var tai_coordinator: core.TaiRecordingCoordinator = .{};
         var save_states: core.SaveStates(.{}) = undefined;
         var simulation: core.Simulation = .{};
@@ -380,6 +382,7 @@ test "should draw only the windows that are open" {
                 &settings,
                 &controller,
                 &tai,
+                &tai_editor,
                 &tai_coordinator,
                 &save_states,
                 &simulation,
@@ -412,12 +415,13 @@ test "should draw only the windows that are open" {
     };
     Test.ui_settings = .init(testing.allocator);
     defer Test.ui_settings.deinit();
-    Test.ui_tai = .init(testing.allocator);
-    defer Test.ui_tai.deinit();
+    Test.ui_tai = .{};
     Test.controller = .init(testing.allocator);
     defer Test.controller.deinit();
     Test.tai = .init(testing.allocator);
     defer Test.tai.deinit();
+    Test.tai_editor = .init(testing.allocator);
+    defer Test.tai_editor.deinit();
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
     const context = try sdk.ui.getTestingContext();
@@ -446,6 +450,7 @@ test "should close the window when its close button is clicked" {
         var settings: model.Settings = .{};
         var controller: core.Controller = undefined;
         var tai: core.ToolAssistedInput = undefined;
+        var tai_editor: core.TaiEditor = undefined;
         var tai_coordinator: core.TaiRecordingCoordinator = .{};
         var save_states: core.SaveStates(.{}) = undefined;
         var simulation: core.Simulation = .{};
@@ -468,6 +473,7 @@ test "should close the window when its close button is clicked" {
                 &settings,
                 &controller,
                 &tai,
+                &tai_editor,
                 &tai_coordinator,
                 &save_states,
                 &simulation,
@@ -485,12 +491,13 @@ test "should close the window when its close button is clicked" {
     Test.windows.is_open.set(.save_states, true);
     Test.ui_settings = .init(testing.allocator);
     defer Test.ui_settings.deinit();
-    Test.ui_tai = .init(testing.allocator);
-    defer Test.ui_tai.deinit();
+    Test.ui_tai = .{};
     Test.controller = .init(testing.allocator);
     defer Test.controller.deinit();
     Test.tai = .init(testing.allocator);
     defer Test.tai.deinit();
+    Test.tai_editor = .init(testing.allocator);
+    defer Test.tai_editor.deinit();
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
     const context = try sdk.ui.getTestingContext();
@@ -519,6 +526,7 @@ test "should keep match bar and playback window heights fixed to their content w
         var settings: model.Settings = .{};
         var controller: core.Controller = undefined;
         var tai: core.ToolAssistedInput = undefined;
+        var tai_editor: core.TaiEditor = undefined;
         var tai_coordinator: core.TaiRecordingCoordinator = .{};
         var save_states: core.SaveStates(.{}) = undefined;
         var simulation: core.Simulation = .{};
@@ -545,6 +553,7 @@ test "should keep match bar and playback window heights fixed to their content w
                 &settings,
                 &controller,
                 &tai,
+                &tai_editor,
                 &tai_coordinator,
                 &save_states,
                 &simulation,
@@ -585,12 +594,13 @@ test "should keep match bar and playback window heights fixed to their content w
     Test.windows.is_open.set(.playback, true);
     Test.ui_settings = .init(testing.allocator);
     defer Test.ui_settings.deinit();
-    Test.ui_tai = .init(testing.allocator);
-    defer Test.ui_tai.deinit();
+    Test.ui_tai = .{};
     Test.controller = .init(testing.allocator);
     defer Test.controller.deinit();
     Test.tai = .init(testing.allocator);
     defer Test.tai.deinit();
+    Test.tai_editor = .init(testing.allocator);
+    defer Test.tai_editor.deinit();
     Test.save_states = .init(testing.allocator);
     defer Test.save_states.deinit();
     const context = try sdk.ui.getTestingContext();
