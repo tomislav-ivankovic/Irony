@@ -22,7 +22,7 @@ pub fn FileMenu(comptime config: FileMenuConfig) type {
         save_dialog: FileDialog = .{ .type = .save },
         confirm_overwrite_dialog: ConfirmOverwriteDialog = .{},
         open_dialog: FileDialog = .{ .type = .open },
-        operation_id: ?config.Controller.OperationId = null,
+        operation_id: ?core.OperationId = null,
 
         const Self = @This();
         const Action = enum {
@@ -650,7 +650,7 @@ const FileDialog = struct {
     }
 };
 
-fn logFailedOperation(status: core.Controller.OperationStatus, comptime operation: []const u8) void {
+fn logFailedOperation(status: core.OperationStatus, comptime operation: []const u8) void {
     if (builtin.is_test) {
         return;
     }
@@ -670,7 +670,7 @@ const MockController = struct {
     mode: Mode = .live,
     file_path: FilePath = .empty,
     contains_unsaved_changes: bool = false,
-    operation_status: OperationStatus = .in_progress,
+    operation_status: core.OperationStatus = .in_progress,
     total_frames: usize = 100,
     clear_call_count: usize = 0,
     save_call_count: usize = 0,
@@ -691,15 +691,13 @@ const MockController = struct {
         save,
     };
     pub const FilePath = sdk.misc.BoundedArray(sdk.os.max_file_path_length, u8, 0, true);
-    pub const OperationId = core.Controller.OperationId;
-    pub const OperationStatus = core.Controller.OperationStatus;
 
     pub fn clear(self: *Self) void {
         self.clear_call_count += 1;
         self.mode = .live;
     }
 
-    pub fn save(self: *Self, io: std.Io, path: []const u8) !OperationId {
+    pub fn save(self: *Self, io: std.Io, path: []const u8) !core.OperationId {
         self.save_call_count += 1;
         self.last_save_io = io;
         self.last_save_path = .fromSliceTrimmed(path);
@@ -708,7 +706,7 @@ const MockController = struct {
         return self.save_call_count + self.load_call_count;
     }
 
-    pub fn load(self: *Self, io: std.Io, path: []const u8) !OperationId {
+    pub fn load(self: *Self, io: std.Io, path: []const u8) !core.OperationId {
         self.load_call_count += 1;
         self.last_load_io = io;
         self.last_load_path = .fromSliceTrimmed(path);
@@ -717,7 +715,7 @@ const MockController = struct {
         return self.save_call_count + self.load_call_count;
     }
 
-    pub fn getOperationStatus(self: *const Self, _: OperationId) OperationStatus {
+    pub fn getOperationStatus(self: *const Self, _: core.OperationId) core.OperationStatus {
         return self.operation_status;
     }
 
@@ -1391,7 +1389,7 @@ test "should show correctly working unsaved changes dialog when open is clicked 
             .contains_unsaved_changes = true,
             .file_path = .empty,
         };
-        const failure = core.Controller.OperationFailure{ .err = error.Test, .error_context = .{} };
+        const failure = core.OperationFailure{ .err = error.Test, .error_context = .{} };
         var is_ui_open: bool = true;
         var file_menu: FileMenu(.{ .Controller = MockController, .selfShutDown = selfShutdown }) = .{};
 

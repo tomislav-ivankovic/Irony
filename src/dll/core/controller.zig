@@ -11,8 +11,7 @@ pub const Controller = struct {
     playback_speed: f32,
     file_path: FilePath,
     contains_unsaved_changes: bool,
-    recent_operations: sdk.misc.CircularBuffer(max_recent_operations, Operation),
-    next_operation_id: OperationId,
+    recent_operations: core.RecentOperations(max_recent_operations),
 
     const Self = @This();
     pub const FilePath = sdk.misc.BoundedArray(sdk.os.max_file_path_length, u8, 0, true);
@@ -55,44 +54,23 @@ pub const Controller = struct {
             task: Task,
             file_path: FilePath,
             frame_index: ?usize,
-            operation_id: OperationId,
+            operation_id: core.OperationId,
 
             pub const Task = sdk.misc.Task(Result);
             pub const Result = union(enum) {
                 recording: model.Recording,
-                failure: OperationFailure,
+                failure: core.OperationFailure,
             };
         };
         pub const Save = struct {
             task: Task,
             file_path: FilePath,
             frame_index: ?usize,
-            operation_id: OperationId,
+            operation_id: core.OperationId,
 
-            pub const Task = sdk.misc.Task(?OperationFailure);
+            pub const Task = sdk.misc.Task(?core.OperationFailure);
         };
     };
-    pub const OperationId = u64;
-    pub const OperationStatus = union(enum) {
-        in_progress,
-        succeeded,
-        failed: *const OperationFailure,
-        expired,
-    };
-    pub const OperationFailure = struct {
-        err: anyerror,
-        error_context: @TypeOf(sdk.misc.error_context),
-    };
-    const Operation = struct {
-        id: OperationId,
-        outcome: ?Outcome,
-
-        const Outcome = union(enum) {
-            succeeded,
-            failed: OperationFailure,
-        };
-    };
-
     pub const frame_time = 1.0 / 60.0;
     pub const min_scrub_speed = 1.0;
     pub const max_scrub_speed = 6.0;
@@ -109,7 +87,6 @@ pub const Controller = struct {
             .file_path = .empty,
             .contains_unsaved_changes = false,
             .recent_operations = .{},
-            .next_operation_id = 0,
         };
     }
 
@@ -443,7 +420,7 @@ pub const Controller = struct {
         self.mode = .{ .live = .{} };
     }
 
-    pub fn load(self: *Self, io: std.Io, file_path: []const u8) !OperationId {
+    pub fn load(self: *Self, io: std.Io, file_path: []const u8) !core.OperationId {
         if (self.mode == .load or self.mode == .save) {
             sdk.misc.error_context.new("Another recording is already being loaded or saved.", .{});
             return error.OperationInProgress;
@@ -469,7 +446,7 @@ pub const Controller = struct {
         };
         const frame_index = self.getCurrentFrameIndex();
         self.cleanUpModeState();
-        const operation_id = self.startOperation();
+        const operation_id = self.recent_operations.start();
         self.mode = .{ .load = .{
             .task = task,
             .file_path = bounded_path,
@@ -479,7 +456,7 @@ pub const Controller = struct {
         return operation_id;
     }
 
-    pub fn save(self: *Self, io: std.Io, file_path: []const u8) !OperationId {
+    pub fn save(self: *Self, io: std.Io, file_path: []const u8) !core.OperationId {
         if (self.mode == .load or self.mode == .save) {
             sdk.misc.error_context.new("Another recording is already being loaded or saved.", .{});
             return error.OperationInProgress;
@@ -502,7 +479,7 @@ pub const Controller = struct {
                 io_copy: std.Io,
                 path: FilePath,
                 frames: []const model.Frame,
-            ) ?OperationFailure {
+            ) ?core.OperationFailure {
                 std.log.debug("Save recording task spawned.", .{});
                 model.saveRecording(allocator, io_copy, path.asSlice(), frames) catch |err| {
                     sdk.misc.error_context.append("Failed to save recording: {s}", .{path.asSlice()});
@@ -514,7 +491,7 @@ pub const Controller = struct {
             sdk.misc.error_context.append("Failed to spawn save recording task.", .{});
             return err;
         };
-        const operation_id = self.startOperation();
+        const operation_id = self.recent_operations.start();
         self.mode = .{ .save = .{
             .task = task,
             .file_path = bounded_path,
@@ -524,36 +501,8 @@ pub const Controller = struct {
         return operation_id;
     }
 
-    pub fn getOperationStatus(self: *const Self, id: OperationId) OperationStatus {
-        for (0..self.recent_operations.len) |index| {
-            const operation = self.recent_operations.get(index) catch unreachable;
-            if (operation.id != id) {
-                continue;
-            }
-            const outcome = if (operation.outcome) |*outcome| outcome else return .in_progress;
-            return switch (outcome.*) {
-                .succeeded => .succeeded,
-                .failed => |*failure| .{ .failed = failure },
-            };
-        }
-        return .expired;
-    }
-
-    fn startOperation(self: *Self) OperationId {
-        const id = self.next_operation_id;
-        self.next_operation_id += 1;
-        _ = self.recent_operations.addToBack(.{ .id = id, .outcome = null });
-        return id;
-    }
-
-    fn finishOperation(self: *Self, id: OperationId, outcome: Operation.Outcome) void {
-        for (0..self.recent_operations.len) |index| {
-            const operation = self.recent_operations.get(index) catch unreachable;
-            if (operation.id == id) {
-                operation.outcome = outcome;
-                return;
-            }
-        }
+    pub fn getOperationStatus(self: *const Self, id: core.OperationId) core.OperationStatus {
+        return self.recent_operations.getStatus(id);
     }
 
     fn cleanUpModeState(self: *Self) void {
@@ -572,17 +521,17 @@ pub const Controller = struct {
                     self.recording = recording;
                     self.file_path = state.file_path;
                     self.contains_unsaved_changes = false;
-                    self.finishOperation(state.operation_id, .succeeded);
+                    self.recent_operations.finish(state.operation_id, .succeeded);
                 },
-                .failure => |*failure| self.finishOperation(state.operation_id, .{ .failed = failure.* }),
+                .failure => |*failure| self.recent_operations.finish(state.operation_id, .{ .failed = failure.* }),
             },
             .save => |*state| {
                 if (state.task.join().*) |*failure| {
-                    self.finishOperation(state.operation_id, .{ .failed = failure.* });
+                    self.recent_operations.finish(state.operation_id, .{ .failed = failure.* });
                 } else {
                     self.file_path = state.file_path;
                     self.contains_unsaved_changes = false;
-                    self.finishOperation(state.operation_id, .succeeded);
+                    self.recent_operations.finish(state.operation_id, .succeeded);
                 }
             },
         }
@@ -2162,7 +2111,7 @@ test "getOperationStatus should return expired for operations older than the rec
     var controller = Controller.init(testing.allocator);
     defer controller.deinit();
 
-    var operation_ids: [Controller.max_recent_operations + 1]Controller.OperationId = undefined;
+    var operation_ids: [Controller.max_recent_operations + 1]core.OperationId = undefined;
     for (&operation_ids) |*operation_id| {
         operation_id.* = try controller.load(testing.io, "missing.irony");
         while (controller.mode == .load) {

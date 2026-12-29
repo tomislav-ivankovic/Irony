@@ -266,7 +266,7 @@ const LoadRecordingArguments = struct {
 };
 
 const OperationArguments = struct {
-    operation_id: core.Controller.OperationId,
+    operation_id: core.OperationId,
 };
 
 const ListRecordingsArguments = struct {
@@ -447,7 +447,7 @@ fn saveRecording(context: *mcp.Context, arguments: *const SaveRecordingArguments
     };
 }
 
-fn startSaving(context: *mcp.GameContext, arguments: *const SaveRecordingArguments) anyerror!core.Controller.OperationId {
+fn startSaving(context: *mcp.GameContext, arguments: *const SaveRecordingArguments) anyerror!core.OperationId {
     var buffer: PathBuffer = undefined;
     const path = getRecordingPath(&buffer, arguments.file_name.asSlice()) catch |err| {
         sdk.misc.error_context.append("Failed to get the path of the recording.", .{});
@@ -487,7 +487,7 @@ fn loadRecording(context: *mcp.Context, arguments: *const LoadRecordingArguments
     };
 }
 
-fn startLoading(context: *mcp.GameContext, arguments: *const LoadRecordingArguments) anyerror!core.Controller.OperationId {
+fn startLoading(context: *mcp.GameContext, arguments: *const LoadRecordingArguments) anyerror!core.OperationId {
     const controller = &context.core.controller;
     if (controller.contains_unsaved_changes and !arguments.discard_unsaved_changes) {
         sdk.misc.error_context.new(
@@ -520,7 +520,7 @@ fn deleteRecording(context: *mcp.Context, arguments: *const FileNameArguments) a
     return arguments.*;
 }
 
-fn waitForOperation(context: *mcp.Context, operation_id: core.Controller.OperationId) !RecordingState {
+fn waitForOperation(context: *mcp.Context, operation_id: core.OperationId) !RecordingState {
     while (true) {
         const state = mcp.onMainThread(checkOperation)(context, &.{ .operation_id = operation_id }) catch |err| {
             sdk.misc.error_context.append("Failed to complete the operation.", .{});
