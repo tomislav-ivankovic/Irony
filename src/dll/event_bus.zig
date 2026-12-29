@@ -39,6 +39,7 @@ pub const EventBus = struct {
 
     pub fn init(
         allocator: std.mem.Allocator,
+        used_bytes: *const std.atomic.Value(usize),
         io: std.Io,
         host_dx_context: *const dx.HostContext,
     ) Self {
@@ -123,7 +124,7 @@ pub const EventBus = struct {
         std.log.info("Core initialized.", .{});
 
         std.log.debug("Initializing MCP server...", .{});
-        const mcp_server = mcp.Server.init(allocator);
+        const mcp_server = mcp.Server.init(allocator, used_bytes);
         std.log.info("MCP server initialized.", .{});
 
         std.log.debug("Initializing UI...", .{});

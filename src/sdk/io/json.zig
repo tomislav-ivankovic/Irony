@@ -3274,7 +3274,7 @@ const OptionalOps = struct {
                     return optional_pointer;
                 }
                 const typed_optional_pointer: *Optional = @ptrCast(@alignCast(optional_pointer));
-                return &typed_optional_pointer.*.?;
+                return @ptrCast(&typed_optional_pointer.*.?);
             }
             fn setNull(optional_pointer: *anyopaque) void {
                 const typed_optional_pointer: *Optional = @ptrCast(@alignCast(optional_pointer));
@@ -3320,7 +3320,7 @@ const UnionOps = struct {
                         if (@sizeOf(Payload) == 0) {
                             return union_pointer;
                         }
-                        return &@field(typed_union_pointer, field_name);
+                        return @ptrCast(&@field(typed_union_pointer, field_name));
                     }
                 }
                 unreachable;
@@ -5300,6 +5300,12 @@ test "writeJsonValue should write bounded strings and byte slices as JSON string
         d: [:0]const u8,
         e: []const u16,
         f: []const []const u8,
+        g: ?[]const u8,
+        h: union(enum) { text: []const u8 },
+        i: [2][]const u8,
+        j: misc.BoundedArray(2, []const u8, "", false),
+        k: std.EnumArray(enum { x, y }, []const u8),
+        l: struct { []const u8, u8 },
     };
     const value = Value{
         .a = .fromArray("ab".*),
@@ -5308,8 +5314,14 @@ test "writeJsonValue should write bounded strings and byte slices as JSON string
         .d = "ef",
         .e = &.{ 97, 98 },
         .f = &.{ "gh", "ij" },
+        .g = "kl",
+        .h = .{ .text = "mn" },
+        .i = .{ "op", "qr" },
+        .j = .fromArray(.{"st"}),
+        .k = .init(.{ .x = "uv", .y = "wx" }),
+        .l = .{ "yz", 1 },
     };
-    var buffer: [256]u8 = undefined;
+    var buffer: [512]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buffer);
     try writeJsonValue(Value, &value, &writer, &.{ .new_line = .{} }, null);
     try testing.expectEqualStrings(
@@ -5328,6 +5340,23 @@ test "writeJsonValue should write bounded strings and byte slices as JSON string
         \\  "f": [
         \\    "gh",
         \\    "ij"
+        \\  ],
+        \\  "g": "kl",
+        \\  "h": { "text": "mn" },
+        \\  "i": [
+        \\    "op",
+        \\    "qr"
+        \\  ],
+        \\  "j": [
+        \\    "st"
+        \\  ],
+        \\  "k": {
+        \\    "x": "uv",
+        \\    "y": "wx"
+        \\  },
+        \\  "l": [
+        \\    "yz",
+        \\    1
         \\  ]
         \\}
     , writer.buffered());

@@ -421,7 +421,7 @@ pub fn main() void {
             .present => |*host_context| switch (state) {
                 .starting_up => {
                     std.log.info("Initializing event bus...", .{});
-                    event_bus = .init(allocator, io, host_context);
+                    event_bus = .init(allocator, &main_allocator.used_bytes, io, host_context);
                     std.log.info("Event bus initialized.", .{});
 
                     std.log.debug("Initializing window procedure...", .{});

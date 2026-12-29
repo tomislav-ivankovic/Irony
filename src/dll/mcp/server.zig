@@ -45,6 +45,8 @@ const tools = [_]sdk.mcp.Tool(mcp.Context){
     mcp.get_camera_state,
     mcp.set_camera_mode,
     mcp.place_free_look_camera,
+    mcp.get_logs,
+    mcp.get_memory_usage,
 };
 
 const HttpServer = sdk.mcp.HttpServer(mcp.Context);
@@ -54,6 +56,7 @@ const path = "/mcp";
 
 pub const Server = struct {
     allocator: std.mem.Allocator,
+    used_bytes: *const std.atomic.Value(usize),
     applied_settings: ?model.McpServerSettings = null,
     queue: mcp.GameQueue = .empty,
     running: ?Running = null,
@@ -67,8 +70,8 @@ pub const Server = struct {
         future: ServeFuture,
     };
 
-    pub fn init(allocator: std.mem.Allocator) Self {
-        return .{ .allocator = allocator };
+    pub fn init(allocator: std.mem.Allocator, used_bytes: *const std.atomic.Value(usize)) Self {
+        return .{ .allocator = allocator, .used_bytes = used_bytes };
     }
 
     pub fn deinit(self: *Self, io: std.Io) void {
@@ -148,7 +151,12 @@ pub const Server = struct {
             .settings = settings.*,
             .allowed_origins = undefined,
             .listener = listener,
-            .context = .{ .io = io, .allocator = self.allocator, .queue = &self.queue },
+            .context = .{
+                .io = io,
+                .allocator = self.allocator,
+                .queue = &self.queue,
+                .used_bytes = self.used_bytes,
+            },
             .future = undefined,
         };
         const running = &self.running.?;
@@ -199,7 +207,8 @@ test "update should start serving on MCP path when enabled" {
     const port = probe.socket.address.getPort();
     probe.deinit(testing.io);
 
-    var server = Server.init(testing.allocator);
+    const used_bytes = std.atomic.Value(usize).init(0);
+    var server = Server.init(testing.allocator, &used_bytes);
     defer server.deinit(testing.io);
     server.update(testing.io, &.{ .enabled = true, .port = port });
 
@@ -219,7 +228,8 @@ test "update should not start server when disabled" {
     const address = probe.socket.address;
     probe.deinit(testing.io);
 
-    var server = Server.init(testing.allocator);
+    const used_bytes = std.atomic.Value(usize).init(0);
+    var server = Server.init(testing.allocator, &used_bytes);
     defer server.deinit(testing.io);
     server.update(testing.io, &.{ .enabled = false, .port = address.getPort() });
 
@@ -239,7 +249,8 @@ test "update should stop server when it gets disabled" {
     const address = probe.socket.address;
     probe.deinit(testing.io);
 
-    var server = Server.init(testing.allocator);
+    const used_bytes = std.atomic.Value(usize).init(0);
+    var server = Server.init(testing.allocator, &used_bytes);
     defer server.deinit(testing.io);
     server.update(testing.io, &.{ .enabled = true, .port = address.getPort() });
     const stream = try address.connect(testing.io, .{ .mode = .stream });
@@ -262,7 +273,8 @@ test "update should keep the same server running when settings do not change" {
     const address = probe.socket.address;
     probe.deinit(testing.io);
 
-    var server = Server.init(testing.allocator);
+    const used_bytes = std.atomic.Value(usize).init(0);
+    var server = Server.init(testing.allocator, &used_bytes);
     defer server.deinit(testing.io);
     server.update(testing.io, &.{ .enabled = true, .port = address.getPort() });
     const stream = try address.connect(testing.io, .{ .mode = .stream });
@@ -287,7 +299,8 @@ test "update should restart server with new settings when settings change" {
     old_probe.deinit(testing.io);
     new_probe.deinit(testing.io);
 
-    var server = Server.init(testing.allocator);
+    const used_bytes = std.atomic.Value(usize).init(0);
+    var server = Server.init(testing.allocator, &used_bytes);
     defer server.deinit(testing.io);
     server.update(testing.io, &.{ .enabled = true, .port = old_address.getPort() });
     server.update(testing.io, &.{ .enabled = true, .port = new_address.getPort() });

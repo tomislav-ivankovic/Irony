@@ -17,12 +17,14 @@ pub const Context = struct {
     io: std.Io,
     allocator: std.mem.Allocator,
     queue: *GameQueue,
+    used_bytes: *const std.atomic.Value(usize),
 };
 
 pub const TestingContext = struct {
     core: core.Core,
     catalog: game.Catalog,
     queue: GameQueue,
+    used_bytes: std.atomic.Value(usize),
 
     const Self = @This();
 
@@ -34,6 +36,7 @@ pub const TestingContext = struct {
             .core = .init(std.testing.allocator),
             .catalog = catalog,
             .queue = .empty,
+            .used_bytes = .init(0),
         };
     }
 
@@ -55,6 +58,7 @@ pub const TestingContext = struct {
             .io = std.testing.io,
             .allocator = std.testing.allocator,
             .queue = &self.queue,
+            .used_bytes = &self.used_bytes,
         };
     }
 

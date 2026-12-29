@@ -131,6 +131,7 @@ test {
 
     _ = @import("dll/mcp/camera.zig");
     _ = @import("dll/mcp/catalog.zig");
+    _ = @import("dll/mcp/diagnostics.zig");
     _ = @import("dll/mcp/frames.zig");
     _ = @import("dll/mcp/misc.zig");
     _ = @import("dll/mcp/practice_setup.zig");
