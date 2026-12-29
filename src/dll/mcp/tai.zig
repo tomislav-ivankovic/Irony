@@ -279,10 +279,6 @@ const SelectRowsArguments = struct {
     };
 };
 
-const OperationArguments = struct {
-    operation_id: core.OperationId,
-};
-
 const TaiState = struct {
     mode: Mode,
     next_row: ?usize,
@@ -518,15 +514,10 @@ fn playTai(context: *mcp.Context, arguments: *const PlayArguments) anyerror!TaiS
             return err;
         };
     }
-    while (true) {
-        const state = mcp.onMainThread(checkOperation)(context, &.{ .operation_id = operation_id }) catch |err| {
-            sdk.misc.error_context.append("Failed to play tool assisted input.", .{});
-            return err;
-        };
-        if (state) |completed_state| {
-            return completed_state;
-        }
-    }
+    return mcp.waitForOperation(context, operation_id, .tool_assisted_input, getTaiState) catch |err| {
+        sdk.misc.error_context.append("Failed to play tool assisted input.", .{});
+        return err;
+    };
 }
 
 fn startPlaying(context: *mcp.GameContext, arguments: *const PlayArguments) anyerror!core.OperationId {
@@ -552,21 +543,6 @@ fn startPlaying(context: *mcp.GameContext, arguments: *const PlayArguments) anye
         sdk.misc.error_context.append("Failed to start playing.", .{});
         return err;
     };
-}
-
-fn checkOperation(context: *mcp.GameContext, arguments: *const OperationArguments) anyerror!?TaiState {
-    switch (context.core.tool_assisted_input.getOperationStatus(arguments.operation_id)) {
-        .in_progress => return null,
-        .succeeded => return .fromCore(context.core),
-        .failed => |failure| {
-            sdk.misc.error_context.restore(&failure.error_context);
-            return failure.err;
-        },
-        .expired => {
-            sdk.misc.error_context.new("The outcome of playing is no longer available.", .{});
-            return error.OperationExpired;
-        },
-    }
 }
 
 fn stopTai(context: *mcp.GameContext, _: *const NoArguments) anyerror!TaiState {
@@ -856,7 +832,8 @@ test "playTai should fail with the reason when playing does not finish" {
     defer testing.allocator.free(message);
     try testing.expectEqualStrings(
         \\1) Failed to play tool assisted input.
-        \\2) Playing was stopped.
+        \\2) Failed to complete the operation.
+        \\3) Playing was stopped.
         \\
     , message);
 }

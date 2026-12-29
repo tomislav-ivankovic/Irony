@@ -143,6 +143,47 @@ pub fn onMainThread(comptime function: anytype) fn (
     }.call;
 }
 
+pub fn waitForOperation(
+    context: *Context,
+    operation_id: core.OperationId,
+    comptime part: enum { controller, save_states, tool_assisted_input },
+    comptime getOutput: anytype,
+) !FunctionOutput(getOutput) {
+    const Output = FunctionOutput(getOutput);
+    const Check = struct {
+        const Arguments = struct {
+            operation_id: core.OperationId,
+        };
+
+        fn call(game_context: *GameContext, arguments: *const Arguments) anyerror!?Output {
+            switch (@field(game_context.core, @tagName(part)).getOperationStatus(arguments.operation_id)) {
+                .in_progress => return null,
+                .succeeded => return getOutput(game_context, &.{}) catch |err| {
+                    sdk.misc.error_context.append("Failed to get the output of the completed operation.", .{});
+                    return err;
+                },
+                .failed => |failure| {
+                    sdk.misc.error_context.restore(&failure.error_context);
+                    return failure.err;
+                },
+                .expired => {
+                    sdk.misc.error_context.new("The outcome of the operation is no longer available.", .{});
+                    return error.OperationExpired;
+                },
+            }
+        }
+    };
+    while (true) {
+        const output = onMainThread(Check.call)(context, &.{ .operation_id = operation_id }) catch |err| {
+            sdk.misc.error_context.append("Failed to complete the operation.", .{});
+            return err;
+        };
+        if (output) |completed_output| {
+            return completed_output;
+        }
+    }
+}
+
 fn FunctionArguments(comptime FunctionContext: type, comptime function: anytype) type {
     const param_types = @typeInfo(@TypeOf(function)).@"fn".param_types;
     if (param_types.len != 2 or param_types[0] != *FunctionContext) {
@@ -258,4 +299,28 @@ test "runOnServerThread should cancel the function and return the error when tic
         error.TickFailed,
         testing_context.runOnServerThread(Functions.waitForever, &.{}, {}, Functions.failTick),
     );
+}
+
+test "waitForOperation should fail when the outcome of the operation is no longer available" {
+    const Empty = struct {};
+    const Functions = struct {
+        fn getNothing(_: *GameContext, _: *const Empty) anyerror!Empty {
+            return .{};
+        }
+        fn wait(context: *Context, _: *const Empty) anyerror!Empty {
+            return waitForOperation(context, 100, .save_states, getNothing);
+        }
+    };
+    var testing_context = TestingContext.init(.{});
+    defer testing_context.deinit();
+
+    const run = try testing_context.runOnServerThread(Functions.wait, &.{}, {}, null);
+    try testing.expectError(error.OperationExpired, run.result);
+    const message = try testing.allocator.print("{f}", .{run.error_context});
+    defer testing.allocator.free(message);
+    try testing.expectEqualStrings(
+        \\1) Failed to complete the operation.
+        \\2) The outcome of the operation is no longer available.
+        \\
+    , message);
 }

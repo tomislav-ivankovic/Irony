@@ -80,10 +80,6 @@ const SlotArguments = struct {
     slot: core.SaveStateSlot,
 };
 
-const OperationArguments = struct {
-    operation_id: core.OperationId,
-};
-
 const SaveStates = struct {
     is_allowed: bool,
     pending_request: ?PendingRequest,
@@ -137,7 +133,7 @@ fn takeSnapshot(context: *mcp.Context, arguments: *const SlotArguments) anyerror
         sdk.misc.error_context.append("Failed to take a snapshot.", .{});
         return err;
     };
-    return waitForOperation(context, operation_id) catch |err| {
+    return mcp.waitForOperation(context, operation_id, .save_states, getSaveStates) catch |err| {
         sdk.misc.error_context.append("Failed to take a snapshot.", .{});
         return err;
     };
@@ -157,7 +153,7 @@ fn restoreSaveState(context: *mcp.Context, arguments: *const SlotArguments) anye
         sdk.misc.error_context.append("Failed to restore the save state.", .{});
         return err;
     };
-    return waitForOperation(context, operation_id) catch |err| {
+    return mcp.waitForOperation(context, operation_id, .save_states, getSaveStates) catch |err| {
         sdk.misc.error_context.append("Failed to restore the save state.", .{});
         return err;
     };
@@ -176,34 +172,6 @@ fn clearSaveState(context: *mcp.GameContext, arguments: *const SlotArguments) an
     const save_states = &context.core.save_states;
     save_states.clearSlot(arguments.slot);
     return .fromSaveStates(save_states);
-}
-
-fn waitForOperation(context: *mcp.Context, operation_id: core.OperationId) !SaveStates {
-    while (true) {
-        const save_states = mcp.onMainThread(checkOperation)(context, &.{ .operation_id = operation_id }) catch |err| {
-            sdk.misc.error_context.append("Failed to complete the operation.", .{});
-            return err;
-        };
-        if (save_states) |completed_save_states| {
-            return completed_save_states;
-        }
-    }
-}
-
-fn checkOperation(context: *mcp.GameContext, arguments: *const OperationArguments) anyerror!?SaveStates {
-    const save_states = &context.core.save_states;
-    switch (save_states.getOperationStatus(arguments.operation_id)) {
-        .in_progress => return null,
-        .succeeded => return .fromSaveStates(save_states),
-        .failed => |failure| {
-            sdk.misc.error_context.restore(&failure.error_context);
-            return failure.err;
-        },
-        .expired => {
-            sdk.misc.error_context.new("The outcome of the operation is no longer available.", .{});
-            return error.OperationExpired;
-        },
-    }
 }
 
 fn expectAllowed(save_states: *const core.SaveStates(.{})) !void {

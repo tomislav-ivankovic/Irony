@@ -265,10 +265,6 @@ const LoadRecordingArguments = struct {
     discard_unsaved_changes: bool = false,
 };
 
-const OperationArguments = struct {
-    operation_id: core.OperationId,
-};
-
 const ListRecordingsArguments = struct {
     offset: usize = 0,
     limit: usize = RecordingFiles.Files.max_len,
@@ -441,7 +437,7 @@ fn saveRecording(context: *mcp.Context, arguments: *const SaveRecordingArguments
         sdk.misc.error_context.append("Failed to save the recording.", .{});
         return err;
     };
-    return waitForOperation(context, operation_id) catch |err| {
+    return mcp.waitForOperation(context, operation_id, .controller, getRecordingState) catch |err| {
         sdk.misc.error_context.append("Failed to save the recording.", .{});
         return err;
     };
@@ -481,7 +477,7 @@ fn loadRecording(context: *mcp.Context, arguments: *const LoadRecordingArguments
         sdk.misc.error_context.append("Failed to load the recording.", .{});
         return err;
     };
-    return waitForOperation(context, operation_id) catch |err| {
+    return mcp.waitForOperation(context, operation_id, .controller, getRecordingState) catch |err| {
         sdk.misc.error_context.append("Failed to load the recording.", .{});
         return err;
     };
@@ -518,34 +514,6 @@ fn deleteRecording(context: *mcp.Context, arguments: *const FileNameArguments) a
         return err;
     };
     return arguments.*;
-}
-
-fn waitForOperation(context: *mcp.Context, operation_id: core.OperationId) !RecordingState {
-    while (true) {
-        const state = mcp.onMainThread(checkOperation)(context, &.{ .operation_id = operation_id }) catch |err| {
-            sdk.misc.error_context.append("Failed to complete the operation.", .{});
-            return err;
-        };
-        if (state) |completed_state| {
-            return completed_state;
-        }
-    }
-}
-
-fn checkOperation(context: *mcp.GameContext, arguments: *const OperationArguments) anyerror!?RecordingState {
-    const controller = &context.core.controller;
-    switch (controller.getOperationStatus(arguments.operation_id)) {
-        .in_progress => return null,
-        .succeeded => return .fromController(controller),
-        .failed => |failure| {
-            sdk.misc.error_context.restore(&failure.error_context);
-            return failure.err;
-        },
-        .expired => {
-            sdk.misc.error_context.new("The outcome of the operation is no longer available.", .{});
-            return error.OperationExpired;
-        },
-    }
 }
 
 fn getRecordingPath(buffer: []u8, file_name: []const u8) ![]const u8 {
