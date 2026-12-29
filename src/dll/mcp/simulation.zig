@@ -1,7 +1,6 @@
 const std = @import("std");
 const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
-const game = @import("../game/root.zig");
 const mcp = @import("root.zig");
 
 pub const get_simulation_state = sdk.mcp.Tool(mcp.Context).from(NoArguments, SimulationState, .{
@@ -145,18 +144,12 @@ fn expectAllowed(simulation: *const core.Simulation) !void {
 const testing = std.testing;
 
 test "getSimulationState should return the state of the simulation" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    core_instance.simulation.update(.practice, false);
-    core_instance.simulation.setMode(.paused);
-    core_instance.simulation.requestAdvance(3, .user);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    testing_context.core.simulation.update(.practice, false);
+    testing_context.core.simulation.setMode(.paused);
+    testing_context.core.simulation.requestAdvance(3, .user);
+    var context = testing_context.getGameContext();
     try testing.expectEqual(SimulationState{
         .is_allowed = true,
         .mode = .paused,
@@ -166,16 +159,10 @@ test "getSimulationState should return the state of the simulation" {
 }
 
 test "setSimulationMode should set the mode and the speed when given" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    core_instance.simulation.update(.practice, false);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    testing_context.core.simulation.update(.practice, false);
+    var context = testing_context.getGameContext();
 
     const paused_state = try setSimulationMode(&context, &.{ .mode = .paused });
     try testing.expectEqual(.paused, paused_state.mode);
@@ -184,37 +171,25 @@ test "setSimulationMode should set the mode and the speed when given" {
     const speed_state = try setSimulationMode(&context, &.{ .mode = .speed, .speed = 8 });
     try testing.expectEqual(.speed, speed_state.mode);
     try testing.expectEqual(8, speed_state.speed);
-    try testing.expectEqual(.speed, core_instance.simulation.mode);
-    try testing.expectEqual(8, core_instance.simulation.speed);
+    try testing.expectEqual(.speed, testing_context.core.simulation.mode);
+    try testing.expectEqual(8, testing_context.core.simulation.speed);
 }
 
 test "setSimulationMode should cancel advancing" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    core_instance.simulation.update(.practice, false);
-    core_instance.simulation.requestAdvance(10, .user);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    testing_context.core.simulation.update(.practice, false);
+    testing_context.core.simulation.requestAdvance(10, .user);
+    var context = testing_context.getGameContext();
     const state = try setSimulationMode(&context, &.{ .mode = .paused });
     try testing.expectEqual(null, state.frames_left_to_advance);
 }
 
 test "setSimulationMode should fail when the speed is not a positive finite number" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    core_instance.simulation.update(.practice, false);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    testing_context.core.simulation.update(.practice, false);
+    var context = testing_context.getGameContext();
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.InvalidSimulationSpeed, setSimulationMode(&context, &.{ .mode = .speed, .speed = 0 }));
     try testing.expectError(error.InvalidSimulationSpeed, setSimulationMode(&context, &.{ .mode = .speed, .speed = -1 }));
@@ -229,21 +204,15 @@ test "setSimulationMode should fail when the speed is not a positive finite numb
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
     defer testing.allocator.free(message);
     try testing.expectEqualStrings("1) Simulation speed nan is not a positive finite number.\n", message);
-    try testing.expectEqual(.realtime, core_instance.simulation.mode);
-    try testing.expectEqual(0.5, core_instance.simulation.speed);
+    try testing.expectEqual(.realtime, testing_context.core.simulation.mode);
+    try testing.expectEqual(0.5, testing_context.core.simulation.speed);
 }
 
 test "setSimulationMode should fail when controlling the simulation is not allowed" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    core_instance.simulation.update(.live_game, true);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    testing_context.core.simulation.update(.live_game, true);
+    var context = testing_context.getGameContext();
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.SimulationControlNotAllowed, setSimulationMode(&context, &.{ .mode = .paused }));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
@@ -253,20 +222,14 @@ test "setSimulationMode should fail when controlling the simulation is not allow
         \\2) Controlling the simulation is not allowed here. It is allowed in practice, replay playback and offline matches.
         \\
     , message);
-    try testing.expectEqual(.realtime, core_instance.simulation.mode);
+    try testing.expectEqual(.realtime, testing_context.core.simulation.mode);
 }
 
 test "startAdvancing should fail when zero frames are requested" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    core_instance.simulation.update(.practice, false);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    testing_context.core.simulation.update(.practice, false);
+    var context = testing_context.getGameContext();
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.NoFramesToAdvance, startAdvancing(&context, &.{ .frames = 0 }));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
@@ -281,27 +244,20 @@ test "advanceSimulation should advance the frames and wait until advancing ends"
             return advanceSimulation(context, &.{ .frames = 3 });
         }
     };
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    core_instance.simulation.update(.practice, false);
-    core_instance.simulation.setMode(.paused);
-    var game_context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
-    var queue = mcp.GameQueue.empty;
-    var context = mcp.Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    testing_context.core.simulation.update(.practice, false);
+    testing_context.core.simulation.setMode(.paused);
+    var game_context = testing_context.getGameContext();
+    var context = testing_context.getContext();
 
     var is_done = std.atomic.Value(bool).init(false);
     var advancing = try testing.io.concurrent(Functions.advance, .{ &context, &is_done });
     var advanced_frames: usize = 0;
     while (!is_done.load(.acquire)) {
-        queue.process(testing.io, &game_context);
-        if (core_instance.simulation.advance != null) {
-            core_instance.simulation.processFrame();
+        testing_context.queue.process(testing.io, &game_context);
+        if (testing_context.core.simulation.advance != null) {
+            testing_context.core.simulation.processFrame();
             advanced_frames += 1;
         }
         std.Thread.yield() catch {};
@@ -327,24 +283,17 @@ test "advanceSimulation should fail when controlling the simulation is not allow
             }
         }
     };
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    var game_context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
-    var queue = mcp.GameQueue.empty;
-    var context = mcp.Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    var game_context = testing_context.getGameContext();
+    var context = testing_context.getContext();
     var message = std.Io.Writer.Allocating.init(testing.allocator);
     defer message.deinit();
 
     var is_done = std.atomic.Value(bool).init(false);
     var advancing = try testing.io.concurrent(Functions.advance, .{ &context, &message.writer, &is_done });
     while (!is_done.load(.acquire)) {
-        queue.process(testing.io, &game_context);
+        testing_context.queue.process(testing.io, &game_context);
         std.Thread.yield() catch {};
     }
     try advancing.await(testing.io);
@@ -354,5 +303,5 @@ test "advanceSimulation should fail when controlling the simulation is not allow
         \\3) Controlling the simulation is not allowed here. It is allowed in practice, replay playback and offline matches.
         \\
     , message.written());
-    try testing.expectEqual(null, core_instance.simulation.advance);
+    try testing.expectEqual(null, testing_context.core.simulation.advance);
 }

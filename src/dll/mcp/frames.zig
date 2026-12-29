@@ -1,7 +1,6 @@
 const std = @import("std");
 const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
-const game = @import("../game/root.zig");
 const model = @import("../model/root.zig");
 const mcp = @import("root.zig");
 
@@ -106,19 +105,13 @@ fn deinitFrames(context: *mcp.Context, output: *FramesOutput) void {
 const testing = std.testing;
 
 test "getFrame should return the frame of the recording at the frame index" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    try core_instance.controller.recording.appendSlice(testing.allocator, &.{
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    try testing_context.core.controller.recording.appendSlice(testing.allocator, &.{
         .{ .frames_since_round_start = 10 },
         .{ .frames_since_round_start = 11 },
     });
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var context = testing_context.getGameContext();
 
     const frame = try getFrame(&context, &.{ .frame_index = 1 });
 
@@ -126,16 +119,10 @@ test "getFrame should return the frame of the recording at the frame index" {
 }
 
 test "getFrame should return the live frame when live and frame index is omitted" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    core_instance.controller.mode = .{ .live = .{ .current_frame = .{ .frames_since_round_start = 42 } } };
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    testing_context.core.controller.mode = .{ .live = .{ .current_frame = .{ .frames_since_round_start = 42 } } };
+    var context = testing_context.getGameContext();
 
     const frame = try getFrame(&context, &.{ .frame_index = null });
 
@@ -143,21 +130,15 @@ test "getFrame should return the live frame when live and frame index is omitted
 }
 
 test "getFrame should return the shown frame of the recording when paused and frame index is omitted" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    try core_instance.controller.recording.appendSlice(testing.allocator, &.{
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    try testing_context.core.controller.recording.appendSlice(testing.allocator, &.{
         .{ .frames_since_round_start = 10 },
         .{ .frames_since_round_start = 11 },
         .{ .frames_since_round_start = 12 },
     });
-    core_instance.controller.setCurrentFrameIndex(1);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    testing_context.core.controller.setCurrentFrameIndex(1);
+    var context = testing_context.getGameContext();
 
     const frame = try getFrame(&context, &.{ .frame_index = null });
 
@@ -165,16 +146,10 @@ test "getFrame should return the shown frame of the recording when paused and fr
 }
 
 test "getFrame should fail when the frame index is out of range" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    try testing_context.core.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
+    var context = testing_context.getGameContext();
     defer sdk.misc.error_context.clear();
 
     try testing.expectError(error.FrameIndexOutOfRange, getFrame(&context, &.{ .frame_index = 2 }));
@@ -185,15 +160,9 @@ test "getFrame should fail when the frame index is out of range" {
 }
 
 test "getFrame should fail when there is no current frame" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    var context = testing_context.getGameContext();
     defer sdk.misc.error_context.clear();
 
     try testing.expectError(error.NoCurrentFrame, getFrame(&context, &.{ .frame_index = null }));
@@ -204,21 +173,15 @@ test "getFrame should fail when there is no current frame" {
 }
 
 test "getFrames should copy at most limit frames starting at start" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    try core_instance.controller.recording.appendSlice(testing.allocator, &.{
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    try testing_context.core.controller.recording.appendSlice(testing.allocator, &.{
         .{ .frames_since_round_start = 10 },
         .{ .frames_since_round_start = 11 },
         .{ .frames_since_round_start = 12 },
         .{ .frames_since_round_start = 13 },
     });
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var context = testing_context.getGameContext();
 
     const output = try getFrames(&context, &.{ .start = 1, .limit = 2 });
     defer testing.allocator.free(output.frames);
@@ -230,20 +193,14 @@ test "getFrames should copy at most limit frames starting at start" {
 }
 
 test "getFrames should copy fewer frames than limit when the recording ends sooner" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    try core_instance.controller.recording.appendSlice(testing.allocator, &.{
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    try testing_context.core.controller.recording.appendSlice(testing.allocator, &.{
         .{ .frames_since_round_start = 10 },
         .{ .frames_since_round_start = 11 },
         .{ .frames_since_round_start = 12 },
     });
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var context = testing_context.getGameContext();
 
     const output = try getFrames(&context, &.{ .start = 2, .limit = 60 });
     defer testing.allocator.free(output.frames);
@@ -253,21 +210,15 @@ test "getFrames should copy fewer frames than limit when the recording ends soon
 }
 
 test "getFrames should start at the current frame of the recording when start is omitted" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    try core_instance.controller.recording.appendSlice(testing.allocator, &.{
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    try testing_context.core.controller.recording.appendSlice(testing.allocator, &.{
         .{ .frames_since_round_start = 10 },
         .{ .frames_since_round_start = 11 },
         .{ .frames_since_round_start = 12 },
     });
-    core_instance.controller.setCurrentFrameIndex(1);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    testing_context.core.controller.setCurrentFrameIndex(1);
+    var context = testing_context.getGameContext();
 
     const output = try getFrames(&context, &.{ .start = null, .limit = 60 });
     defer testing.allocator.free(output.frames);
@@ -278,16 +229,10 @@ test "getFrames should start at the current frame of the recording when start is
 }
 
 test "getFrames should fail when start is omitted and the recording has no current frame" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    try testing_context.core.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
+    var context = testing_context.getGameContext();
     defer sdk.misc.error_context.clear();
 
     try testing.expectError(error.NoCurrentFrame, getFrames(&context, &.{ .start = null, .limit = 60 }));
@@ -301,16 +246,10 @@ test "getFrames should fail when start is omitted and the recording has no curre
 }
 
 test "getFrames should fail when start is out of range" {
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    try core_instance.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    try testing_context.core.controller.recording.appendSlice(testing.allocator, &.{ .{}, .{} });
+    var context = testing_context.getGameContext();
     defer sdk.misc.error_context.clear();
 
     try testing.expectError(error.FrameIndexOutOfRange, getFrames(&context, &.{ .start = 2, .limit = 60 }));
@@ -324,12 +263,9 @@ test "getFrames should fail when start is out of range" {
 }
 
 test "deinitFrames should free the frames with the allocator of the context" {
-    var queue = mcp.GameQueue.empty;
-    var context = mcp.Context{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .queue = &queue,
-    };
+    var testing_context = mcp.TestingContext.init(.{});
+    defer testing_context.deinit();
+    var context = testing_context.getContext();
     var output = FramesOutput{
         .start = 0,
         .frames = try testing.allocator.dupe(model.Frame, &.{ .{}, .{} }),

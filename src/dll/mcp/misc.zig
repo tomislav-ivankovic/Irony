@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const sdk = @import("../../sdk/root.zig");
 const core = @import("../core/root.zig");
 const game = @import("../game/root.zig");
@@ -16,6 +17,46 @@ pub const Context = struct {
     io: std.Io,
     allocator: std.mem.Allocator,
     queue: *GameQueue,
+};
+
+pub const TestingContext = struct {
+    core: core.Core,
+    catalog: game.Catalog,
+    queue: GameQueue,
+
+    const Self = @This();
+
+    pub fn init(catalog: game.Catalog) Self {
+        if (!builtin.is_test) {
+            @compileError("TestingContext is only allowed to be used in tests.");
+        }
+        return .{
+            .core = .init(std.testing.allocator),
+            .catalog = catalog,
+            .queue = .empty,
+        };
+    }
+
+    pub fn deinit(self: *Self) void {
+        self.core.deinit(null);
+    }
+
+    pub fn getGameContext(self: *Self) GameContext {
+        return .{
+            .io = std.testing.io,
+            .allocator = std.testing.allocator,
+            .core = &self.core,
+            .catalog = &self.catalog,
+        };
+    }
+
+    pub fn getContext(self: *Self) Context {
+        return .{
+            .io = std.testing.io,
+            .allocator = std.testing.allocator,
+            .queue = &self.queue,
+        };
+    }
 };
 
 pub fn onMainThread(comptime function: anytype) fn (
@@ -89,21 +130,14 @@ test "onMainThread should return output of function called on the thread that pr
             return onMainThread(increment)(context, &.{ .value = 2 });
         }
     };
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    var game_context = GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
-    var queue = GameQueue.empty;
-    var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
+    var testing_context = TestingContext.init(.{});
+    defer testing_context.deinit();
+    var game_context = testing_context.getGameContext();
+    var context = testing_context.getContext();
     var is_done = std.atomic.Value(bool).init(false);
     var future = try testing.io.concurrent(Functions.call, .{ &context, &is_done });
     while (!is_done.load(.acquire)) {
-        queue.process(testing.io, &game_context);
+        testing_context.queue.process(testing.io, &game_context);
         std.Thread.yield() catch {};
     }
     try testing.expectEqual(Value{ .value = 3 }, try future.await(testing.io));
@@ -128,23 +162,16 @@ test "onMainThread should return error and error context of function called on t
             }
         }
     };
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    var game_context = GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
-    var queue = GameQueue.empty;
-    var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
+    var testing_context = TestingContext.init(.{});
+    defer testing_context.deinit();
+    var game_context = testing_context.getGameContext();
+    var context = testing_context.getContext();
     var message = std.Io.Writer.Allocating.init(testing.allocator);
     defer message.deinit();
     var is_done = std.atomic.Value(bool).init(false);
     var future = try testing.io.concurrent(Functions.call, .{ &context, &message.writer, &is_done });
     while (!is_done.load(.acquire)) {
-        queue.process(testing.io, &game_context);
+        testing_context.queue.process(testing.io, &game_context);
         std.Thread.yield() catch {};
     }
     try future.await(testing.io);
@@ -164,23 +191,16 @@ test "onMainThread should keep error context of the thread that processes the qu
             return onMainThread(fail)(context, &.{});
         }
     };
-    const catalog = game.Catalog{};
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    var game_context = GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
-    var queue = GameQueue.empty;
-    var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
+    var testing_context = TestingContext.init(.{});
+    defer testing_context.deinit();
+    var game_context = testing_context.getGameContext();
+    var context = testing_context.getContext();
     sdk.misc.error_context.new("Unrelated error.", .{});
     defer sdk.misc.error_context.clear();
     var is_done = std.atomic.Value(bool).init(false);
     var future = try testing.io.concurrent(Functions.call, .{ &context, &is_done });
     while (!is_done.load(.acquire)) {
-        queue.process(testing.io, &game_context);
+        testing_context.queue.process(testing.io, &game_context);
         std.Thread.yield() catch {};
     }
     try testing.expectError(error.Failed, future.await(testing.io));
@@ -196,9 +216,10 @@ test "onMainThread should return queue error when the queue is closed" {
             return .{};
         }
     };
-    var queue = GameQueue.empty;
-    queue.close(testing.io);
-    var context = Context{ .io = testing.io, .allocator = testing.allocator, .queue = &queue };
+    var testing_context = TestingContext.init(.{});
+    defer testing_context.deinit();
+    testing_context.queue.close(testing.io);
+    var context = testing_context.getContext();
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.QueueClosed, onMainThread(Functions.succeed)(&context, &.{}));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});

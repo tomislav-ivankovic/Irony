@@ -1,6 +1,5 @@
 const std = @import("std");
 const sdk = @import("../../sdk/root.zig");
-const core = @import("../core/root.zig");
 const game = @import("../game/root.zig");
 const mcp = @import("root.zig");
 
@@ -65,29 +64,17 @@ test "listCharacters should return the character list from the catalog" {
         game.Catalog.Entity{ .id = 1, .name = .fromArray("CHARACTER 1".*), .kind = .regular },
         game.Catalog.Entity{ .id = 2, .name = .fromArray("CHARACTER 2".*), .kind = .special },
     });
-    const catalog = game.Catalog{ .characters = characters };
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{ .characters = characters });
+    defer testing_context.deinit();
+    var context = testing_context.getGameContext();
     const output = try listCharacters(&context, &.{});
     try testing.expectEqual(characters, output.characters);
 }
 
 test "listCharacters should fail when the catalog has no character list" {
-    const catalog = game.Catalog{ .characters = null };
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{ .characters = null });
+    defer testing_context.deinit();
+    var context = testing_context.getGameContext();
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.CatalogNotLoaded, listCharacters(&context, &.{}));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
@@ -100,29 +87,17 @@ test "listStages should return the stage list from the catalog" {
         game.Catalog.Entity{ .id = 1, .name = .fromArray("STAGE 1".*), .kind = .regular },
         game.Catalog.Entity{ .id = 2, .name = .fromArray("STAGE 2".*), .kind = .special },
     });
-    const catalog = game.Catalog{ .stages = stages };
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{ .stages = stages });
+    defer testing_context.deinit();
+    var context = testing_context.getGameContext();
     const output = try listStages(&context, &.{});
     try testing.expectEqual(stages, output.stages);
 }
 
 test "listStages should fail when the catalog has no stage list" {
-    const catalog = game.Catalog{ .stages = null };
-    var core_instance = core.Core.init(testing.allocator);
-    defer core_instance.deinit(null);
-    var context = mcp.GameContext{
-        .io = testing.io,
-        .allocator = testing.allocator,
-        .core = &core_instance,
-        .catalog = &catalog,
-    };
+    var testing_context = mcp.TestingContext.init(.{ .stages = null });
+    defer testing_context.deinit();
+    var context = testing_context.getGameContext();
     defer sdk.misc.error_context.clear();
     try testing.expectError(error.CatalogNotLoaded, listStages(&context, &.{}));
     const message = try testing.allocator.print("{f}", .{sdk.misc.error_context});
